@@ -616,6 +616,8 @@ const POST_TYPES = ["image","video","carousel","story","reel"];
 const SOCIAL_POST_TYPES = new Set([...POST_TYPES, "social_post", "story_reel", "static", "campaign", "article", "blog"]);
 const PRIORITIES = ["low","medium","high","urgent"];
 
+// "x" is the old name of the twitter platform: always shown and matched as twitter (its integration's app_key).
+const normPlatforms = (arr) => [...new Set((arr||[]).map(p=>String(p||"").toLowerCase()==="x"?"twitter":p).filter(Boolean))];
 const PLT_COLOR = { instagram:"#e1306c", facebook:"#1877f2", linkedin:"#0a66c2", tiktok:"#69c9d0", twitter:"#1da1f2", youtube:"#ff0000", website:"#0ea5e9" };
 const PLT_ABBR = { instagram:"IG", facebook:"FB", linkedin:"IN", tiktok:"TT", twitter:"X", youtube:"YT", website:"WEB" };
 const PLT_ICON = { instagram:"IG", facebook:"FB", linkedin:"IN", tiktok:"TK", twitter:"X", youtube:"YT", website:"WEB" };
@@ -2829,7 +2831,8 @@ async function publishPost(post, integration, tiktokOptions=null) {
   const coverUrl = (post.post_type==="reel"||post.post_type==="video") ? (post.carousel_cover||"") : "";
   let publishMessage = (integration.app_key==="twitter" && (post.x_caption||"").trim()) ? post.x_caption.trim() : [post.caption, post.hashtags].filter(Boolean).join("\n\n");
   // X: no X caption and the main one is too long -> Sara summarises it for X instead of failing at 280.
-  if(integration.app_key==="twitter" && !(post.x_caption||"").trim() && publishMessage.length>280) {
+  const xLen = t => { let n=0; const r=String(t).replace(/https?:\/\/\S+/gi,()=>{n++;return "";}); return r.length+23*n; };
+  if(integration.app_key==="twitter" && xLen(publishMessage)>280) {   // too long for X, also when the written X caption is: Sara shortens it
     try { const t = await saraXCaption({caption:post.caption, hashtags:post.hashtags, clientId:post.client_id, clientName:post.client_name, title:post.title}); if(t) publishMessage = t; } catch(e) {}
   }
   const r = await fetch(PUBLISH_ENDPOINT, {
@@ -10306,7 +10309,7 @@ function AddCalendarPlanModal({open,onClose,clients,team,posts,projects,preselec
   const companyWorkDays = [0,1,2,3,4,5,6].filter(d=>!(attendanceRules.weekendDays??[5,6]).map(n=>n%7).includes(d));
   const companyHolidays = new Set((attendanceRules.holidays||[]).map(h=>h.date));
   const [step,setStep] = useState("form"); // form | generating | preview | done
-  const platformsForKind = (kind, clientPlatforms) => (clientPlatforms||[]);
+  const platformsForKind = (kind, clientPlatforms) => normPlatforms(clientPlatforms);
   // briefBatches lets one content type be split into separate groups, each
   // with its own count + brief (e.g. 6 static posts as two groups of 3, each
   // pushing a different message) instead of forcing one brief onto all of
@@ -13019,7 +13022,7 @@ function ClientsPage({clients,projects,posts,onAdd,onSelect,currentUser,onToggle
                     // amber = connected but its last run failed / status error, grey = not connected.
                     const SOCIAL = ["instagram","facebook","linkedin","tiktok","youtube","twitter","x","whatsapp","snapchat","pinterest","website"];
                     const mine = (integrations||[]).filter(i=>i.client_id===client.id && SOCIAL.includes(i.app_key));
-                    const keys = [...new Set([...(client.platforms||[]), ...mine.map(i=>i.app_key)])];
+                    const keys = normPlatforms([...(client.platforms||[]), ...mine.map(i=>i.app_key)]);
                     return keys.map(p=>{
                       const ints = mine.filter(i=>i.app_key===p);
                       const ok = ints.some(i=>i.status==="active" && i.last_run_status!=="error");
@@ -15081,7 +15084,7 @@ function ClientDetailPage({client,projects,posts,assets,onBack,onPostClick,onAdd
         </div>
         </div>
         <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-          {[...new Set([...(client.platforms||[]), ...((integrations||[]).some(i=>i.app_key==="website" && i.client_id===client.id) ? ["website"] : [])])].map(p=>{
+          {normPlatforms([...(client.platforms||[]), ...((integrations||[]).some(i=>i.app_key==="website" && i.client_id===client.id) ? ["website"] : [])]).map(p=>{
             const isConnected = (integrations||[]).some(i=>i.app_key===p && i.status==="active" && (i.client_id===client.id || !i.client_id));
             return <PChip key={p} platform={p} connected={isConnected}/>;
           })}
@@ -31928,6 +31931,7 @@ function IntegrationWizard({open, onClose, onSave, existingIntegration, currentU
   };
 
   const handleSave = async (active=false) => {
+    if(isSocialPublish && (!f.trigger||!f.action)) { f.trigger = f.trigger||"task_completed"; f.action = f.action||"publish_post"; }
     if(!f.app_key||!f.trigger||!f.action) return;
     setSaving(true);
     const autoName = f.name || `${selectedTriggers.length ? selectedTriggers.map(t=>t.label).join(" + ") : f.trigger} → ${selectedApp?.label||f.app_key}`;
@@ -32023,7 +32027,7 @@ function IntegrationWizard({open, onClose, onSave, existingIntegration, currentU
               <div style={{display:"grid",gridTemplateColumns:"repeat(5,1fr)",gap:10}}>
                 {INTEGRATION_APPS.filter(a=>categoryFilter==="all"||a.category===categoryFilter).map(app=>(
                   <AppCard key={app.key} app={app} selected={f.app_key===app.key} onClick={()=>{
-                    if(app.key==="facebook"||app.key==="instagram"||app.key==="linkedin"||app.key==="tiktok"||app.key==="twitter"||app.key==="website") {
+                    if(app.key==="facebook"||app.key==="instagram"||app.key==="linkedin"||app.key==="tiktok"||app.key==="twitter"||app.key==="youtube"||app.key==="website") {
                       setF(p=>({...p,app_key:app.key,trigger:"task_completed",action:"publish_post"}));
                     } else if(app.key==="whatsapp") {
                       setF(p=>({...p,app_key:app.key,trigger:"new_lead",action:"send_message"}));

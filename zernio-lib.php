@@ -140,3 +140,9 @@ function sara_youtube_meta(PDO $pdo, array $post, string $message): ?array {
         return ['title' => $title, 'description' => $desc, 'tags' => $tags];
     } catch (Throwable $e) { return null; }
 }
+
+/** Length as X counts it: every link is 23 characters, whatever its real length. */
+function x_len(string $t): int {
+    $n = 0; $t2 = preg_replace_callback('#https?://\S+#i', function () use (&$n) { $n++; return ''; }, $t);
+    return mb_strlen((string)$t2) + 23 * $n;
+}

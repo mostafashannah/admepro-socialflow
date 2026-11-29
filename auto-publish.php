@@ -173,7 +173,8 @@ foreach ($due as $post) {
     // X has its own short caption (280-character limit); the main caption + hashtags only if none was written.
     if ($platform === 'twitter' && trim((string)($post['x_caption'] ?? '')) !== '') $message = trim($post['x_caption']);
     // No X caption and the main one is too long: let Sara summarise it for X (and keep it on the post), instead of failing at 280.
-    if ($platform === 'twitter' && trim((string)($post['x_caption'] ?? '')) === '' && mb_strlen($message) > 280) {
+    if ($platform === 'twitter') require_once __DIR__ . '/zernio-lib.php';
+    if ($platform === 'twitter' && x_len($message) > 280) {   // too long for X (also when the written X caption is): Sara shortens it
         $xc = x_caption_summarize($pdo, $post, $message);
         if ($xc !== null) { $message = $xc; try { $pdo->prepare("UPDATE posts SET x_caption = :x WHERE id = :id")->execute([':x' => $xc, ':id' => $post['id']]); } catch (Throwable $e) {} }
     }
@@ -214,7 +215,7 @@ foreach ($due as $post) {
     } elseif ($platform === 'twitter') {
         require_once __DIR__ . '/zernio-lib.php';
         if ($access_token !== ZERNIO_TOKEN_MARKER) { $code = 400; $resp = ['error' => 'X must be connected through Zernio.']; }
-        elseif (mb_strlen($message) > 280) { $code = 422; $resp = ['error' => 'X posts are limited to 280 characters (this one is ' . mb_strlen($message) . ').']; }
+        elseif (x_len($message) > 280) { $code = 422; $resp = ['error' => 'X posts are limited to 280 characters (this one is ' . x_len($message) . ') and Sara could not shorten it. Write a shorter X caption on the post.']; }
         else [$code, $resp] = zernio_publish('twitter', $page_id, $message, count($image_urls) > 1 ? array_slice($image_urls, 0, 4) : ($image_url ? [$image_url] : []));   // a carousel goes out as one post with up to 4 pictures (X's limit), in order
     } elseif ($platform === 'youtube') {
         require_once __DIR__ . '/zernio-lib.php';

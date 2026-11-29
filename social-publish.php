@@ -93,7 +93,7 @@ if ($platform === "website") {
     // X is posted through Zernio only (credentials: page_id = Zernio account id, access_token = "zernio").
     require_once __DIR__ . '/zernio-lib.php';
     if ($access_token !== ZERNIO_TOKEN_MARKER) { $http_code = 400; $response = ['error' => 'X must be connected through Zernio.']; }
-    elseif (mb_strlen($message) > 280) { $http_code = 422; $response = ['error' => 'X posts are limited to 280 characters (this one is ' . mb_strlen($message) . ').']; }
+    elseif (x_len($message) > 280) { $http_code = 422; $response = ['error' => 'X posts are limited to 280 characters (this one is ' . x_len($message) . '). Write a shorter X caption on the post.']; }
     else [$http_code, $response] = zernio_publish('twitter', $page_id, $message, count($image_urls) > 1 ? array_slice($image_urls, 0, 4) : ($image_url ? [$image_url] : []));   // a carousel: one post, up to 4 pictures (X's limit), in order
 } elseif ($platform === "youtube") {
     // YouTube through Zernio (credentials: page_id = Zernio account id, access_token = "zernio"); the title comes from the task.
