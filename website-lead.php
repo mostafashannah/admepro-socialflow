@@ -137,7 +137,18 @@ $full = $notes . "\n\n— Website form: " . ($form ?: 'n/a') . ($siteClient ? "\
 try {
     $pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS,
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES => false]);
-    require_once __DIR__ . '/reply-bot-lib.php'; // assignLeadRotation()
+    require_once __DIR__ . '/reply-bot-lib.php'; // assignLeadRotation(), lead_phone_lock(), lead_find_open_by_phone()
+    // One person = one lead: if this phone already has an OPEN lead (same owner scope) the new submission is added to it, not created again.
+    $phoneLock = lead_phone_lock($pdo, $phone);
+    if ($dup = lead_find_open_by_phone($pdo, $phone, $siteClient['client_id'] ?? null, $siteClient['client_name'] ?? null)) {
+        $again = "\n\n— Website form again (" . ($form ?: 'n/a') . ($siteClient ? ', ' . $siteClient['site'] : '') . ($page ? ", $page" : '') . ")" . ($notes !== '' ? ":\n$notes" : '') . ($briefUrl ? "\nBrief file: $briefUrl" : '');
+        try { $pdo->prepare("UPDATE leads SET notes = :n, email = COALESCE(NULLIF(email, ''), :e) WHERE id = :id")->execute([':n' => mb_substr((string)$dup['notes'] . $again, 0, 60000), ':e' => $email ?: null, ':id' => $dup['id']]); }
+        catch (Throwable $e) { try { $pdo->prepare("UPDATE leads SET notes = :n WHERE id = :id")->execute([':n' => mb_substr((string)$dup['notes'] . $again, 0, 60000), ':id' => $dup['id']]); } catch (Throwable $e2) {} }
+        lead_note_activity($pdo, (string)$dup['id'], 'Submitted the website form again' . ($notes !== '' ? ': ' . mb_substr(preg_replace('/\s+/', ' ', $notes), 0, 300) : '.'));
+        lead_phone_unlock($pdo, $phoneLock);
+        echo json_encode(['ok' => true]);
+        exit;
+    }
     $am = null;
     try { $am = (!$siteClient && function_exists('assignLeadRotation')) ? assignLeadRotation($pdo) : null; } catch (Throwable $e) { error_log('[website-lead] rotation: ' . $e->getMessage()); }
     $assignedTo = $am['email'] ?? null;
@@ -158,6 +169,7 @@ try {
                        ':notes' => ($extra ? $extra . "\n" : '') . $full, ':to' => $assignedTo, ':at' => $assignedAt,
                        ':cid' => $siteClient['client_id'] ?? null, ':cname' => $siteClient['client_name'] ?? null]);
     }
+    lead_phone_unlock($pdo, $phoneLock);   // the lead exists now: a reply that arrives next will find it
     // a CLIENT's website: ONLY the recipients set in that client's Lead Notifications (WhatsApp numbers / emails) are told; nothing is sent to the lead
     if ($siteClient) {
         try {

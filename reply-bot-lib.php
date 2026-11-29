@@ -451,8 +451,35 @@ function applyLeadQualification(PDO $pdo, array $lead, array $q, string $tag, st
 // single latest message's text missed both: the phone-only message never reads
 // as "interested" on its own, and a number given a message or two after the
 // actual interest was never found at all.
+/**
+ * One person = one lead. Used by every lead creator (WhatsApp / Instagram / Messenger capture and the website forms):
+ * - lead_phone_lock: a short database lock per phone number, so two messages (or a form + a reply) arriving together cannot both create a lead.
+ * - lead_find_open_by_phone: an OPEN lead of the same owner scope (admepro's own, or the same client) with the same phone, last 30 days.
+ */
+function lead_phone_lock(PDO $pdo, string $phone): ?string {
+    $d = substr(preg_replace('/\D/', '', $phone), -9); if (strlen($d) < 8) return null;
+    $name = 'sf_lead_' . $d;
+    try { return $pdo->query("SELECT GET_LOCK(" . $pdo->quote($name) . ", 8)")->fetchColumn() ? $name : null; } catch (\Throwable $e) { return null; }
+}
+function lead_phone_unlock(PDO $pdo, ?string $name): void {
+    if ($name) { try { $pdo->query("SELECT RELEASE_LOCK(" . $pdo->quote($name) . ")")->fetchColumn(); } catch (\Throwable $e) {} }
+}
+function lead_find_open_by_phone(PDO $pdo, string $phone, ?string $clientId, ?string $clientName, int $days = 30): ?array {
+    $d = substr(preg_replace('/\D/', '', $phone), -9); if (strlen($d) < 8) return null;
+    $own = $clientName === null || trim($clientName) === '' || strtolower(trim($clientName)) === 'admepro';
+    $scope = $own ? "(((client_name IS NULL OR client_name = '') AND (client_id IS NULL OR client_id = '')) OR LOWER(TRIM(client_name)) = 'admepro')" : "client_id = :cid";
+    $st = $pdo->prepare("SELECT id, name, phone, email, notes, assigned_to FROM leads WHERE REPLACE(REPLACE(REPLACE(phone,'+',''),' ',''),'-','') LIKE :p AND status NOT IN ('closed_won','closed_lost','dead') AND created_at >= (NOW() - INTERVAL " . (int)$days . " DAY) AND $scope ORDER BY created_at ASC LIMIT 1");
+    $b = [':p' => '%' . $d]; if (!$own) $b[':cid'] = (string)$clientId;
+    $st->execute($b); $r = $st->fetch(PDO::FETCH_ASSOC);
+    return $r ?: null;
+}
+function lead_note_activity(PDO $pdo, string $leadId, string $text): void {
+    try { $pdo->prepare("INSERT INTO lead_activities (id, lead_id, type, content, author_name) VALUES (UUID(), :l, 'note', :c, 'System')")->execute([':l' => $leadId, ':c' => mb_substr($text, 0, 1000)]); } catch (\Throwable $e) {}
+}
+
 function maybeCreateLeadFromMessage(PDO $pdo, string $channel, string $customerId, ?string $customerName, string $text, ?string $phone = null, ?string $clientId = null, ?string $clientName = null) {
     if (trim($text) === '') return;
+    $lockName = null;
     try {
         $threadTexts = [$text];
         if ($clientId) {
@@ -479,6 +506,7 @@ function maybeCreateLeadFromMessage(PDO $pdo, string $channel, string $customerI
         if ($clientMatch->fetchColumn()) return;
 
         $tag = "src_id:{$channel}:{$customerId}";
+        $lockName = lead_phone_lock($pdo, $phone);   // held until this function ends: a second message of the same person waits here, then finds the lead the first one made
         $dupe = $pdo->prepare("SELECT id, name, phone, notes, tags, assigned_to FROM leads WHERE notes LIKE :tag LIMIT 1");
         $dupe->execute([':tag' => "%{$tag}%"]);
         if ($existing = $dupe->fetch(PDO::FETCH_ASSOC)) {
@@ -506,6 +534,15 @@ function maybeCreateLeadFromMessage(PDO $pdo, string $channel, string $customerI
                     if ($qual) applyLeadQualification($pdo, $existing, $qual, $tag, $channel);
                 }
             } catch (\Throwable $eN) { error_log('[reply-bot] lead brief refresh: ' . $eN->getMessage()); }
+            return;
+        }
+
+        // The same person already has an OPEN lead (they filled in the website form first, or an earlier message of theirs made it a moment ago):
+        // attach this conversation to it instead of creating a second lead (and a second owner).
+        if ($dupPhone = lead_find_open_by_phone($pdo, $phone, $clientId, $clientName)) {
+            $oldNotes = (string)$dupPhone['notes'];
+            if (strpos($oldNotes, $tag) === false) { try { $pdo->prepare("UPDATE leads SET notes = :n WHERE id = :id")->execute([':n' => mb_substr($oldNotes . "\n\n" . $tag, 0, 60000), ':id' => $dupPhone['id']]); } catch (\Throwable $e0) {} }
+            lead_note_activity($pdo, (string)$dupPhone['id'], "Also messaged on {$channel}: " . mb_substr(trim(preg_replace('/\s+/', ' ', $text)), 0, 300));
             return;
         }
 
@@ -583,6 +620,8 @@ function maybeCreateLeadFromMessage(PDO $pdo, string $channel, string $customerI
             $pdo->prepare("INSERT INTO activity_logs (id, action, category, details, status, performed_by) VALUES (UUID(), 'Lead capture failed', 'leads', :details, 'error', 'system')")
                 ->execute([':details' => "channel={$channel} customer={$customerId} ({$customerName}): " . $e->getMessage()]);
         } catch (\Throwable $e2) { /* best-effort */ }
+    } finally {
+        lead_phone_unlock($pdo, $lockName);
     }
 }
 
@@ -733,6 +772,7 @@ function assignLeadRotation(PDO $pdo) {
 // pattern used by maybeCreateLeadFromMessage.
 function maybeCaptureClientContact(PDO $pdo, string $channel, string $customerId, ?string $customerName, string $text, string $clientId, string $clientName, ?string $phone = null) {
     if (trim($text) === '') return;
+    $lockName = null;
     try {
         $stmt = $pdo->prepare("SELECT message_text FROM customer_messages WHERE client_id = :cid AND channel = :ch AND customer_id = :custid AND direction = 'in' ORDER BY created_at DESC LIMIT 12");
         $stmt->execute([':cid' => $clientId, ':ch' => $channel, ':custid' => $customerId]);
@@ -748,12 +788,20 @@ function maybeCaptureClientContact(PDO $pdo, string $channel, string $customerId
         if (!$phone) return;
 
         $tag = "src_id:{$channel}:{$customerId}";
+        $lockName = lead_phone_lock($pdo, $phone);   // two messages of the same person arriving together can never create two leads
         $dupe = $pdo->prepare("SELECT id, phone FROM leads WHERE client_id = :cid AND notes LIKE :tag LIMIT 1");
         $dupe->execute([':cid' => $clientId, ':tag' => "%{$tag}%"]);
         if ($existing = $dupe->fetch(PDO::FETCH_ASSOC)) {
             if (empty($existing['phone'])) {
                 $pdo->prepare("UPDATE leads SET phone = :phone WHERE id = :id")->execute([':phone' => $phone, ':id' => $existing['id']]);
             }
+            return;
+        }
+        // the same person already has an open lead for this client (another channel, or the website form): attach, never a second lead
+        if ($dupPhone = lead_find_open_by_phone($pdo, $phone, $clientId, $clientName)) {
+            $oldNotes = (string)$dupPhone['notes'];
+            if (strpos($oldNotes, $tag) === false) { try { $pdo->prepare("UPDATE leads SET notes = :n WHERE id = :id")->execute([':n' => mb_substr($oldNotes . "\n\n" . $tag, 0, 60000), ':id' => $dupPhone['id']]); } catch (\Throwable $e0) {} }
+            lead_note_activity($pdo, (string)$dupPhone['id'], "Also messaged on {$channel}: " . mb_substr(trim(preg_replace('/\s+/', ' ', $text)), 0, 300));
             return;
         }
 
@@ -785,6 +833,8 @@ function maybeCaptureClientContact(PDO $pdo, string $channel, string $customerId
         notifyLeadCategorySubscriber($pdo, $clientId, $category, $leadName, $phone, $channel, $brief, $clientName);
     } catch (\Throwable $e) {
         error_log('maybeCaptureClientContact EXCEPTION: ' . $e->getMessage());
+    } finally {
+        lead_phone_unlock($pdo, $lockName);
     }
 }
 
