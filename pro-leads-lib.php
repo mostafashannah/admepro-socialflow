@@ -31,7 +31,7 @@ function runLeadTool(PDO $pdo, array $input, string $senderRole, ?string $sender
     $q = trim((string)($input['lead'] ?? '')); $action = (string)($input['action'] ?? '');
     if (!in_array($action, ['no_answer', 'call_later', 'follow_up', 'not_qualified', 'note', 'reassign'], true) || ($q === '' && $action !== 'reassign')) return ['error' => 'Say which lead and what happened.'];
     $me = $pdo->prepare("SELECT email FROM team_members WHERE id = :i"); $me->execute([':i' => $senderId]); $email = (string)$me->fetchColumn();
-    $isAdmin = $senderRole === 'team:admin';
+    $isAdmin = in_array($senderRole, ['team:admin', 'team:account_director'], true);   // admins and account directors work every lead
     if ($action === 'reassign' && ($q === '' || in_array(mb_strtolower($q), ['latest', 'last', 'this', 'it', 'the lead'], true))) {
         // the sender replied to a "contact captured" alert without naming the lead: use the newest open lead (last 12 h), only if it is unambiguous
         $rs = $pdo->prepare("SELECT id, name, phone, email, status, assigned_to, client_id, notes, followup_date FROM leads WHERE status NOT IN ('closed_won','closed_lost','dead') AND (((client_name IS NULL OR client_name = '') AND (client_id IS NULL OR client_id = '')) OR LOWER(TRIM(client_name)) = 'admepro') AND created_at >= (NOW() - INTERVAL 12 HOUR)" . ($isAdmin ? "" : " AND assigned_to = :me") . " ORDER BY created_at DESC LIMIT 6");
