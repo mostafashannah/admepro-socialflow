@@ -15343,6 +15343,143 @@ function WmImg({clientId, path, style}) {
     return ()=>{ dead = true; if(url) URL.revokeObjectURL(url); }; },[clientId,path]);
   return src ? <img src={src} alt="" loading="lazy" style={style}/> : <div style={{...style,background:"var(--surface2)"}}/>;
 }
+// The site's Media page: photos (gallery.json) or videos (videos.json). Add, edit captions, feature, remove, and drag to reorder.
+function WmMediaManager({cid, kind, write}) {
+  const isV = kind==="videos";
+  const [data,setData] = useState(null); const [err,setErr] = useState(null);
+  const [items,setItems] = useState([]); const [dirty,setDirty] = useState(false);
+  const [busy,setBusy] = useState(null); const [note,setNote] = useState(null); const [shown,setShown] = useState(40);
+  const [drag,setDrag] = useState(null); const [over,setOver] = useState(null); const [edit,setEdit] = useState(null);
+  const blank = {alt_en:"",alt_ar:"",title_en:"",title_ar:"",project:"",featured:false,url:"",orientation:"landscape",file:null,preview:null};
+  const [add,setAdd] = useState(blank); const [addOpen,setAddOpen] = useState(false); const [hot,setHot] = useState(false);
+  const load = async()=>{ setErr(null); setData(null); try { const d = await wmCall({action:"gallery_get",client_id:cid,kind}); setData(d); setItems(d.items.map((x,i)=>({...x,_k:i+":"+(x.src||x.id)}))); setDirty(false); } catch(e){ setErr(e.message); } };
+  useEffect(()=>{ load(); },[cid,kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{ const h = e=>{ if(dirty){ e.preventDefault(); e.returnValue=""; } }; window.addEventListener("beforeunload",h); return ()=>window.removeEventListener("beforeunload",h); },[dirty]);
+  const change = fn => { setItems(fn); setDirty(true); };
+  const move = (from,to) => { if(to<0||to>=items.length||from===to) return; change(a=>{ const b=[...a]; const [x]=b.splice(from,1); b.splice(to,0,x); return b; }); };
+  const save = async()=>{
+    setBusy("save"); setNote(null);
+    try { const clean = items.map(({_k,_path,...x})=>x); const d = await wmCall({action:"gallery_save",client_id:cid,kind,items:clean,sha:data.sha}); setData(o=>({...o,sha:d.sha})); setDirty(false); setNote({ok:true,text:"Saved. The Media page updates when the site rebuilds (a few minutes)."}); }
+    catch(e){ setNote({ok:false,text:e.message}); }
+    setBusy(null);
+  };
+  const pickFile = f => { if(!f) return; if(!/^image\/(jpeg|png|webp)$/.test(f.type)){ setNote({ok:false,text:"Use a JPG, PNG or WebP photo."}); return; } if(f.size>10*1024*1024){ setNote({ok:false,text:"The photo is bigger than 10 MB. Compress it first."}); return; } if(add.preview) URL.revokeObjectURL(add.preview); setAdd(a=>({...a,file:f,preview:URL.createObjectURL(f)})); };
+  const vid = (()=>{ const u = add.url.trim(); let m = u.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/); if(m) return {p:"youtube",id:m[1],shorts:/\/shorts\//.test(u)}; m = u.match(/vimeo\.com\/(?:video\/)?(\d{5,})/); if(m) return {p:"vimeo",id:m[1]}; return null; })();
+  const submitAdd = async()=>{
+    if(dirty && !window.confirm("You have unsaved order changes. Adding reloads the list and drops them. Continue?")) return;
+    setBusy("add"); setNote(null);
+    try {
+      if(isV){ await wmCall({action:"video_add",client_id:cid,url:add.url,title_en:add.title_en,title_ar:add.title_ar,project:add.project,orientation:add.orientation,featured:add.featured}); }
+      else {
+        const b64 = await new Promise((res,rej)=>{ const r = new FileReader(); r.onload=()=>res(String(r.result).split(",")[1]||""); r.onerror=()=>rej(new Error("Could not read the file")); r.readAsDataURL(add.file); });
+        await wmCall({action:"photo_add",client_id:cid,filename:add.file.name,data:b64,alt_en:add.alt_en,alt_ar:add.alt_ar,project:add.project,featured:add.featured});
+      }
+      if(add.preview) URL.revokeObjectURL(add.preview);
+      setAdd(blank); setAddOpen(false); setNote({ok:true,text:(isV?"Video":"Photo")+" added at the top of the Media page. Live after the site rebuilds (a few minutes)."}); await load();
+    } catch(e){ setNote({ok:false,text:e.message}); }
+    setBusy(null);
+  };
+  const projects = data?.projects||[]; const pLabel = s => projects.find(p=>p.slug===s)?.label||s;
+  const card = {background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:16,minWidth:0};
+  const btn = p => ({padding:"8px 14px",borderRadius:8,border:p?"none":"1px solid var(--border2)",background:p?"var(--accent)":"var(--surface2)",color:p?"#fff":"var(--text)",fontSize:12,fontWeight:700,cursor:"pointer"});
+  const sm = {padding:"3px 8px",borderRadius:6,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",fontSize:11,fontWeight:700,cursor:"pointer"};
+  const inp = {width:"100%",padding:"8px 10px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface)",color:"var(--text)",fontSize:13,boxSizing:"border-box"};
+  const thumb = (x,h) => isV ? <img src={x.provider==="youtube"?`https://i.ytimg.com/vi/${x.id}/hqdefault.jpg`:`https://vumbnail.com/${x.id}.jpg`} alt="" loading="lazy" style={{width:"100%",height:h,objectFit:"cover",display:"block",background:"var(--surface2)"}}/> : (x._path?<WmImg clientId={cid} path={x._path} style={{width:"100%",height:h,objectFit:"cover",display:"block"}}/>:<div style={{height:h,display:"flex",alignItems:"center",justifyContent:"center",background:"#ef444414",color:"#b91c1c",fontSize:11}}>file missing</div>);
+  const canAdd = isV ? (!!vid && add.title_en.trim()) : (!!add.file && add.alt_en.trim());
+  if(err) return <div style={{...card,color:"#b91c1c",fontSize:13}}>{err}</div>;
+  if(!data) return <div style={{...card,fontSize:13,color:"var(--text3)"}}>Loading {isV?"videos":"photos"}…</div>;
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:12}}>
+      {note&&<div style={{padding:"10px 14px",borderRadius:10,fontSize:13,background:note.ok?"#10b98114":"#ef444414",border:`1px solid ${note.ok?"#10b98155":"#ef444455"}`,color:note.ok?"#047857":"#b91c1c"}}>{note.text}</div>}
+      {write&&(addOpen?(
+        <div style={{...card,display:"flex",flexDirection:"column",gap:10}}>
+          <p style={{fontSize:13,fontWeight:800}}>{isV?"Add a video":"Add a photo"}</p>
+          {isV?(
+            <>
+              <input value={add.url} onChange={e=>{ const u=e.target.value; setAdd(a=>({...a,url:u,orientation:/\/shorts\//.test(u)?"portrait":a.orientation})); }} placeholder="Paste the YouTube or Vimeo link" style={inp}/>
+              {add.url.trim()&&!vid&&<p style={{fontSize:12,color:"#b91c1c"}}>This doesn't look like a YouTube or Vimeo link.</p>}
+              {vid&&<div style={{width:220,borderRadius:8,overflow:"hidden",border:"1px solid var(--border)"}}>{thumb({provider:vid.p,id:vid.id},124)}</div>}
+            </>
+          ):(
+            <label onDragOver={e=>{e.preventDefault();setHot(true);}} onDragLeave={()=>setHot(false)} onDrop={e=>{e.preventDefault();setHot(false);pickFile(e.dataTransfer.files?.[0]);}}
+              style={{border:`2px dashed ${hot?"var(--accent)":"var(--border2)"}`,borderRadius:12,padding:add.preview?8:28,textAlign:"center",cursor:"pointer",background:hot?"var(--surface2)":"transparent"}}>
+              {add.preview?<img src={add.preview} alt="" style={{maxHeight:220,maxWidth:"100%",borderRadius:8}}/>:<><p style={{fontSize:14,fontWeight:700}}>Drop a photo here or click to choose</p><p style={{fontSize:12,color:"var(--text3)",marginTop:4}}>JPG, PNG or WebP, up to 10 MB. The site makes the web version itself.</p></>}
+              <input type="file" accept="image/jpeg,image/png,image/webp" style={{display:"none"}} onChange={e=>{ const f=e.target.files?.[0]; e.target.value=""; pickFile(f); }}/>
+            </label>
+          )}
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:8}}>
+            <input value={isV?add.title_en:add.alt_en} onChange={e=>{const v=e.target.value; setAdd(a=>isV?{...a,title_en:v}:{...a,alt_en:v});}} placeholder={isV?"English title (required)":"English caption: what is in the photo (required)"} style={inp}/>
+            <input dir="rtl" value={isV?add.title_ar:add.alt_ar} onChange={e=>{const v=e.target.value; setAdd(a=>isV?{...a,title_ar:v}:{...a,alt_ar:v});}} placeholder={isV?"العنوان بالعربي":"وصف الصورة بالعربي"} style={inp}/>
+          </div>
+          <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
+            <select value={add.project} onChange={e=>setAdd(a=>({...a,project:e.target.value}))} style={{...inp,width:"auto"}}>
+              <option value="">No project</option>{projects.map(p=><option key={p.slug} value={p.slug}>{p.label}</option>)}
+            </select>
+            {isV&&<select value={add.orientation} onChange={e=>setAdd(a=>({...a,orientation:e.target.value}))} style={{...inp,width:"auto"}}><option value="landscape">Landscape (16:9)</option><option value="portrait">Portrait (reel / short)</option></select>}
+            <label style={{fontSize:13,display:"flex",gap:6,alignItems:"center",cursor:"pointer"}}><input type="checkbox" checked={add.featured} onChange={e=>setAdd(a=>({...a,featured:e.target.checked}))}/> Featured</label>
+          </div>
+          <div style={{display:"flex",gap:8}}>
+            <button onClick={submitAdd} disabled={!canAdd||busy==="add"} style={{...btn(true),opacity:!canAdd||busy==="add"?0.6:1}}>{busy==="add"?"Adding…":isV?"Add video":"Add photo"}</button>
+            <button onClick={()=>{ if(add.preview) URL.revokeObjectURL(add.preview); setAdd(blank); setAddOpen(false); }} style={btn(false)}>Cancel</button>
+          </div>
+        </div>
+      ):<div><button onClick={()=>setAddOpen(true)} style={btn(true)}>{isV?"+ Add video":"+ Add photo"}</button></div>)}
+
+      <div style={card}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap",marginBottom:10}}>
+          <div>
+            <p style={{fontSize:13,fontWeight:800}}>{isV?"Videos":"Photos"} on the Media page ({items.length})</p>
+            {write&&<p style={{fontSize:12,color:"var(--text3)",marginTop:2}}>Same order as the site. Drag a card to move it, then Save.</p>}
+          </div>
+          {write&&dirty&&<div style={{display:"flex",gap:8}}><button onClick={load} style={btn(false)}>Discard</button><button onClick={save} disabled={busy==="save"} style={{...btn(true),opacity:busy==="save"?0.6:1}}>{busy==="save"?"Saving…":"Save changes"}</button></div>}
+        </div>
+        {items.length===0?<p style={{fontSize:13,color:"var(--text3)"}}>Nothing here yet.</p>:(
+          <>
+            <div style={{display:"grid",gridTemplateColumns:`repeat(auto-fill,minmax(${isV?200:160}px,1fr))`,gap:10}}>
+              {items.slice(0,shown).map((x,i)=>(
+                <div key={x._k} draggable={write&&edit!==x._k}
+                  onDragStart={e=>{ setDrag(i); e.dataTransfer.effectAllowed="move"; }} onDragEnd={()=>{ setDrag(null); setOver(null); }}
+                  onDragOver={e=>{ if(drag===null) return; e.preventDefault(); if(over!==i) setOver(i); }}
+                  onDrop={e=>{ e.preventDefault(); if(drag!==null) move(drag,i); setDrag(null); setOver(null); }}
+                  style={{border:`2px solid ${over===i&&drag!==i?"var(--accent)":"var(--border)"}`,borderRadius:10,overflow:"hidden",display:"flex",flexDirection:"column",minWidth:0,opacity:drag===i?0.4:1,cursor:write?"grab":"default",background:"var(--surface)"}}>
+                  <div style={{position:"relative"}}>
+                    {thumb(x,isV?112:120)}
+                    <span style={{position:"absolute",top:6,left:6,fontSize:10,fontWeight:800,background:"#000a",color:"#fff",padding:"2px 6px",borderRadius:6}}>{i+1}</span>
+                    {x.featured&&<span style={{position:"absolute",top:6,right:6,fontSize:10,fontWeight:800,background:"#f59e0b",color:"#fff",padding:"2px 6px",borderRadius:6}}>★ Featured</span>}
+                    {isV&&x.orientation==="portrait"&&<span style={{position:"absolute",bottom:6,right:6,fontSize:10,fontWeight:800,background:"#000a",color:"#fff",padding:"2px 6px",borderRadius:6}}>Portrait</span>}
+                  </div>
+                  {edit===x._k?(
+                    <div style={{padding:8,display:"flex",flexDirection:"column",gap:6}}>
+                      <input value={(isV?x.title_en:x.alt_en)||""} onChange={e=>{const v=e.target.value; change(a=>a.map(y=>y._k===x._k?{...y,[isV?"title_en":"alt_en"]:v}:y));}} placeholder="English" style={{...inp,fontSize:12,padding:6}}/>
+                      <input dir="rtl" value={(isV?x.title_ar:x.alt_ar)||""} onChange={e=>{const v=e.target.value; change(a=>a.map(y=>y._k===x._k?{...y,[isV?"title_ar":"alt_ar"]:v}:y));}} placeholder="عربي" style={{...inp,fontSize:12,padding:6}}/>
+                      <select value={x.project||""} onChange={e=>{const v=e.target.value; change(a=>a.map(y=>y._k===x._k?{...y,project:v}:y));}} style={{...inp,fontSize:12,padding:6}}><option value="">No project</option>{projects.map(p=><option key={p.slug} value={p.slug}>{p.label}</option>)}</select>
+                      {isV&&<select value={x.orientation||"landscape"} onChange={e=>{const v=e.target.value; change(a=>a.map(y=>y._k===x._k?{...y,orientation:v}:y));}} style={{...inp,fontSize:12,padding:6}}><option value="landscape">Landscape</option><option value="portrait">Portrait</option></select>}
+                      <button onClick={()=>setEdit(null)} style={sm}>Done</button>
+                    </div>
+                  ):(
+                    <div style={{padding:8,display:"flex",flexDirection:"column",gap:4}}>
+                      <span title={isV?x.title_en:x.alt_en} style={{fontSize:12,fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{(isV?x.title_en:x.alt_en)||<i style={{color:"var(--text3)"}}>no caption</i>}</span>
+                      <span style={{fontSize:10,color:"var(--text3)"}}>{[x.project&&pLabel(x.project),x.date].filter(Boolean).join(" · ")||" "}</span>
+                      {write&&<div style={{display:"flex",gap:4,flexWrap:"wrap"}}>
+                        <button title="Move earlier" onClick={()=>move(i,i-1)} disabled={i===0} style={sm}>←</button>
+                        <button title="Move later" onClick={()=>move(i,i+1)} disabled={i===items.length-1} style={sm}>→</button>
+                        <button title="Move to the top" onClick={()=>move(i,0)} disabled={i===0} style={sm}>Top</button>
+                        <button title={x.featured?"Unfeature":"Feature"} onClick={()=>change(a=>a.map(y=>y._k===x._k?{...y,featured:!y.featured}:y))} style={{...sm,color:x.featured?"#b45309":"var(--text)"}}>★</button>
+                        <button onClick={()=>setEdit(x._k)} style={sm}>Edit</button>
+                        <button onClick={()=>{ if(window.confirm("Remove this from the Media page? (The file stays in the site's files.)")) change(a=>a.filter(y=>y._k!==x._k)); }} style={{...sm,color:"#b91c1c"}}>Remove</button>
+                      </div>}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            {items.length>shown&&<div style={{marginTop:10}}><button onClick={()=>setShown(n=>n+40)} style={btn(false)}>Show more ({items.length-shown} left)</button></div>}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
 function ClientWebsiteTab({client, canWrite=false}) {
   const cid = client.id;
   const [sub,setSub] = useState("overview");
@@ -15400,7 +15537,7 @@ function ClientWebsiteTab({client, canWrite=false}) {
           <p style={{fontSize:12,color:"var(--text3)",marginTop:2}}>{ov?.site_url?<a href={ov.site_url} target="_blank" rel="noopener noreferrer" style={{color:"var(--accent)"}}>{ov.site_url} ↗</a>:"Articles and media of the client's website"}</p>
         </div>
         <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-          {[["overview","Overview"],["articles","Articles"],["media","Media"]].map(([k,l])=><button key={k} onClick={()=>setSub(k)} style={pill(k)}>{l}</button>)}
+          {[["overview","Overview"],["articles","Articles"],...(ov?.has_gallery?[["photos","Photos"]]:[]),...(ov?.has_videos?[["videos","Videos"]]:[]),...(write?[["media",ov?.has_gallery?"All files":"Media"]]:[])].map(([k,l])=><button key={k} onClick={()=>setSub(k)} style={pill(k)}>{l}</button>)}
           <button onClick={()=>{ loadOv(); if(sub==="articles") loadArts(); if(sub==="media") loadMedia(); }} style={btn(false)}>Refresh</button>
         </div>
       </div>
@@ -15453,6 +15590,7 @@ function ClientWebsiteTab({client, canWrite=false}) {
         </>
       )}
 
+      {(sub==="photos"||sub==="videos")&&<WmMediaManager key={sub} cid={cid} kind={sub} write={write}/>}
       {sub==="media"&&(
         <>
           {write&&(

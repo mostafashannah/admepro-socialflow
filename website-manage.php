@@ -38,7 +38,7 @@ $clientId = preg_replace('/[^A-Za-z0-9-]/', '', (string)($in['client_id'] ?? '')
 if ($clientId === '') wm_out(400, ['error' => 'client_id is required']);
 // A client's portal user can only ever see their own site.
 if ($isClient && (string)($s['client_id'] ?? '') !== $clientId) wm_out(403, ['error' => 'Not allowed']);
-$writeActions = ['create_article', 'media_upload', 'media_delete'];
+$writeActions = ['create_article', 'media_upload', 'media_delete', 'gallery_save', 'photo_add', 'video_add'];
 if (in_array($action, $writeActions, true) && !$isTeam) wm_out(403, ['error' => 'Only the team can change the website']);
 
 $pdo = authPdo();
@@ -94,12 +94,110 @@ function wm_title(array $j, string $fallback): string {
     foreach (['en', 'ar'] as $l) { $o = $j[$l] ?? null; if (is_array($o) && is_string($o['title'] ?? null) && trim($o['title']) !== '') return trim($o['title']); }
     return $fallback;
 }
-function wm_media_dir(array $files, string $cfg): string {
+function wm_media_dir(array $files, string $cfg, string $root = ''): string {
     if ($cfg !== '') return $cfg;
+    // a site with a content/ folder managed by SocialFlow keeps uploads in <content>/media (the build publishes them)
+    if ($root !== '') foreach ($files as $f) if ($f['path'] === $root . '/gallery.json' || $f['path'] === $root . '/videos.json' || strpos($f['path'], $root . '/media/') === 0) return $root . '/media';
     $count = [];
     foreach ($files as $f) if (in_array(wm_ext($f['path']), ['jpg', 'jpeg', 'png', 'webp', 'gif'], true) && preg_match('#^(.*/media)(/|$)#i', $f['path'], $m)) $count[$m[1]] = ($count[$m[1]] ?? 0) + 1;
     if ($count) { arsort($count); return (string)array_key_first($count); }
     return 'content/media';
+}
+
+// ---------- Media page lists (gallery.json / videos.json) ----------
+function wm_log(PDO $pdo, string $action, string $details, string $by): void {
+    try { $pdo->prepare("INSERT INTO activity_logs (id, action, category, details, status, performed_by) VALUES (UUID(), :a, 'website', :d, 'success', :u)")->execute([':a' => $action, ':d' => $details, ':u' => $by]); } catch (Throwable $e) {}
+}
+function wm_list_path(string $root, string $kind): string { return ($root !== '' ? $root . '/' : '') . ($kind === 'videos' ? 'videos.json' : 'gallery.json'); }
+/** [items|null, sha] — accepts a plain array or {"items": [...]} */
+function wm_read_list(string $repo, string $token, string $branch, string $path): array {
+    [$c, $r] = wp_gh('GET', $repo, $token, '/contents/' . wp_path($path) . '?ref=' . rawurlencode($branch));
+    if ($c !== 200 || !isset($r['content'])) return [null, ''];
+    $j = json_decode((string)base64_decode(str_replace("\n", '', (string)$r['content'])), true);
+    if (isset($j['items']) && is_array($j['items'])) $j = $j['items'];
+    return [is_array($j) ? array_values($j) : null, (string)($r['sha'] ?? '')];
+}
+function wm_write_list(string $repo, string $token, string $branch, string $path, array $items, string $sha, string $msg): array {
+    $json = json_encode(array_values($items), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $json = preg_replace_callback('/^( +)/m', fn($m) => str_repeat(' ', intdiv(strlen($m[1]), 2)), $json) . "\n";   // 2-space indent like the site's files
+    $body = ['message' => $msg, 'content' => base64_encode($json), 'branch' => $branch];
+    if ($sha !== '') $body['sha'] = $sha;
+    [$c, $r] = wp_gh('PUT', $repo, $token, '/contents/' . wp_path($path), $body);
+    if ($c === 422 && stripos((string)($r['message'] ?? ''), 'sha') !== false) $c = 409;
+    return [$c, $r];
+}
+/** "/media/2025/03/x.webp" → the repo file (the build converts jpg/png to webp, so any of the three counts) */
+function wm_resolve_media(string $root, string $src, array $files): ?string {
+    if (!preg_match('#^/media/(.+)\.(webp|jpg|jpeg|png)$#i', $src, $m)) return null;
+    $stem = ($root !== '' ? $root . '/' : '') . 'media/' . $m[1];
+    foreach (['webp', 'jpg', 'png', 'jpeg'] as $e) if (in_array("$stem.$e", $files, true)) return "$stem.$e";
+    return null;
+}
+/** project slugs from tags.json (array of {slug|id|key} or an object keyed by slug) */
+function wm_projects(string $repo, string $token, string $branch, string $root): array {
+    static $cache = null; if ($cache !== null) return $cache;
+    $p = ($root !== '' ? $root . '/' : '') . 'tags.json';
+    $j = wm_fetch_json_many($repo, $token, $branch, [$p])[$p] ?? null; $out = [];
+    $list = $j['projects'] ?? [];
+    if (is_array($list)) foreach ($list as $k => $v) {
+        $slug = is_array($v) ? (string)($v['slug'] ?? $v['id'] ?? $v['key'] ?? (is_string($k) ? $k : '')) : (is_string($k) ? $k : (string)$v);
+        if ($slug === '') continue;
+        $label = is_array($v) ? (string)(is_array($v['en'] ?? null) ? ($v['en']['name'] ?? $v['en']['title'] ?? $slug) : ($v['en'] ?? $v['name'] ?? $v['title'] ?? $v['name_en'] ?? $slug)) : (is_string($v) && is_string($k) ? $v : $slug);
+        $out[] = ['slug' => $slug, 'label' => $label];
+    }
+    return $cache = $out;
+}
+function wm_text($v): string { return trim(str_replace(['—', '–'], ['-', '-'], preg_replace('/\s+/u', ' ', strip_tags((string)$v)))); }
+function wm_clean_name(string $file, string $caption): string {
+    $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION)); if ($ext === 'jpeg') $ext = 'jpg';
+    $base = $caption !== '' ? $caption : pathinfo($file, PATHINFO_FILENAME);
+    $base = function_exists('iconv') ? (string)@iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $base) : $base;
+    $base = trim(preg_replace('/-+/', '-', preg_replace('/[^a-z0-9]+/', '-', strtolower($base))), '-');
+    $base = substr($base, 0, 60) ?: ('photo-' . date('Ymd-His'));
+    if (strlen($base) < 4) $base .= '-' . date('Ymd-His');
+    return $base . '.' . $ext;
+}
+/** [provider, id] from a YouTube / Vimeo link or a bare id */
+function wm_video_id(string $u): array {
+    $u = trim($u);
+    if (preg_match('#(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|embed/|live/)|youtu\.be/)([A-Za-z0-9_-]{11})#', $u, $m)) return ['youtube', $m[1]];
+    if (preg_match('#vimeo\.com/(?:video/|channels/[^/]+/)?(\d{5,})#', $u, $m)) return ['vimeo', $m[1]];
+    if (preg_match('/^[A-Za-z0-9_-]{11}$/', $u)) return ['youtube', $u];
+    return [null, null];
+}
+/** Same rules as the site's tools/check_content.py, so a save can never break the deploy. Fills $clean. */
+function wm_validate_list(string $kind, array $items, array $files, string $root, array $projects, array &$clean): array {
+    $errs = []; $seen = []; $slugs = array_column($projects, 'slug'); $clean = [];
+    $keys = $kind === 'photos' ? ['src', 'alt_en', 'alt_ar', 'project', 'date', 'featured'] : ['provider', 'id', 'title_en', 'title_ar', 'cover', 'orientation', 'project', 'date', 'featured'];
+    foreach ($items as $i => $it) {
+        $n = '#' . ($i + 1);
+        if (!is_array($it)) { $errs[] = "$n is not an item"; continue; }
+        $o = [];
+        foreach ($keys as $k) if (array_key_exists($k, $it)) $o[$k] = $it[$k];
+        foreach (['alt_en', 'alt_ar', 'title_en', 'title_ar'] as $k) if (isset($o[$k])) { $o[$k] = wm_text($o[$k]); if ($o[$k] === '') unset($o[$k]); }
+        if (isset($o['project']) && (string)$o['project'] === '') unset($o['project']);
+        if (isset($o['project']) && $slugs && !in_array($o['project'], $slugs, true)) $errs[] = "$n: unknown project \"{$o['project']}\"";
+        if (isset($o['date']) && !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$o['date'])) $errs[] = "$n: date must be YYYY-MM-DD";
+        if (array_key_exists('featured', $o)) $o['featured'] = (bool)$o['featured'];
+        if ($kind === 'photos') {
+            $src = (string)($o['src'] ?? '');
+            if (!wm_resolve_media($root, $src, $files)) $errs[] = "$n: photo file not found ($src)";
+            $key = $src;
+        } else {
+            $p = (string)($o['provider'] ?? '');
+            if ($p === 'youtube' && !preg_match('/^[A-Za-z0-9_-]{11}$/', (string)($o['id'] ?? ''))) $errs[] = "$n: YouTube id must be 11 characters";
+            elseif ($p === 'vimeo' && !preg_match('/^\d+$/', (string)($o['id'] ?? ''))) $errs[] = "$n: Vimeo id must be digits";
+            elseif (!in_array($p, ['youtube', 'vimeo'], true)) $errs[] = "$n: provider must be youtube or vimeo";
+            if (isset($o['orientation']) && !in_array($o['orientation'], ['landscape', 'portrait'], true)) $errs[] = "$n: orientation must be landscape or portrait";
+            if (isset($o['cover']) && $o['cover'] !== '' && !wm_resolve_media($root, (string)$o['cover'], $files)) $errs[] = "$n: cover file not found";
+            if (isset($o['cover']) && $o['cover'] === '') unset($o['cover']);
+            $key = $p . ':' . ($o['id'] ?? '');
+        }
+        if (isset($seen[$key])) $errs[] = "$n is a duplicate of #" . $seen[$key];
+        $seen[$key] = $i + 1;
+        $clean[] = $o;
+    }
+    return $errs;
 }
 
 switch ($action) {
@@ -117,9 +215,90 @@ switch ($action) {
             $q = $pdo->prepare("SELECT COUNT(*), SUM(created_at >= (NOW() - INTERVAL 30 DAY)) FROM leads WHERE client_id = :c AND source = 'website'"); $q->execute([':c' => $clientId]);
             [$t, $l30] = $q->fetch(PDO::FETCH_NUM); $leads = ['total' => (int)$t, 'last30' => (int)$l30];
         } catch (Throwable $e) {} }
+        $paths = array_column($tree['files'], 'path');
         wm_out(200, ['ok' => true, 'repo' => $repo, 'branch' => $branch, 'site_url' => $site, 'languages' => $langs, 'content_folder' => $root, 'articles_folder' => $base,
             'blog_path' => $blogPath, 'articles' => $articles, 'media' => $media, 'leads' => $leads, 'can_write' => $isTeam, 'is_admin' => $isAdmin,
-            'upload_dir' => wm_media_dir($tree['files'], $mediaDirCfg), 'truncated' => $tree['truncated']]);
+            'has_gallery' => in_array(wm_list_path($root, 'photos'), $paths, true), 'has_videos' => in_array(wm_list_path($root, 'videos'), $paths, true),
+            'upload_dir' => wm_media_dir($tree["files"], $mediaDirCfg, $root), 'truncated' => $tree['truncated']]);
+    }
+
+    // ---- the site's Media page: photos (gallery.json) and videos (videos.json), with the same rules the site's build checks
+    case 'gallery_get': {
+        $kind = ($in['kind'] ?? '') === 'videos' ? 'videos' : 'photos';
+        $tree = wm_tree($repo, $token, $branch);
+        if (isset($tree['error'])) wm_out(502, ['error' => $tree['error']]);
+        [$items, $sha] = wm_read_list($repo, $token, $branch, wm_list_path($root, $kind));
+        if ($items === null) wm_out(404, ['error' => 'This site has no ' . ($kind === 'videos' ? 'videos.json' : 'gallery.json') . ' yet.']);
+        $files = array_column($tree['files'], 'path');
+        foreach ($items as &$it) {
+            $src = $kind === 'photos' ? ($it['src'] ?? '') : ($it['cover'] ?? '');
+            $it['_path'] = $src ? wm_resolve_media($root, (string)$src, $files) : null;   // the repo file behind the /media/...webp address (for the preview)
+        }
+        unset($it);
+        wm_out(200, ['ok' => true, 'kind' => $kind, 'items' => $items, 'sha' => $sha, 'projects' => wm_projects($repo, $token, $branch, $root), 'upload_dir' => wm_media_dir($tree['files'], $mediaDirCfg, $root)]);
+    }
+
+    case 'gallery_save': {
+        $kind = ($in['kind'] ?? '') === 'videos' ? 'videos' : 'photos';
+        $items = is_array($in['items'] ?? null) ? array_values($in['items']) : null;
+        if ($items === null) wm_out(400, ['error' => 'items is required']);
+        $tree = wm_tree($repo, $token, $branch);
+        if (isset($tree['error'])) wm_out(502, ['error' => $tree['error']]);
+        $clean = []; $errs = wm_validate_list($kind, $items, array_column($tree['files'], 'path'), $root, wm_projects($repo, $token, $branch, $root), $clean);
+        if ($errs) wm_out(422, ['error' => 'Not saved: ' . implode(' · ', array_slice($errs, 0, 5))]);
+        [$code, $res] = wm_write_list($repo, $token, $branch, wm_list_path($root, $kind), $clean, (string)($in['sha'] ?? ''), 'Update ' . ($kind === 'videos' ? 'videos' : 'photos') . ' order and details (via SocialFlow)');
+        if ($code === 409) wm_out(409, ['error' => 'Someone changed the list meanwhile. Refresh, then make your change again.']);
+        if ($code !== 200 && $code !== 201) wm_out(502, ['error' => 'GitHub did not accept the change (' . ($res['message'] ?? "HTTP $code") . ')']);
+        wm_log($pdo, 'Website ' . $kind . ' updated', "client={$clientId} items=" . count($clean), (string)($s['email'] ?? 'team'));
+        wm_out(200, ['ok' => true, 'sha' => $res['content']['sha'] ?? null, 'count' => count($clean)]);
+    }
+
+    case 'photo_add': {
+        if (wm_text($in['alt_en'] ?? '') === '') wm_out(422, ['error' => 'Write an English caption (it is the photo description for Google and screen readers).']);
+        $name = wm_clean_name((string)($in['filename'] ?? ''), (string)($in['alt_en'] ?? ''));
+        $ext = wm_ext($name);
+        if (!in_array($ext, ['jpg', 'png', 'webp'], true)) wm_out(422, ['error' => 'Use a JPG, PNG or WebP photo.']);
+        $bin = base64_decode((string)($in['data'] ?? ''), true);
+        if ($bin === false || strlen($bin) < 200) wm_out(422, ['error' => 'The photo is empty or could not be read.']);
+        if (strlen($bin) > 10 * 1024 * 1024) wm_out(413, ['error' => 'The photo is bigger than 10 MB. Compress it first.']);
+        $listPath = wm_list_path($root, 'photos');
+        [$items, $sha] = wm_read_list($repo, $token, $branch, $listPath);
+        if ($items === null) wm_out(404, ['error' => 'This site has no gallery.json yet.']);
+        $y = date('Y'); $m = date('m'); $stem = pathinfo($name, PATHINFO_FILENAME);
+        $dir = trim($root . '/media/' . $y . '/' . $m, '/');
+        [$ec] = wp_gh('GET', $repo, $token, '/contents/' . wp_path("$dir/$stem.$ext") . '?ref=' . rawurlencode($branch));
+        if ($ec === 200) $stem .= '-' . date('His');
+        $entry = ['src' => "/media/$y/$m/$stem.webp", 'alt_en' => wm_text($in['alt_en'] ?? ''), 'alt_ar' => wm_text($in['alt_ar'] ?? ''),
+                  'project' => (string)($in['project'] ?? ''), 'date' => date('Y-m-d'), 'featured' => !empty($in['featured'])];
+        if ($entry['alt_ar'] === '') unset($entry['alt_ar']);
+        // check the entry exactly like the site will, BEFORE anything is committed (the image is treated as present)
+        $clean = []; $errs = wm_validate_list('photos', array_merge([$entry], $items), array_merge(array_column(wm_tree($repo, $token, $branch)['files'] ?? [], 'path'), ["$dir/$stem.$ext"]), $root, wm_projects($repo, $token, $branch, $root), $clean);
+        if ($errs) wm_out(422, ['error' => 'Not added: ' . implode(' · ', array_slice($errs, 0, 4))]);
+        [$pc, $pr] = wp_gh('PUT', $repo, $token, '/contents/' . wp_path("$dir/$stem.$ext"), ['message' => "Add photo: $stem (via SocialFlow)", 'content' => base64_encode($bin), 'branch' => $branch]);
+        if ($pc !== 200 && $pc !== 201) wm_out(502, ['error' => 'GitHub did not accept the photo (' . ($pr['message'] ?? "HTTP $pc") . ')']);
+        [$code, $res] = wm_write_list($repo, $token, $branch, $listPath, $clean, $sha, "Add photo to the gallery: $stem (via SocialFlow)");
+        if ($code !== 200 && $code !== 201) wm_out(502, ['error' => 'The photo was uploaded but the gallery list could not be updated (' . ($res['message'] ?? "HTTP $code") . '). Refresh and add it again.']);
+        wm_log($pdo, 'Website photo added', "client={$clientId} src={$entry['src']}", (string)($s['email'] ?? 'team'));
+        wm_out(200, ['ok' => true, 'item' => $entry]);
+    }
+
+    case 'video_add': {
+        [$prov, $vid] = wm_video_id((string)($in['url'] ?? ''));
+        if (wm_text($in['title_en'] ?? '') === '') wm_out(422, ['error' => 'Write an English title for the video.']);
+        if (!$prov) wm_out(422,['error' => 'Paste a YouTube or Vimeo link (for example https://youtu.be/… or https://vimeo.com/…).']);
+        $listPath = wm_list_path($root, 'videos');
+        [$items, $sha] = wm_read_list($repo, $token, $branch, $listPath);
+        if ($items === null) wm_out(404, ['error' => 'This site has no videos.json yet.']);
+        $entry = ['provider' => $prov, 'id' => $vid, 'title_en' => wm_text($in['title_en'] ?? ''), 'title_ar' => wm_text($in['title_ar'] ?? ''),
+                  'orientation' => ($in['orientation'] ?? '') === 'portrait' ? 'portrait' : 'landscape', 'project' => (string)($in['project'] ?? ''), 'date' => date('Y-m-d'), 'featured' => !empty($in['featured'])];
+        if ($entry['title_ar'] === '') unset($entry['title_ar']);
+        $clean = []; $errs = wm_validate_list('videos', array_merge([$entry], $items), array_column(wm_tree($repo, $token, $branch)['files'] ?? [], 'path'), $root, wm_projects($repo, $token, $branch, $root), $clean);
+        if ($errs) wm_out(422, ['error' => 'Not added: ' . implode(' · ', array_slice($errs, 0, 4))]);
+        [$code, $res] = wm_write_list($repo, $token, $branch, $listPath, $clean, $sha, "Add video: {$entry['title_en']} (via SocialFlow)");
+        if ($code === 409) wm_out(409, ['error' => 'Someone changed the videos meanwhile. Refresh and add it again.']);
+        if ($code !== 200 && $code !== 201) wm_out(502, ['error' => 'GitHub did not accept the change (' . ($res['message'] ?? "HTTP $code") . ')']);
+        wm_log($pdo, 'Website video added', "client={$clientId} {$prov}:{$vid}", (string)($s['email'] ?? 'team'));
+        wm_out(200, ['ok' => true, 'item' => $entry]);
     }
 
     case 'articles': {
@@ -158,7 +337,7 @@ switch ($action) {
         usort($files, fn($x, $y) => strcmp($y['path'], $x['path']));
         $total = count($files); $files = array_slice($files, 0, 400);
         $out = array_map(fn($f) => ['path' => $f['path'], 'size' => $f['size'], 'ext' => wm_ext($f['path']), 'type' => in_array(wm_ext($f['path']), ['mp4', 'webm', 'mov'], true) ? 'video' : (wm_ext($f['path']) === 'pdf' ? 'pdf' : 'image')], $files);
-        wm_out(200, ['ok' => true, 'files' => $out, 'total' => $total, 'upload_dir' => wm_media_dir($tree['files'], $mediaDirCfg)]);
+        wm_out(200, ['ok' => true, 'files' => $out, 'total' => $total, 'upload_dir' => wm_media_dir($tree["files"], $mediaDirCfg, $root)]);
     }
 
     case 'media_file': {
@@ -185,7 +364,7 @@ switch ($action) {
         if (strlen($bin) > 5 * 1024 * 1024) wm_out(413, ['error' => 'The file is bigger than 5 MB. Compress it first (images rarely need more than 1-2 MB).']);
         $tree = wm_tree($repo, $token, $branch);
         if (isset($tree['error'])) wm_out(502, ['error' => $tree['error']]);
-        $dir = trim(wm_media_dir($tree['files'], $mediaDirCfg), '/') . '/' . date('Y') . '/' . date('m');
+        $dir = trim(wm_media_dir($tree["files"], $mediaDirCfg, $root), '/') . '/' . date('Y') . '/' . date('m');
         $path = $dir . '/' . $name;
         [$ec] = wp_gh('GET', $repo, $token, '/contents/' . wp_path($path) . '?ref=' . rawurlencode($branch));
         if ($ec === 200) { $path = $dir . '/' . pathinfo($name, PATHINFO_FILENAME) . '-' . date('His') . '.' . $ext; }
