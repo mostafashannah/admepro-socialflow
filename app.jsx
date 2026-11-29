@@ -18146,12 +18146,15 @@ function ClientPerformanceTrend({clientId, posts=[]}) {
   const [snapshots,setSnapshots] = useState([]);
   const [loading,setLoading] = useState(true);
   const [metricMode,setMetricMode] = useState("reach");
+  const [web,setWeb] = useState(null);
   useEffect(()=>{
     let cancelled = false;
     setLoading(true);
     qe("MetaInsightsSnapshot", {client_id:clientId}, "-snapshot_date", 90).catch(()=>null).then(res=>{
       if(!cancelled) { setSnapshots(res?.entities||[]); setLoading(false); }
     });
+    setWeb(null);
+    wmCall({action:"traffic",client_id:clientId}).then(d=>{ if(!cancelled) setWeb(d); }).catch(()=>{});   // only clients with a Website integration answer
     return ()=>{cancelled=true;};
   },[clientId]);
 
@@ -18188,7 +18191,19 @@ function ClientPerformanceTrend({clientId, posts=[]}) {
       <Spinner size={14}/> Loading 30-day trend…
     </div>
   );
-  if(platformsPresent.length===0 && postSeries.length===0) return (
+  // Website visitors (SocialFlow's own counter until Google Analytics is linked): on Reach; page views on Engagement.
+  const webSeries = web && metricMode!=="followers" ? [{platform:"website", label:metricMode==="reach"?"Website Visitors":"Website Page Views", color:"#10b981", data:web.days.map(d=>({date:d.date, value:metricMode==="reach"?d.visitors:d.pageviews}))}] : [];
+  const webStrip = web && (
+    <div style={{display:"flex",gap:"6px 18px",flexWrap:"wrap",alignItems:"center",fontSize:12,color:"var(--text2)",padding:"8px 12px",borderRadius:10,background:"var(--surface2)"}}>
+      <b style={{color:"var(--text)"}}>Website · last 30 days</b>
+      <span><b style={{color:"#10b981",fontSize:15}}>{web.totals.visitors.toLocaleString()}</b> visitors</span>
+      <span><b style={{fontSize:15}}>{web.totals.pageviews.toLocaleString()}</b> page views</span>
+      <span><b style={{color:"#f59e0b",fontSize:15}}>{web.totals.leads.toLocaleString()}</b> form leads</span>
+      {web.totals.visitors>0&&<span>{(web.totals.leads/web.totals.visitors*100).toFixed(1)}% of visitors became leads</span>}
+      {!web.tracking&&<span style={{color:"var(--text3)"}}>Visitor counting starts once the site's tracking snippet is live.</span>}
+    </div>
+  );
+  if(platformsPresent.length===0 && postSeries.length===0 && webSeries.length===0) return (
     <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:"16px 20px"}}>
       <h4 style={{fontWeight:700,fontSize:14,marginBottom:6}}>30-Day Performance</h4>
       <p style={{fontSize:12,color:"var(--text3)"}}>No daily data yet — a snapshot is captured automatically once a day for each connected platform. Check back tomorrow.</p>
@@ -18213,7 +18228,7 @@ function ClientPerformanceTrend({clientId, posts=[]}) {
       color: PLT_COLOR[p]||"#3b82f6",
       data,
     };
-  }).concat(postSeries);
+  }).concat(postSeries, webSeries);
 
   return (
     <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:"16px 20px",display:"flex",flexDirection:"column",gap:14}}>
@@ -18233,6 +18248,7 @@ function ClientPerformanceTrend({clientId, posts=[]}) {
           ))}
         </div>
       </div>
+      {webStrip}
       <MultiLineChart series={seriesList} height={isMobile?300:280} compact={isMobile}/>
     </div>
   );

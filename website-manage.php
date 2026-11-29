@@ -222,6 +222,25 @@ switch ($action) {
             'upload_dir' => wm_media_dir($tree["files"], $mediaDirCfg, $root), 'truncated' => $tree['truncated']]);
     }
 
+    // ---- visitors (from website-visit.php) and form leads, last 30 days — read-only, the portal can see its own
+    case 'traffic': {
+        $days = []; for ($i = 29; $i >= 0; $i--) $days[date('Y-m-d', strtotime("-$i day"))] = ['date' => date('Y-m-d', strtotime("-$i day")), 'visitors' => 0, 'pageviews' => 0, 'leads' => 0];
+        $pages = []; $tracking = false;
+        try {
+            $q = $pdo->prepare("SELECT day, visitors, pageviews FROM website_visits_daily WHERE client_id = :c AND day >= CURDATE() - INTERVAL 29 DAY"); $q->execute([':c' => $clientId]);
+            foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) if (isset($days[$r['day']])) { $days[$r['day']]['visitors'] = (int)$r['visitors']; $days[$r['day']]['pageviews'] = (int)$r['pageviews']; $tracking = true; }
+            $q = $pdo->prepare("SELECT path, SUM(views) v FROM website_pages_daily WHERE client_id = :c AND day >= CURDATE() - INTERVAL 29 DAY GROUP BY path ORDER BY v DESC LIMIT 10"); $q->execute([':c' => $clientId]);
+            $pages = array_map(fn($r) => ['path' => $r['path'], 'views' => (int)$r['v']], $q->fetchAll(PDO::FETCH_ASSOC));
+        } catch (Throwable $e) {}   // tables are created by the first visit
+        try {
+            $q = $pdo->prepare("SELECT DATE(created_at) d, COUNT(*) n FROM leads WHERE client_id = :c AND source = 'website' AND created_at >= CURDATE() - INTERVAL 29 DAY GROUP BY DATE(created_at)"); $q->execute([':c' => $clientId]);
+            foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) if (isset($days[$r['d']])) $days[$r['d']]['leads'] = (int)$r['n'];
+        } catch (Throwable $e) {}
+        $d = array_values($days);
+        wm_out(200, ['ok' => true, 'tracking' => $tracking, 'days' => $d, 'pages' => $pages,
+            'totals' => ['visitors' => array_sum(array_column($d, 'visitors')), 'pageviews' => array_sum(array_column($d, 'pageviews')), 'leads' => array_sum(array_column($d, 'leads'))]]);
+    }
+
     // ---- the site's Media page: photos (gallery.json) and videos (videos.json), with the same rules the site's build checks
     case 'gallery_get': {
         $kind = ($in['kind'] ?? '') === 'videos' ? 'videos' : 'photos';
