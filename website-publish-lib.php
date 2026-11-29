@@ -49,10 +49,13 @@ function wp_get_json(string $repo, string $token, string $branch, string $path):
 
 function wp_slug(string $s): string {
     $s = mb_strtolower(trim($s));
-    $s = preg_replace('/[^\p{L}\p{N}]+/u', '-', $s);
+    // plain latin letters only (sites check slugs as lowercase a-z, 0-9 and hyphens): accents are dropped, other scripts fall back below
+    $t = function_exists('iconv') ? @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $s) : false;
+    if ($t !== false && $t !== '') $s = strtolower($t);
+    $s = preg_replace('/[^a-z0-9]+/', '-', $s);
     $s = trim((string)$s, '-');
     // Arabic-only titles: keep a short ascii-safe slug from the date + id so the URL and file name are always valid.
-    if ($s === '' || !preg_match('/[a-z0-9]/', $s)) $s = 'article-' . date('Ymd-His');
+    if ($s === '' || !preg_match('/[a-z0-9]/', $s) || strlen($s) < 8) $s = 'article-' . date('Ymd-His');
     return mb_substr($s, 0, 70);
 }
 
@@ -145,6 +148,24 @@ function website_publish_article(PDO $pdo, array $creds, array $post): array {
     if (!is_array($art)) return [502, ['error' => 'The AI returned broken JSON for the article. Try again.']];
     foreach (array_keys($samples[0]) as $k) if (!array_key_exists($k, $art)) return [502, ['error' => "The generated article is missing the field \"$k\" that the site's articles have. Try again."]];
 
+    // ---- Safety before anything is committed: a site that checks its content files stops ALL deploys on one bad file, so the new article
+    // must use only what the site's own articles use.
+    $sampleKeys = []; foreach ($samples as $sm) foreach (array_keys($sm) as $k) $sampleKeys[$k] = true;
+    foreach (array_keys($art) as $k) if (!isset($sampleKeys[$k]) && !($k === 'ar' && in_array('ar', $langs, true) && isset($art['en']))) unset($art[$k]);   // no invented fields
+    if (array_key_exists('old_url', $art)) $art['old_url'] = '';           // a new article never redirects from an old address (a copied one would clash)
+    if (isset($art['ar'], $art['en']) && is_array($art['ar']) && is_array($art['en'])) foreach (array_keys($art['ar']) as $k) if (!array_key_exists($k, $art['en'])) unset($art['ar'][$k]);
+    // block-based bodies ({"type":"p","text":...}): only block types the site's articles already use (plus plain headings, lists and quotes)
+    $types = []; $collect = function ($v) use (&$collect, &$types) { if (is_array($v)) { if (isset($v['type']) && is_string($v['type']) && (isset($v['text']) || isset($v['items']) || isset($v['src']) || isset($v['id']))) $types[$v['type']] = true; foreach ($v as $x) $collect($x); } };
+    foreach ($samples as $sm) $collect($sm);
+    if ($types) {
+        $allowed = $types + ['p' => true, 'h2' => true, 'h3' => true, 'ul' => true, 'quote' => true];
+        $newTypes = $types; $types = []; $collect($art); $used = $types; $types = $newTypes;
+        foreach (array_keys($used) as $t) if (!isset($allowed[$t])) return [502, ['error' => "The generated article used a block type (\"$t\") the site does not support. Try again."]];
+    }
+    // sites whose articles contain no HTML must not receive any
+    $sampleJson = json_encode($samples, JSON_UNESCAPED_UNICODE);
+    if (!preg_match('/<\s*\/?\s*[A-Za-z!]/', (string)$sampleJson) && preg_match('/<\s*\/?\s*[A-Za-z!]/', (string)json_encode($art, JSON_UNESCAPED_UNICODE))) return [502, ['error' => 'The generated article contains HTML, which this site does not allow. Try again.']];
+
     $slug = wp_slug((string)($art['slug'] ?? $slugHint)); $art['slug'] = isset($samples[0]['slug']) ? $slug : ($art['slug'] ?? $slug);
     $dir = dirname($samplePaths[0]);
     $jsonPath = $dir . '/' . $slug . '.json';
@@ -163,6 +184,10 @@ function website_publish_article(PDO $pdo, array $creds, array $post): array {
         $ch = curl_init($imgUrl); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_TIMEOUT => 60, CURLOPT_MAXFILESIZE => 12 * 1024 * 1024]);
         $bin = curl_exec($ch); $ct = (string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE); curl_close($ch);
         $ext = preg_match('#image/(jpeg|png|webp|gif)#', $ct, $mm) ? str_replace('jpeg', 'jpg', $mm[1]) : strtolower(pathinfo(parse_url($imgUrl, PHP_URL_PATH) ?: '', PATHINFO_EXTENSION));
+        if ($ext === 'jpeg') $ext = 'jpg';
+        // a site that serves every image as .webp (its build converts the file) accepts only jpg / png / webp uploads: otherwise keep the sample's image
+        $webpSite = strtolower(pathinfo(parse_url($sampleImg, PHP_URL_PATH) ?: $sampleImg, PATHINFO_EXTENSION)) === 'webp';
+        if ($webpSite && !in_array($ext, ['jpg', 'png', 'webp'], true)) $hit = null;
         if ($hit && $bin && strlen($bin) > 500 && in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
             $imgPath = dirname($hit) . '/' . $slug . '.' . $ext;
             [$ic, $ir] = wp_gh('PUT', $repo, $token, '/contents/' . wp_path($imgPath), ['message' => 'Add article image: ' . $slug, 'content' => base64_encode($bin), 'branch' => $branch]);
