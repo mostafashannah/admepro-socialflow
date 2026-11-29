@@ -4764,7 +4764,7 @@ function PostCard({post,project,team,onClick}) {
         <div style={{display:"flex",alignItems:"center",gap:6}}>
           <div style={{width:7,height:7,borderRadius:"50%",background:stage.color}}/>
           <span style={{fontSize:11,color:"var(--text2)",fontWeight:600}}>{stage.label}</span>
-          {(()=>{ if(post.stage!=="published") return null; const all = (Array.isArray(post.platforms)?post.platforms:parseJ(post.platforms||"[]")); const done = (Array.isArray(post.published_platforms)?post.published_platforms:parseJ(post.published_platforms||"[]")); const miss = (all.length?all:[post.platform]).filter(Boolean).filter(pl=>!done.includes(pl)); return miss.length ? <span title={"Not published on: "+miss.join(", ")} style={{fontSize:9,fontWeight:800,padding:"2px 7px",borderRadius:99,background:"#ef444422",color:"#ef4444"}}>⚠ {miss.length} failed</span> : null; })()}
+          {(()=>{ if(post.stage!=="published") return null; const all = (Array.isArray(post.platforms)?post.platforms:parseJ(post.platforms||"[]")); const done = (Array.isArray(post.published_platforms)?post.published_platforms:parseJ(post.published_platforms||"[]")); const miss = done.length ? (all.length?all:[post.platform]).filter(Boolean).filter(pl=>!done.includes(pl)) : []; /* no per-platform record (moved to Published by hand, or published before the record existed): nothing to call failed */ return miss.length ? <span title={"Not published on: "+miss.join(", ")} style={{fontSize:9,fontWeight:800,padding:"2px 7px",borderRadius:99,background:"#ef444422",color:"#ef4444"}}>⚠ {miss.length} failed</span> : null; })()}
         </div>
         <div style={{display:"flex",alignItems:"center",gap:8}}>
           {post.scheduled_date&&<span style={{fontSize:10,color:"var(--text3)"}}>{fmtDate(post.scheduled_date)}</span>}
@@ -7339,7 +7339,8 @@ function PostDetail({post,project,projects=[],team,comments,onClose,onStageChang
 
   // A published post that did not reach every platform: list the failed ones with the reason, and republish just that platform.
   const [rePub, setRePub] = useState({}); const [logReasons, setLogReasons] = useState({});
-  const failedPlatforms = post.stage==="published" ? allPostPlatforms.filter(pl=>!alreadyPublishedPlatforms.includes(pl)) : [];
+  // Only when SocialFlow recorded at least one platform as live: a post moved to Published by hand (or published before that record existed) has no list, so nothing in it is "failed".
+  const failedPlatforms = post.stage==="published" && alreadyPublishedPlatforms.length ? allPostPlatforms.filter(pl=>!alreadyPublishedPlatforms.includes(pl)) : [];
   const peMap = (()=>{ let pe = null; try { pe = typeof post.publish_error==="string" && post.publish_error ? JSON.parse(post.publish_error) : post.publish_error; } catch(e) {} return pe && typeof pe==="object" ? pe : {}; })();
   const peText = pl => { const err = peMap[pl]; if(!err) return ""; if(typeof err==="string") return err; const m = err?.error?.message || err?.error || err?.detail?.error?.message || err?.detail?.error || err?.message || ""; return (typeof m==="string" ? m : JSON.stringify(m||err)).slice(0,400); };
   // Older posts have no saved reason: read it from the auto-publisher's log.
