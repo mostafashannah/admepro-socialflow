@@ -15501,7 +15501,7 @@ function ClientWebsiteTab({client, canWrite=false}) {
   const [ov,setOv] = useState(null); const [err,setErr] = useState(null); const [notConn,setNotConn] = useState(false);
   const [arts,setArts] = useState(null); const [artErr,setArtErr] = useState(null);
   const [media,setMedia] = useState(null); const [mediaErr,setMediaErr] = useState(null); const [shown,setShown] = useState(24);
-  const [form,setForm] = useState({title:"",body:"",image_url:""}); const [busy,setBusy] = useState(null); const [note,setNote] = useState(null);
+  const [form,setForm] = useState({title:"",body:"",image_url:"",file:null,preview:null}); const [busy,setBusy] = useState(null); const [note,setNote] = useState(null);
   const loadOv = async()=>{ setErr(null); try { setOv(await wmCall({action:"overview",client_id:cid})); } catch(e){ setErr(e.message); setNotConn(!!e.notConnected); } };
   const loadArts = async()=>{ setArtErr(null); setArts(null); try { setArts(await wmCall({action:"articles",client_id:cid})); } catch(e){ setArtErr(e.message); } };
   const loadMedia = async()=>{ setMediaErr(null); setMedia(null); try { setMedia(await wmCall({action:"media_list",client_id:cid})); setShown(24); } catch(e){ setMediaErr(e.message); } };
@@ -15510,7 +15510,11 @@ function ClientWebsiteTab({client, canWrite=false}) {
   const write = canWrite && (!ov || ov.can_write);
   const createArticle = async()=>{
     setBusy("article"); setNote(null);
-    try { const d = await wmCall({action:"create_article",client_id:cid,...form}); setNote({ok:true,text:d.note==="already on the site"?"This article is already on the site.":"Article added to the website. It goes live when the site rebuilds.",url:d.url}); setForm({title:"",body:"",image_url:""}); loadArts(); loadOv(); }
+    try {
+      const b64 = form.file ? await new Promise((res,rej)=>{ const r = new FileReader(); r.onload=()=>res(String(r.result).split(",")[1]||""); r.onerror=()=>rej(new Error("Could not read the image")); r.readAsDataURL(form.file); }) : null;
+      const d = await wmCall({action:"create_article",client_id:cid,title:form.title,body:form.body,...(b64?{image_data:b64,image_filename:form.file.name}:{})});
+      setNote({ok:true,text:d.note==="already on the site"?"This article is already on the site.":"Article added to the website. It goes live when the site rebuilds (a few minutes).",url:d.url});
+      if(form.preview) URL.revokeObjectURL(form.preview); setForm({title:"",body:"",image_url:"",file:null,preview:null}); loadArts(); loadOv(); }
     catch(e){ setNote({ok:false,text:e.message}); }
     setBusy(null);
   };
@@ -15583,7 +15587,14 @@ function ClientWebsiteTab({client, canWrite=false}) {
               <p style={{fontSize:12,color:"var(--text3)",lineHeight:1.5}}>Written in the site's own article format, copied from its existing articles{(ov?.languages||[]).length>1?", and translated into "+ov.languages.slice(1).join(", "):""}. It is committed to the website's repo and goes live when the site rebuilds.</p>
               <input value={form.title} onChange={e=>setForm(f=>({...f,title:e.target.value}))} placeholder="Title" style={inp}/>
               <textarea value={form.body} onChange={e=>setForm(f=>({...f,body:e.target.value}))} placeholder="Article text (the source: facts, paragraphs, key points)" rows={9} style={{...inp,resize:"vertical",lineHeight:1.5}}/>
-              <input value={form.image_url} onChange={e=>setForm(f=>({...f,image_url:e.target.value}))} placeholder="Cover image link (optional, https://…)" style={inp}/>
+              <div style={{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
+                {form.preview&&<img src={form.preview} alt="" style={{width:160,height:96,objectFit:"cover",borderRadius:8,border:"1px solid var(--border)"}}/>}
+                <label style={{...btn(false),display:"inline-block"}}>{form.file?"Change cover image":"Upload cover image"}
+                  <input type="file" accept="image/jpeg,image/png,image/webp" style={{display:"none"}} onChange={e=>{ const f=e.target.files?.[0]; e.target.value=""; if(!f) return; if(!/^image\/(jpeg|png|webp)$/.test(f.type)){ setNote({ok:false,text:"The cover must be a JPG, PNG or WebP image."}); return; } if(f.size>10*1024*1024){ setNote({ok:false,text:"The cover is bigger than 10 MB. Compress it first."}); return; } if(form.preview) URL.revokeObjectURL(form.preview); setForm(x=>({...x,file:f,preview:URL.createObjectURL(f)})); }}/>
+                </label>
+                {form.file&&<button onClick={()=>{ URL.revokeObjectURL(form.preview); setForm(x=>({...x,file:null,preview:null})); }} style={btn(false)}>Remove</button>}
+                <span style={{fontSize:12,color:"var(--text3)"}}>Optional · JPG, PNG or WebP, up to 10 MB</span>
+              </div>
               <div><button onClick={createArticle} disabled={busy==="article"||!form.title.trim()||form.body.trim().length<40} style={{...btn(true),opacity:busy==="article"||!form.title.trim()||form.body.trim().length<40?0.6:1}}>{busy==="article"?"Writing and publishing… (up to a minute)":"Publish article"}</button></div>
             </div>
           )}

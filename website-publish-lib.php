@@ -178,11 +178,12 @@ function website_publish_article(PDO $pdo, array $creds, array $post): array {
     $sampleImg = wp_find_image_value($samples[0]);
     $imageValue = $sampleImg;   // safe fallback: reuse the sample's image so the build never points at a missing file
     $imgCommit = null;
-    if ($imgUrl !== '' && $sampleImg) {
+    if (($imgUrl !== '' || !empty($post['_image_bin'])) && $sampleImg) {
         $bn = strtolower(basename(parse_url($sampleImg, PHP_URL_PATH) ?: $sampleImg));
         $hit = $scan['imgs'][$bn][0] ?? null;
-        $ch = curl_init($imgUrl); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_TIMEOUT => 60, CURLOPT_MAXFILESIZE => 12 * 1024 * 1024]);
-        $bin = curl_exec($ch); $ct = (string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE); curl_close($ch);
+        if (!empty($post['_image_bin'])) { $bin = $post['_image_bin']; $ct = 'image/' . ($post['_image_ext'] === 'jpg' ? 'jpeg' : $post['_image_ext']); }   // uploaded from SocialFlow
+        else { $ch = curl_init($imgUrl); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_TIMEOUT => 60, CURLOPT_MAXFILESIZE => 12 * 1024 * 1024]);
+        $bin = curl_exec($ch); $ct = (string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE); curl_close($ch); }
         $ext = preg_match('#image/(jpeg|png|webp|gif)#', $ct, $mm) ? str_replace('jpeg', 'jpg', $mm[1]) : strtolower(pathinfo(parse_url($imgUrl, PHP_URL_PATH) ?: '', PATHINFO_EXTENSION));
         if ($ext === 'jpeg') $ext = 'jpg';
         // a site that serves every image as .webp (its build converts the file) accepts only jpg / png / webp uploads: otherwise keep the sample's image

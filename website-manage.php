@@ -361,6 +361,13 @@ switch ($action) {
         $img = trim((string)($in['image_url'] ?? ''));
         if ($img !== '' && !preg_match('#^https://#i', $img)) wm_out(422, ['error' => 'The image link must start with https://']);
         $post = ['title' => mb_substr($title, 0, 200), 'caption' => mb_substr($body, 0, 20000), 'client_id' => $clientId, 'design_urls' => json_encode($img !== '' ? [$img] : []), 'design_assets' => '[]'];
+        if (!empty($in['image_data'])) {   // cover uploaded from the computer
+            $ib = base64_decode((string)$in['image_data'], true); $ie = strtolower(pathinfo((string)($in['image_filename'] ?? ''), PATHINFO_EXTENSION)); if ($ie === 'jpeg') $ie = 'jpg';
+            if (!in_array($ie, ['jpg', 'png', 'webp'], true)) wm_out(422, ['error' => 'The cover must be a JPG, PNG or WebP image.']);
+            if ($ib === false || strlen($ib) < 500) wm_out(422, ['error' => 'The cover image is empty or could not be read.']);
+            if (strlen($ib) > 10 * 1024 * 1024) wm_out(413, ['error' => 'The cover is bigger than 10 MB. Compress it first.']);
+            $post['_image_bin'] = $ib; $post['_image_ext'] = $ie; $post['design_urls'] = '[]';
+        }
         [$code, $resp] = website_publish_article($pdo, $creds, $post);
         try { $pdo->prepare("INSERT INTO activity_logs (id, action, category, details, status, performed_by) VALUES (UUID(), 'Website article created', 'website', :d, :s, :u)")
             ->execute([':d' => "client={$clientId} title=" . mb_substr($title, 0, 120) . ($code === 200 ? ' url=' . ($resp['url'] ?? '') : ' error=' . mb_substr((string)($resp['error'] ?? ''), 0, 200)), ':s' => $code === 200 ? 'success' : 'error', ':u' => (string)($s['email'] ?? 'team')]); } catch (Throwable $e) {}
