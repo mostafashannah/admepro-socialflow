@@ -9281,7 +9281,13 @@ Return ONLY valid JSON (no markdown):
   const xOk = !f.platforms.includes("twitter") || xText.trim().length<=280;
   // X caption by Sara: filled automatically when the main caption is too long for X, or on demand with the button.
   const [xBusy, setXBusy] = useState(false); const xEditedRef = useRef(false);
-  const genX = async () => { if(!f.caption.trim()) return; setXBusy(true); try { const pj = projects.find(p=>p.id===f.project_id); const t = await saraXCaption({caption:f.caption, clientId:pj?.client_id, clientName:pj?.client_name, title:f.title}); if(t) { xEditedRef.current = true; s("x_caption", t); } } catch(e) {} setXBusy(false); };
+  const [xErr,setXErr] = useState("");
+  const genX = async () => { if(!f.caption.trim()) return; setXBusy(true); setXErr("");
+    const pj = projects.find(p=>p.id===f.project_id);
+    let t = "", lastErr = "";
+    for(let i=0;i<2 && !t;i++){ try { t = await saraXCaption({caption:f.caption, hashtags:f.hashtags, clientId:pj?.client_id||f.client_id, clientName:pj?.client_name||f.client_name, title:f.title}); } catch(e) { lastErr = e?.message||"AI error"; } }
+    if(t) { xEditedRef.current = true; s("x_caption", t); } else setXErr("Sara couldn't write it"+(lastErr?` (${lastErr})`:"")+". Try again in a moment, or shorten it by hand.");
+    setXBusy(false); };
   useEffect(()=>{ if(!f.platforms.includes("twitter") || xEditedRef.current) return; if(f.caption.trim().length<=280 || (f.x_caption||"").trim()) return; const t = setTimeout(()=>{ genX(); }, 1500); return ()=>clearTimeout(t); },[f.caption, f.platforms.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
   const canSubmit = f.content_mode==="ready"
     ? f.title.trim()&&f.project_id&&f.caption.trim()&&f.platforms.length&&(f.publish_mode!=="schedule"||(f.scheduled_date&&f.scheduled_time))&&!needsInstaCover&&xOk
@@ -9467,6 +9473,7 @@ Return ONLY valid JSON (no markdown):
                   <Field label="X caption (max 280 characters)" hint="X has its own caption so it never exceeds the limit. If you leave it empty the main caption is used, and it must be 280 characters or fewer.">
                     <textarea value={f.x_caption||""} onChange={e=>{ xEditedRef.current = true; s("x_caption",e.target.value); }} rows={3} placeholder="Short version for X (Sara writes it for you when the main caption is too long)…" style={{...inputSt,resize:"vertical",borderColor:xOk?undefined:"#ef4444"}}/>
                     <button type="button" onClick={genX} disabled={xBusy||!f.caption.trim()} style={{marginTop:6,padding:"4px 12px",borderRadius:99,border:"1px solid var(--border2)",background:"transparent",color:"var(--text2)",fontSize:12,fontWeight:700,cursor:xBusy?"default":"pointer"}}>{xBusy?"Sara is writing…":"✨ Sara: make it from the main caption"}</button>
+                    {xErr&&<div style={{fontSize:11,marginTop:4,fontWeight:700,color:"#ef4444"}}>{xErr}</div>}
                     <div style={{fontSize:11,marginTop:4,fontWeight:700,color:xOk?"var(--text3)":"#ef4444"}}>
                       {(xText||"").trim().length} / 280{!xOk?" — too long for X: shorten it or write an X caption above":""}
                     </div>
