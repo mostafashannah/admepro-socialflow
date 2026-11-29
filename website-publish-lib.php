@@ -168,7 +168,9 @@ function website_publish_article(PDO $pdo, array $creds, array $post): array {
             [$ic, $ir] = wp_gh('PUT', $repo, $token, '/contents/' . wp_path($imgPath), ['message' => 'Add article image: ' . $slug, 'content' => base64_encode($bin), 'branch' => $branch]);
             if ($ic === 200 || $ic === 201) {
                 $sv = $sampleImg; $pre = substr($sv, 0, strlen($sv) - strlen(basename(parse_url($sv, PHP_URL_PATH) ?: $sv)));
-                $imageValue = $pre . $slug . '.' . $ext; $imgCommit = $imgPath;
+                // Sites that publish every image as .webp (the build converts the .jpg/.png file) keep the address in .webp, like the sample does.
+                $valExt = strtolower(pathinfo(parse_url($sv, PHP_URL_PATH) ?: $sv, PATHINFO_EXTENSION)) === 'webp' ? 'webp' : $ext;
+                $imageValue = $pre . $slug . '.' . $valExt; $imgCommit = $imgPath;
             }
         }
     }
