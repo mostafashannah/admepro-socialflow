@@ -14992,6 +14992,7 @@ function ClientDetailPage({client,projects,posts,assets,onBack,onPostClick,onAdd
     ...(isPriv?[["insights","Insights"]]:[]),
     ...(isPriv?[["ads","Ads"]]:[]),
     ...(isPriv?[["community",`Community${cMessagesNeedReplyCount?` (${cMessagesNeedReplyCount})`:""}`]]:[]),
+    ...(isPriv && (integrations||[]).some(i=>i.app_key==="website" && i.client_id===client.id)?[["website","Website"]]:[]),
     ["assets","Assets"],
     ...(canSeeBrandGuidelines?[["brain", isPriv?"Settings":"Brand Guidelines"]]:[]),
   ];
@@ -15126,6 +15127,7 @@ function ClientDetailPage({client,projects,posts,assets,onBack,onPostClick,onAdd
         </div>
       )}
       {tab==="tasks"&&<KanbanView posts={cPosts} project={cProjects[0]} team={[]} onPostClick={onPostClick} onStageChange={onStageChange}/>}
+      {tab==="website"&&<ClientWebsiteTab client={client} canWrite={isPriv}/>}
       {tab==="community"&&(
         <CommunityTab
           cMessagesNeedReplyCount={cMessagesNeedReplyCount} clientLeadsCount={clientLeads.length}
@@ -15325,6 +15327,174 @@ const ChannelIcon = ({channel, size=14, color}) => {
 // comments) — anyone showing interest as a customer lead, a service provider
 // pitching to the client, or a job applicant. Shared between the main app's
 // ClientDetailPage and the client-facing ClientPortal.
+// ── Website tab (client page + client portal): overview, articles and media of the client's OWN website, through its Website integration.
+// The GitHub token never reaches the browser (website-manage.php). The portal is read-only; delete is admin only.
+const wmCall = async (body) => {
+  const r = await fetch(window.location.origin+"/website-manage.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const d = await r.json().catch(()=>({error:"Bad response"}));
+  if(!r.ok){ const e = new Error(d.error||("HTTP "+r.status)); e.notConnected = !!d.not_connected; throw e; }
+  return d;
+};
+function WmImg({clientId, path, style}) {
+  const [src,setSrc] = useState(null);
+  useEffect(()=>{ let dead = false, url = null;
+    fetch(window.location.origin+"/website-manage.php?action=media_file&client_id="+encodeURIComponent(clientId)+"&path="+encodeURIComponent(path))
+      .then(r=>r.ok?r.blob():null).then(b=>{ if(b && !dead && /^image\//.test(b.type)){ url = URL.createObjectURL(b); setSrc(url); } }).catch(()=>{});
+    return ()=>{ dead = true; if(url) URL.revokeObjectURL(url); }; },[clientId,path]);
+  return src ? <img src={src} alt="" loading="lazy" style={style}/> : <div style={{...style,background:"var(--surface2)"}}/>;
+}
+function ClientWebsiteTab({client, canWrite=false}) {
+  const cid = client.id;
+  const [sub,setSub] = useState("overview");
+  const [ov,setOv] = useState(null); const [err,setErr] = useState(null); const [notConn,setNotConn] = useState(false);
+  const [arts,setArts] = useState(null); const [artErr,setArtErr] = useState(null);
+  const [media,setMedia] = useState(null); const [mediaErr,setMediaErr] = useState(null); const [shown,setShown] = useState(24);
+  const [form,setForm] = useState({title:"",body:"",image_url:""}); const [busy,setBusy] = useState(null); const [note,setNote] = useState(null);
+  const loadOv = async()=>{ setErr(null); try { setOv(await wmCall({action:"overview",client_id:cid})); } catch(e){ setErr(e.message); setNotConn(!!e.notConnected); } };
+  const loadArts = async()=>{ setArtErr(null); setArts(null); try { setArts(await wmCall({action:"articles",client_id:cid})); } catch(e){ setArtErr(e.message); } };
+  const loadMedia = async()=>{ setMediaErr(null); setMedia(null); try { setMedia(await wmCall({action:"media_list",client_id:cid})); setShown(24); } catch(e){ setMediaErr(e.message); } };
+  useEffect(()=>{ loadOv(); },[cid]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{ if(sub==="articles"&&!arts&&!artErr) loadArts(); if(sub==="media"&&!media&&!mediaErr) loadMedia(); },[sub]); // eslint-disable-line react-hooks/exhaustive-deps
+  const write = canWrite && (!ov || ov.can_write);
+  const createArticle = async()=>{
+    setBusy("article"); setNote(null);
+    try { const d = await wmCall({action:"create_article",client_id:cid,...form}); setNote({ok:true,text:d.note==="already on the site"?"This article is already on the site.":"Article added to the website. It goes live when the site rebuilds.",url:d.url}); setForm({title:"",body:"",image_url:""}); loadArts(); loadOv(); }
+    catch(e){ setNote({ok:false,text:e.message}); }
+    setBusy(null);
+  };
+  const upload = async(file)=>{
+    if(!file) return;
+    if(file.size>5*1024*1024){ setNote({ok:false,text:"The file is bigger than 5 MB. Compress it first."}); return; }
+    setBusy("upload"); setNote(null);
+    try {
+      const data = await new Promise((res,rej)=>{ const r = new FileReader(); r.onload=()=>res(String(r.result).split(",")[1]||""); r.onerror=()=>rej(new Error("Could not read the file")); r.readAsDataURL(file); });
+      const d = await wmCall({action:"media_upload",client_id:cid,filename:file.name,data});
+      setNote({ok:true,text:`Uploaded to the website repo: ${d.path}`}); loadMedia(); loadOv();
+    } catch(e){ setNote({ok:false,text:e.message}); }
+    setBusy(null);
+  };
+  const del = async(p)=>{
+    if(!window.confirm(`Delete ${p} from the website? It disappears from the site after the next build.`)) return;
+    setBusy("del:"+p);
+    try { await wmCall({action:"media_delete",client_id:cid,path:p}); setMedia(m=>m?{...m,files:m.files.filter(f=>f.path!==p),total:m.total-1}:m); }
+    catch(e){ setNote({ok:false,text:e.message}); }
+    setBusy(null);
+  };
+  const fmtSize = b => b>1048576?(b/1048576).toFixed(1)+" MB":Math.max(1,Math.round(b/1024))+" KB";
+  const card = {background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:16,minWidth:0};
+  const btn = p => ({padding:"8px 14px",borderRadius:8,border:p?"none":"1px solid var(--border2)",background:p?"var(--accent)":"var(--surface2)",color:p?"#fff":"var(--text)",fontSize:12,fontWeight:700,cursor:"pointer"});
+  const inp = {width:"100%",padding:"8px 10px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface)",color:"var(--text)",fontSize:13,boxSizing:"border-box"};
+  const pill = k => ({padding:"7px 14px",borderRadius:99,fontSize:12,fontWeight:700,border:"1px solid var(--border2)",background:sub===k?"var(--accent)":"var(--surface2)",color:sub===k?"#fff":"var(--text2)",cursor:"pointer"});
+  const tile = (label, value, hint) => (<div style={card}><p style={{fontSize:10,fontWeight:800,textTransform:"uppercase",letterSpacing:"0.06em",color:"var(--text3)"}}>{label}</p><p style={{fontSize:24,fontWeight:800,marginTop:4}}>{value}</p>{hint&&<p style={{fontSize:11,color:"var(--text3)"}}>{hint}</p>}</div>);
+  if(err && notConn) return (
+    <div style={card}>
+      <p style={{fontWeight:700,fontSize:14}}>No website connected</p>
+      <p style={{fontSize:13,color:"var(--text2)",marginTop:6,lineHeight:1.5}}>{canWrite?"Connect this client's website in Settings → Integrations → Website (GitHub repo, branch, folders, site address). Articles and media can then be managed here.":"Your website is not connected yet."}</p>
+    </div>
+  );
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:14}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap"}}>
+        <div>
+          <h3 style={{fontFamily:"'Montserrat',sans-serif",fontWeight:800,fontSize:16}}>Website</h3>
+          <p style={{fontSize:12,color:"var(--text3)",marginTop:2}}>{ov?.site_url?<a href={ov.site_url} target="_blank" rel="noopener noreferrer" style={{color:"var(--accent)"}}>{ov.site_url} ↗</a>:"Articles and media of the client's website"}</p>
+        </div>
+        <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+          {[["overview","Overview"],["articles","Articles"],["media","Media"]].map(([k,l])=><button key={k} onClick={()=>setSub(k)} style={pill(k)}>{l}</button>)}
+          <button onClick={()=>{ loadOv(); if(sub==="articles") loadArts(); if(sub==="media") loadMedia(); }} style={btn(false)}>Refresh</button>
+        </div>
+      </div>
+      {note&&<div style={{padding:"10px 14px",borderRadius:10,fontSize:13,background:note.ok?"#10b98114":"#ef444414",border:`1px solid ${note.ok?"#10b98155":"#ef444455"}`,color:note.ok?"#047857":"#b91c1c"}}>{note.text}{note.url&&<> · <a href={note.url} target="_blank" rel="noopener noreferrer" style={{color:"inherit",fontWeight:700}}>Open ↗</a></>}</div>}
+      {err&&!notConn&&<div style={{...card,color:"#b91c1c",fontSize:13}}>{err}</div>}
+
+      {sub==="overview"&&(ov?(
+        <>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",gap:10}}>
+            {tile("Articles", ov.articles, "in "+ov.articles_folder)}
+            {tile("Media files", ov.media, "images, PDFs and videos in the repo")}
+            {write&&tile("Website form leads", ov.leads?.total??0, (ov.leads?.last30??0)+" in the last 30 days · see Community → Leads")}
+          </div>
+          <div style={card}>
+            <p style={{fontSize:12,fontWeight:800,color:"var(--text2)",marginBottom:8}}>Connection</p>
+            {[["Repository",`${ov.repo} · ${ov.branch}`],["Website",ov.site_url||"—"],["Languages",(ov.languages||[]).join(", ")],["Articles folder",ov.articles_folder],["Uploads go to",(ov.upload_dir||"")+"/YYYY/MM/"]].map(([k,v])=>(
+              <div key={k} style={{display:"flex",gap:10,fontSize:13,padding:"5px 0",borderTop:"1px solid var(--border)"}}><span style={{width:130,flexShrink:0,color:"var(--text3)"}}>{k}</span><span style={{overflowWrap:"anywhere"}}>{v}</span></div>
+            ))}
+          </div>
+        </>
+      ):!err&&<div style={{...card,fontSize:13,color:"var(--text3)"}}>Loading…</div>)}
+
+      {sub==="articles"&&(
+        <>
+          {write&&(
+            <div style={{...card,display:"flex",flexDirection:"column",gap:8}}>
+              <p style={{fontSize:13,fontWeight:800}}>New article</p>
+              <p style={{fontSize:12,color:"var(--text3)",lineHeight:1.5}}>Written in the site's own article format, copied from its existing articles{(ov?.languages||[]).length>1?", and translated into "+ov.languages.slice(1).join(", "):""}. It is committed to the website's repo and goes live when the site rebuilds.</p>
+              <input value={form.title} onChange={e=>setForm(f=>({...f,title:e.target.value}))} placeholder="Title" style={inp}/>
+              <textarea value={form.body} onChange={e=>setForm(f=>({...f,body:e.target.value}))} placeholder="Article text (the source: facts, paragraphs, key points)" rows={9} style={{...inp,resize:"vertical",lineHeight:1.5}}/>
+              <input value={form.image_url} onChange={e=>setForm(f=>({...f,image_url:e.target.value}))} placeholder="Cover image link (optional, https://…)" style={inp}/>
+              <div><button onClick={createArticle} disabled={busy==="article"||!form.title.trim()||form.body.trim().length<40} style={{...btn(true),opacity:busy==="article"||!form.title.trim()||form.body.trim().length<40?0.6:1}}>{busy==="article"?"Writing and publishing… (up to a minute)":"Publish article"}</button></div>
+            </div>
+          )}
+          <div style={card}>
+            <p style={{fontSize:13,fontWeight:800,marginBottom:8}}>Articles on the site{arts?` (${arts.total})`:""}</p>
+            {artErr?<p style={{fontSize:13,color:"#b91c1c"}}>{artErr}</p>:!arts?<p style={{fontSize:13,color:"var(--text3)"}}>Loading…</p>:arts.articles.length===0?<p style={{fontSize:13,color:"var(--text3)"}}>No articles yet in {arts.folder}. The first one must be added on the site once, so its format can be copied.</p>:(
+              <div style={{display:"flex",flexDirection:"column"}}>
+                {arts.articles.map(a=>(
+                  <div key={a.path} style={{display:"flex",alignItems:"center",gap:10,padding:"9px 0",borderTop:"1px solid var(--border)",flexWrap:"wrap"}}>
+                    <span style={{flex:1,minWidth:200,fontSize:13,fontWeight:600}}>{a.url?<a href={a.url} target="_blank" rel="noopener noreferrer" style={{color:"var(--text)"}}>{a.title} ↗</a>:a.title}</span>
+                    <span style={{fontSize:12,color:"var(--text3)"}}>{a.date?String(a.date).slice(0,10):""}</span>
+                    <span style={{fontSize:10,fontWeight:800,textTransform:"uppercase",padding:"3px 8px",borderRadius:99,background:a.status==="published"?"#10b98118":"#f59e0b18",color:a.status==="published"?"#047857":"#b45309"}}>{a.status}</span>
+                  </div>
+                ))}
+                {arts.total>arts.shown&&<p style={{fontSize:11,color:"var(--text3)",marginTop:6}}>Showing the newest {arts.shown} of {arts.total}.</p>}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {sub==="media"&&(
+        <>
+          {write&&(
+            <div style={{...card,display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+              <label style={{...btn(true),display:"inline-flex",alignItems:"center",gap:6,opacity:busy==="upload"?0.6:1}}>
+                {busy==="upload"?"Uploading…":"Upload image or PDF"}
+                <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" style={{display:"none"}} disabled={busy==="upload"} onChange={e=>{ const f = e.target.files?.[0]; e.target.value=""; upload(f); }}/>
+              </label>
+              <p style={{fontSize:12,color:"var(--text3)",lineHeight:1.5,flex:1,minWidth:220}}>JPG, PNG, WebP, GIF or PDF, up to 5 MB. Saved to <b>{media?.upload_dir||ov?.upload_dir||"the media folder"}/YYYY/MM/</b> and live after the next build. Videos: keep them on YouTube or Vimeo and use the link.</p>
+            </div>
+          )}
+          <div style={card}>
+            <p style={{fontSize:13,fontWeight:800,marginBottom:10}}>Media{media?` (${media.total})`:""}</p>
+            {mediaErr?<p style={{fontSize:13,color:"#b91c1c"}}>{mediaErr}</p>:!media?<p style={{fontSize:13,color:"var(--text3)"}}>Loading…</p>:media.files.length===0?<p style={{fontSize:13,color:"var(--text3)"}}>No media files found.</p>:(
+              <>
+                <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(150px,1fr))",gap:10}}>
+                  {media.files.slice(0,shown).map(f=>(
+                    <div key={f.path} style={{border:"1px solid var(--border)",borderRadius:10,overflow:"hidden",display:"flex",flexDirection:"column",minWidth:0}}>
+                      {f.type==="image"?<WmImg clientId={cid} path={f.path} style={{width:"100%",height:110,objectFit:"cover",display:"block"}}/>:
+                        <div style={{height:110,display:"flex",alignItems:"center",justifyContent:"center",background:"var(--surface2)",fontSize:13,fontWeight:800,color:"var(--text3)",textTransform:"uppercase"}}>{f.ext}</div>}
+                      <div style={{padding:8,display:"flex",flexDirection:"column",gap:4}}>
+                        <span title={f.path} style={{fontSize:11,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{f.path.split("/").pop()}</span>
+                        <span style={{fontSize:10,color:"var(--text3)"}}>{fmtSize(f.size)}</span>
+                        <div style={{display:"flex",gap:6}}>
+                          <button onClick={()=>{ try{ navigator.clipboard.writeText(f.path); setNote({ok:true,text:"Copied: "+f.path}); }catch(e){} }} style={{...btn(false),padding:"4px 8px",fontSize:11}}>Copy path</button>
+                          {write&&ov?.is_admin&&<button onClick={()=>del(f.path)} disabled={busy==="del:"+f.path} style={{...btn(false),padding:"4px 8px",fontSize:11,color:"#b91c1c"}}>Delete</button>}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {media.files.length>shown&&<div style={{marginTop:10}}><button onClick={()=>setShown(n=>n+24)} style={btn(false)}>Show more ({media.files.length-shown} left)</button></div>}
+                {media.total>media.files.length&&<p style={{fontSize:11,color:"var(--text3)",marginTop:6}}>Showing the newest {media.files.length} of {media.total} files.</p>}
+              </>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 const LEAD_CATEGORY_LABELS = {lead:"Lead", service_provider:"Service Provider", hiring:"Hiring", website:"Website form"};
 const LEAD_CATEGORY_COLORS = {lead:"#10b981", service_provider:"#8b5cf6", hiring:"#f59e0b"};
 const LEAD_CATEGORIES = ["lead","service_provider","hiring","website"];
@@ -25721,6 +25891,7 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
     {key:"insights", label:"Insights", mLabel:"Insights"},
     {key:"assets", label:"Assets", mLabel:"Assets"},
     {key:"leads", label:`Leads${clientLeads.length?` (${clientLeads.length})`:""}`, mLabel:"Leads"},
+    ...((integrations||[]).some(i=>i.app_key==="website" && i.client_id===client.id)?[{key:"website", label:"Website", mLabel:"Website"}]:[]),
     {key:"contact_reports", label:"Contact Reports", mLabel:"Reports"},
     ...(clientSubs.length>0?[{key:"subscriptions",label:"Subscriptions",mLabel:"Billing"}]:[]),
     ...(isPortalAdmin?[{key:"team",label:"Team",mLabel:"Team"}]:[]),
@@ -26140,6 +26311,7 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
 
         {/* LEADS VIEW */}
         {view==="leads"&&<ClientLeadsTab clientLeads={clientLeads} clientName={client.name}/>}
+        {view==="website"&&<ClientWebsiteTab client={client} canWrite={false}/>}
 
         {/* CONTACT REPORTS VIEW */}
         {view==="contact_reports"&&<ClientContactReportsTab reports={clientContactReports} onAddComment={(r,text)=>onAddContactReportComment(r,text,client)} client={client} team={team} brandingAssets={brandingAssets}/>}
@@ -34412,6 +34584,21 @@ function WebsiteKeywords({days}) {
   return (
     <div style={wCard}>
       <div style={{display:"flex",alignItems:"baseline",gap:8,marginBottom:10}}><p style={{fontWeight:800,fontSize:14,flex:1}}>Google search keywords</p><span style={{fontSize:11,color:"var(--text3)"}}>{d.from} → {d.to} · Google data is ~2 days behind</span></div>
+      {d.queries.length>0&&(()=>{
+        // Totals for the period: CTR = all clicks / all times shown; average position weighted by how often each search was shown (Google's own method).
+        const qs = d.queries, clk = qs.reduce((s,q)=>s+(+q.clicks||0),0), imp = qs.reduce((s,q)=>s+(+q.impressions||0),0);
+        const pos = imp ? qs.reduce((s,q)=>s+(+q.position||0)*(+q.impressions||0),0)/imp : 0;
+        const band = (lo,hi) => qs.filter(q=>q.position>=lo&&q.position<=hi).length;
+        const box = (label,value,color) => <div style={{flex:"1 1 120px",padding:"10px 12px",borderRadius:10,background:"var(--surface2)",border:"1px solid var(--border)"}}><p style={{fontSize:10,fontWeight:800,textTransform:"uppercase",letterSpacing:"0.05em",color:"var(--text3)"}}>{label}</p><p style={{fontSize:20,fontWeight:800,marginTop:2,color:color||"var(--text)"}}>{value}</p></div>;
+        return (<>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:8}}>
+            {box("Clicks",clk)}{box("Shown",imp)}{box("CTR",imp?((clk/imp)*100).toFixed(1)+"%":"0%")}{box("Avg position",pos?pos.toFixed(1):"—",pos&&pos<=10?"#10b981":null)}
+          </div>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:12,fontSize:11}}>
+            {[["Top 3",1,3,"#10b981"],["4–10",3.01,10,"#22c55e"],["11–20",10.01,20,"#f59e0b"],["21+",20.01,1e9,"#9ca3af"]].map(([l,lo,hi,c])=><span key={l} style={{padding:"4px 10px",borderRadius:99,border:`1px solid ${c}55`,background:`${c}14`,color:"var(--text2)",fontWeight:700}}>{l}: <b style={{color:c}}>{band(lo,hi)}</b> searches</span>)}
+          </div>
+        </>);
+      })()}
       {d.queries.length===0?<p style={{fontSize:12,color:"var(--text3)"}}>No searches yet in this period.</p>:
       <div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:12,minWidth:420}}>
         <thead><tr style={{color:"var(--text3)",textAlign:"left",fontSize:10,textTransform:"uppercase"}}><th style={{padding:"6px 4px"}}>Search words</th><th style={{padding:"6px 4px",textAlign:"right"}}>Clicks</th><th style={{padding:"6px 4px",textAlign:"right"}}>Shown</th><th style={{padding:"6px 4px",textAlign:"right"}}>CTR</th><th style={{padding:"6px 4px",textAlign:"right"}}>Position</th></tr></thead>
