@@ -30765,11 +30765,11 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
   const [view, setView_] = useState(()=>{ try{ const v=localStorage.getItem("sf_leads_view"); if(v) return v; }catch(e){} return ["account_manager","account_director","account_executive"].includes(currentUser?.role)?"today":"kanban"; });
   const setView = (v) => { setView_(v); try{ localStorage.setItem("sf_leads_view",typeof v==="function"?v(view):v); }catch(e){} };
   const isAdmin = currentUser?.role==="admin";
-  // Account managers only ever see leads assigned to them — not the whole
+  // Account managers and executives only see leads assigned to them. Account directors (and admins) see the whole pipeline.
   // team's pipeline. Admins (and everyone else with page access, e.g.
   // business_development who works the shared rotation) still see all of
   // it, since only AMs individually own a book of leads this way.
-  const myLeadsOnly = ["account_manager","account_director","account_executive"].includes(currentUser?.role);
+  const myLeadsOnly = ["account_manager","account_executive"].includes(currentUser?.role);
   // This is admepro's own lead center (social DMs to admepro, website forms, WhatsApp, etc.).
   // Contacts captured on CLIENT pages (Bino, Dr. Ahmed Soliman…) belong to those clients and never show here.
   // A lead belongs to a CLIENT (not to admepro) when it carries a client name/id other than admepro's own client, or its
