@@ -171,12 +171,21 @@ try {
     }
     lead_phone_unlock($pdo, $phoneLock);   // the lead exists now: a reply that arrives next will find it
     // a CLIENT's website: ONLY the recipients set in that client's Lead Notifications (WhatsApp numbers / emails) are told; nothing is sent to the lead
-    if ($siteClient) {
-        try {
-            require_once __DIR__ . '/reply-bot-lib.php';
-            if (function_exists('notifyLeadCategorySubscriber')) notifyLeadCategorySubscriber($pdo, $siteClient['client_id'], 'lead', $name, $phone ?: null, 'website form (' . $siteClient['site'] . ')', trim(($notes !== '' ? $notes . "\n" : '') . ($email ? 'Email: ' . $email . "\n" : '') . ($tags ? 'Tags: ' . implode(', ', $tags) : '')), $siteClient['client_name']);
-        } catch (Throwable $e) { error_log('[website-lead] client notify: ' . $e->getMessage()); }
-    }
+    // Alerts for a form lead go to the "Website form" recipients of the account it belongs to (Client → Community → Leads → Lead Notifications).
+    // A client's site falls back to that client's "Lead" recipients when no "Website form" recipients are set; admepro's own site uses "Website form" only.
+    try {
+        require_once __DIR__ . '/reply-bot-lib.php';
+        $nid = $siteClient['client_id'] ?? null; $nname = $siteClient['client_name'] ?? 'admepro';
+        if (!$nid) { $nid = $pdo->query("SELECT id FROM clients WHERE LOWER(TRIM(name)) = 'admepro' ORDER BY created_at LIMIT 1")->fetchColumn() ?: null; }
+        if ($nid && function_exists('notifyLeadCategorySubscriber')) {
+            $hasRecipients = function (string $cat) use ($pdo, $nid): bool {
+                try { $st = $pdo->prepare("SELECT whatsapp_number, emails FROM lead_notify_settings WHERE client_id = :c AND category = :k LIMIT 1"); $st->execute([':c' => $nid, ':k' => $cat]); $r = $st->fetch(PDO::FETCH_ASSOC) ?: []; return trim((string)($r['whatsapp_number'] ?? '') . (string)($r['emails'] ?? '')) !== ''; }
+                catch (Throwable $e) { try { $st = $pdo->prepare("SELECT whatsapp_number FROM lead_notify_settings WHERE client_id = :c AND category = :k LIMIT 1"); $st->execute([':c' => $nid, ':k' => $cat]); return trim((string)$st->fetchColumn()) !== ''; } catch (Throwable $e2) { return false; } }
+            };
+            $notifyCat = $hasRecipients('website') ? 'website' : (($siteClient && $hasRecipients('lead')) ? 'lead' : null);
+            if ($notifyCat) notifyLeadCategorySubscriber($pdo, $nid, $notifyCat, $name, $phone ?: null, 'website form' . ($siteClient ? ' (' . $siteClient['site'] . ')' : ''), trim(($notes !== '' ? $notes . "\n" : '') . ($email ? 'Email: ' . $email . "\n" : '') . ($tags ? 'Tags: ' . implode(', ', $tags) : '')), $nname);
+        }
+    } catch (Throwable $e) { error_log('[website-lead] notify: ' . $e->getMessage()); }
     // tell the assigned account manager on WhatsApp (best effort, same wording as other new leads)
     if ($am && !empty($am['id']) && function_exists('sendWhatsAppReply')) {
         try {

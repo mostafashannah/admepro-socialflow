@@ -645,7 +645,7 @@ function notifyLeadCategorySubscriber(PDO $pdo, string $clientId, string $catego
     // email recipients get the same details as the WhatsApp message
     if ($emailsRaw !== '' && !function_exists('authSendMail') && is_file(__DIR__ . '/auth-lib.php')) { try { require_once __DIR__ . '/auth-lib.php'; } catch (\Throwable $e) {} }
     if ($emailsRaw !== '' && function_exists('authSendMail')) {
-        $catLabel = ['lead' => 'Lead', 'service_provider' => 'Service Provider', 'hiring' => 'Hiring'][$category] ?? ucfirst($category);
+        $catLabel = ['lead' => 'Lead', 'service_provider' => 'Service Provider', 'hiring' => 'Hiring', 'website' => 'Website form lead'][$category] ?? ucfirst($category);
         $snip = mb_strlen($brief) > 800 ? mb_substr($brief, 0, 800) . '…' : $brief;
         $h = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
         $html = '<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#111"><h3 style="margin:0 0 8px">New ' . $h($catLabel) . ' captured' . ($clientName ? ' for ' . $h($clientName) : '') . '</h3>'
@@ -661,7 +661,7 @@ function notifyLeadCategorySubscriber(PDO $pdo, string $clientId, string $catego
     $numbers = array_filter(array_map('trim', explode(',', $raw)));
     if (!$numbers) return;
     $snippet = mb_strlen($brief) > 400 ? mb_substr($brief, 0, 400) . '…' : $brief;
-    $categoryLabel = ['lead' => 'Lead', 'service_provider' => 'Service Provider', 'hiring' => 'Hiring'][$category] ?? ucfirst($category);
+    $categoryLabel = ['lead' => 'Lead', 'service_provider' => 'Service Provider', 'hiring' => 'Hiring', 'website' => 'Website form lead'][$category] ?? ucfirst($category);
     $body = "New {$categoryLabel} contact captured by SocialFlow!\n\n"
           . "Name: {$leadName}\n"
           . ($clientName ? "Client: {$clientName}\n" : '')

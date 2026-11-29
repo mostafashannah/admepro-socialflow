@@ -15325,9 +15325,9 @@ const ChannelIcon = ({channel, size=14, color}) => {
 // comments) — anyone showing interest as a customer lead, a service provider
 // pitching to the client, or a job applicant. Shared between the main app's
 // ClientDetailPage and the client-facing ClientPortal.
-const LEAD_CATEGORY_LABELS = {lead:"Lead", service_provider:"Service Provider", hiring:"Hiring"};
+const LEAD_CATEGORY_LABELS = {lead:"Lead", service_provider:"Service Provider", hiring:"Hiring", website:"Website form"};
 const LEAD_CATEGORY_COLORS = {lead:"#10b981", service_provider:"#8b5cf6", hiring:"#f59e0b"};
-const LEAD_CATEGORIES = ["lead","service_provider","hiring"];
+const LEAD_CATEGORIES = ["lead","service_provider","hiring","website"];
 function ClientLeadsTab({clientLeads=[], clientName, clientId, notifySettings=[], onSaveNotifySetting, canEditSettings=false, onDeleteLead}) {
   const [catF, setCatF] = useState("all");
   const [savingCat, setSavingCat] = useState(null);
