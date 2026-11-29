@@ -53,7 +53,7 @@ if ($nrCh === 'off') { echo json_encode(['skipped' => 'in-app WhatsApp alerts ar
 if ($nrCh === 'email' || $nrCh === 'both') { $mailed = nr_send_email($to, $body); if ($nrCh === 'email') { echo json_encode(['sent_by' => 'email', 'ok' => $mailed]); exit; } }
 // Team member outside WhatsApp's 24h window → send as the approved team template (only when the admin allows templates).
 require_once __DIR__ . '/wa-lib.php';
-if (nr_rules()['team_template'] && waIsTeamNumber(authPdo(), $to) && !waWindowOpen(authPdo(), $to)) {
+if (nr_use_template($nrCh) && waIsTeamNumber(authPdo(), $to) && !waWindowOpen(authPdo(), $to)) {
     [$tok, $tstatus, $tres] = waSendTeamTemplate($to, $body);
     if ($tok) { http_response_code($tstatus); echo $tres; exit; }
 }
@@ -93,10 +93,10 @@ if ($curl_err) {
 if (($http_code < 200 || $http_code >= 300)) {
     require_once __DIR__ . '/wa-lib.php';
     if (waIsWindowError($http_code, $response) && waIsTeamNumber(authPdo(), $to)) {
-        if (nr_rules()['team_template']) {
+        if (nr_use_template($nrCh)) {
             [$tok, $tstatus, $tres] = waSendTeamTemplate($to, $body);
             if ($tok) { $http_code = $tstatus; $response = $tres; }
-        } elseif (nr_rules()['email_fallback'] && $nrCh === 'whatsapp' && nr_send_email($to, $body)) {
+        } elseif (nr_rules()['email_fallback'] && in_array($nrCh, ['whatsapp', 'wa_template'], true) && nr_send_email($to, $body)) {
             $http_code = 200; $response = json_encode(['sent_by' => 'email', 'reason' => 'WhatsApp window closed and templates are off']);
         }
     }

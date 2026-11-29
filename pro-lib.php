@@ -2842,7 +2842,7 @@ function sendWhatsAppReply($to, $body) {
     require_once __DIR__ . '/wa-lib.php';
     try {
         $wp = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-        if (nr_rules()['team_template'] && waIsTeamNumber($wp, $to) && !waWindowOpen($wp, $to)) {
+        if (nr_use_template($nrCh) && waIsTeamNumber($wp, $to) && !waWindowOpen($wp, $to)) {
             [$tok, $tstatus, $tres] = waSendTeamTemplate($to, $body);
             if ($tok) {
                 try { $wp->prepare("INSERT INTO whatsapp_send_log (to_number, body_preview, status, http_status, error_message) VALUES (?, ?, 'sent', ?, NULL)")->execute([$to, mb_substr('[template] ' . $body, 0, 300), $tstatus]); } catch (Throwable $e) {}
@@ -2881,10 +2881,10 @@ function sendWhatsAppReply($to, $body) {
             try {
                 $tp = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
                 if (waIsTeamNumber($tp, $to)) {
-                    if (nr_rules()['team_template']) {
+                    if (nr_use_template($nrCh)) {
                         [$tok, $tstatus, $tres] = waSendTeamTemplate($to, $body);
                         if ($tok) { $ok = true; $status = $tstatus; $res = $tres; $body = '[template] ' . $body; }
-                    } elseif (nr_rules()['email_fallback'] && $nrCh === 'whatsapp' && nr_send_email((string)$to, (string)$body)) {
+                    } elseif (nr_rules()['email_fallback'] && in_array($nrCh, ['whatsapp', 'wa_template'], true) && nr_send_email((string)$to, (string)$body)) {
                         $ok = true; $body = '[email instead: WhatsApp window closed] ' . $body;   // templates are off: the same text goes by email
                     }
                 }

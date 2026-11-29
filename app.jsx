@@ -38149,13 +38149,13 @@ function NotifyRulesPanel({appSettings, onSaveSettings}) {
   return (
     <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:18,marginBottom:16,display:"flex",flexDirection:"column",gap:6}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}>
-        <div><p style={{fontWeight:800,fontSize:15}}>Delivery rules (team notifications)</p><p style={{fontSize:12,color:"var(--text3)",marginTop:2}}>For the whole team. Applies to every internal alert SocialFlow sends. Messages to clients and leads are not affected, and Pro's chat replies always go by WhatsApp.</p></div>
+        <div><p style={{fontWeight:800,fontSize:15}}>Delivery rules (team notifications)</p><p style={{fontSize:12,color:"var(--text3)",marginTop:2}}>For the whole team. WhatsApp = normal messages only (free; inside the 24-hour window). WhatsApp + template = normal messages inside the 24-hour window and the approved template outside it (paid), so it always arrives. Messages to clients and leads are not affected, and Pro's chat replies always go by WhatsApp.</p></div>
         <button onClick={save} disabled={busy} style={{padding:"8px 16px",borderRadius:8,border:"none",background:"var(--accent)",color:"#fff",fontWeight:700,fontSize:12,cursor:"pointer",opacity:busy?0.6:1}}>{saved?"Saved ✓":busy?"Saving…":"Save rules"}</button>
       </div>
       {NOTIFY_RULE_TYPES.map(([k,l,h])=>(
         <div key={k} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap",padding:"10px 0",borderTop:"1px solid var(--border)"}}>
           <div style={{minWidth:200,flex:1}}><p style={{fontSize:13,fontWeight:700}}>{l}</p><p style={{fontSize:12,color:"var(--text3)"}}>{h}</p></div>
-          <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>{opt(k,"whatsapp","WhatsApp")}{opt(k,"email","Email")}{opt(k,"both","Both")}{opt(k,"off","Off")}</div>
+          <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>{opt(k,"whatsapp","WhatsApp")}{opt(k,"wa_template","WhatsApp + template")}{opt(k,"email","Email")}{opt(k,"both","Both")}{opt(k,"off","Off")}</div>
         </div>
       ))}
       {toggle("email_fallback","Email when WhatsApp can't reach someone","A team member who hasn't messaged the WhatsApp number in 24 hours can't receive normal WhatsApp messages. Send them the same text by email instead.")}

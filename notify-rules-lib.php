@@ -5,7 +5,8 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVE
  * Stored in app_settings.feature_flags.notify_rules:
  *   team_template  bool  send a team member outside WhatsApp's 24h window as the approved template (default OFF)
  *   email_fallback bool  when WhatsApp can't reach a team member, send the same text by email instead (default ON)
- *   types          {type: "whatsapp" | "email" | "both" | "off"}  how each kind of notification is sent (default whatsapp)
+ *   types          {type: "whatsapp" | "wa_template" | "email" | "both" | "off"}  how each kind is sent (default whatsapp)
+ *                  wa_template = normal WhatsApp inside the 24h window, the approved template outside it (paid)
  * The kind is worked out from the script that sends it, so every existing sender is covered without changing it.
  * Pro's own chat replies are never touched (a reply to someone who just wrote is always inside the window).
  */
@@ -46,7 +47,7 @@ function nr_type_from_stack(): ?string {
 function nr_channel(?string $type): string {
     if ($type === null) return 'whatsapp';
     $c = nr_rules()['types'][$type] ?? 'whatsapp';
-    return in_array($c, ['whatsapp', 'email', 'both', 'off'], true) ? $c : 'whatsapp';
+    return in_array($c, ['whatsapp', 'wa_template', 'email', 'both', 'off'], true) ? $c : 'whatsapp';
 }
 
 /** Team member's email for a WhatsApp number (last 9 digits), or null. */
@@ -68,3 +69,6 @@ function nr_send_email(string $to, string $body): bool {
     $html = '<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#111">' . nl2br(htmlspecialchars(preg_replace('/[*_~]/', '', $body), ENT_QUOTES, 'UTF-8')) . '</div>';
     try { return (bool)authSendMail($email, mb_substr($first, 0, 120), $html); } catch (Throwable $e) { return false; }
 }
+
+/** Use the team template for this kind when the 24h window is closed? */
+function nr_use_template(string $ch): bool { return $ch === 'wa_template' || nr_rules()['team_template']; }
