@@ -61,6 +61,7 @@ function meta_publish($platform, $page_id, $access_token, $message, $image_url, 
             // HTTP response goes back to the client before nginx times out.
             // The client polls /reel-status.php to check when Meta has finished
             // processing the video and trigger the final media_publish step.
+            $image_url = ig_ready_video_url($image_url);   // converted to Instagram's format when needed (H.264 + AAC, yuv420p, fast start)
             [$code, $resp] = ig_create_container($v, $page_id, $access_token, $image_url, $message, 'REELS', $cover_url);
             if ($code !== 200 || empty($resp['id'])) {
                 return [$code ?: 502, ['error' => 'Failed to create reel container', 'detail' => $resp]];
@@ -289,4 +290,51 @@ function meta_curl($endpoint, $post_data, $timeout = null) {
 
     if ($curl_err) return [502, ['error' => "cURL error: {$curl_err}"]];
     return [$http_code, json_decode($response, true) ?: ['raw' => $response]];
+}
+
+/**
+ * Makes a video Instagram can process. Instagram refuses many files that play fine elsewhere ("ERROR", "failed to process the media"):
+ * HEVC/H.265, 10-bit or yuv422 colour, no AAC audio, very high frame rates, 4K, or the index (moov) at the end of the file.
+ * The file is checked with ffprobe; if anything is off it is re-encoded to H.264 high / yuv420p / 30fps / max 1080 wide + AAC stereo,
+ * otherwise only re-packed with the index at the start. The result is cached in uploads/socialflow-media/ig-ready/ and its public
+ * URL returned. Any problem (no ffmpeg, download failed...) returns the original URL unchanged, so publishing never gets worse.
+ */
+function ig_ready_video_url(string $url): string {
+    try {
+        if (!defined('STORAGE_ROOT') || !defined('STORAGE_PUBLIC_URL') || !trim((string)@shell_exec('command -v ffmpeg'))) return $url;
+        $dir = STORAGE_ROOT . '/socialflow-media/ig-ready'; if (!is_dir($dir)) @mkdir($dir, 0755, true);
+        $name = sha1($url) . '.mp4'; $out = "$dir/$name"; $pub = rtrim(STORAGE_PUBLIC_URL, '/') . '/socialflow-media/ig-ready/' . $name;
+        if (is_file($out) && filesize($out) > 10000) return $pub;
+        // the source: our own storage is read from disk, anything else is downloaded
+        $src = null; $tmp = null; $base = rtrim(STORAGE_PUBLIC_URL, '/') . '/';
+        if (strpos($url, $base) === 0) { $p = STORAGE_ROOT . '/' . rawurldecode(substr(strtok($url, '?'), strlen($base))); if (strpos($p, '..') === false && is_file($p)) $src = $p; }
+        if (!$src) {
+            $tmp = tempnam(sys_get_temp_dir(), 'igv'); $fh = fopen($tmp, 'wb');
+            $ch = curl_init($url); curl_setopt_array($ch, [CURLOPT_FILE => $fh, CURLOPT_FOLLOWLOCATION => true, CURLOPT_TIMEOUT => 300]);
+            $ok = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch); fclose($fh);
+            if (!$ok || $code !== 200 || filesize($tmp) < 10000) { @unlink($tmp); return $url; }
+            $src = $tmp;
+        }
+        $probe = json_decode((string)shell_exec('ffprobe -v error -show_streams -show_format -of json ' . escapeshellarg($src) . ' 2>/dev/null'), true) ?: [];
+        $v = null; $aud = null;
+        foreach ($probe['streams'] ?? [] as $st) { if (($st['codec_type'] ?? '') === 'video' && !$v) $v = $st; if (($st['codec_type'] ?? '') === 'audio' && !$aud) $aud = $st; }
+        if (!$v) { if ($tmp) @unlink($tmp); return $url; }
+        [$fn, $fd] = array_pad(explode('/', (string)($v['avg_frame_rate'] ?? '30/1')), 2, 1); $fps = (float)$fd ? (float)$fn / (float)$fd : 30;
+        $good = ($v['codec_name'] ?? '') === 'h264' && ($v['pix_fmt'] ?? '') === 'yuv420p' && $fps <= 60 && (int)($v['width'] ?? 0) <= 1920
+             && $aud && ($aud['codec_name'] ?? '') === 'aac';
+        @set_time_limit(0);
+        $in = escapeshellarg($src); $o = escapeshellarg($out . '.part.mp4');
+        if ($good) $cmd = "ffmpeg -y -v error -i $in -map 0:v:0 -map 0:a:0 -c copy -movflags +faststart $o";
+        else {
+            $silent = $aud ? '' : ' -f lavfi -i anullsrc=r=44100:cl=stereo';
+            $cmd = "ffmpeg -y -v error -i $in$silent -map 0:v:0 -map " . ($aud ? '0:a:0' : '1:a:0')
+                 . " -vf \"scale='min(1080,iw)':-2,fps=30,format=yuv420p\" -c:v libx264 -profile:v high -preset veryfast -crf 21 -maxrate 8M -bufsize 16M"
+                 . " -c:a aac -b:a 128k -ar 44100 -ac 2" . ($aud ? '' : ' -shortest') . " -movflags +faststart $o";
+        }
+        exec($cmd . ' 2>&1', $log, $rc);
+        if ($tmp) @unlink($tmp);
+        if ($rc !== 0 || !is_file($out . '.part.mp4') || filesize($out . '.part.mp4') < 10000) { @unlink($out . '.part.mp4'); error_log('[ig-ready] ffmpeg failed: ' . implode(' ', array_slice($log, -3))); return $url; }
+        rename($out . '.part.mp4', $out);
+        return $pub;
+    } catch (Throwable $e) { error_log('[ig-ready] ' . $e->getMessage()); return $url; }
 }
