@@ -15521,11 +15521,11 @@ function ClientLeadsTab({clientLeads=[], clientName, clientId, notifySettings=[]
 
   const handleDownload = () => {
     const rows = sorted.map(l=>({
-      name: l.name||"", phone: l.phone||"", category: LEAD_CATEGORY_LABELS[l.category]||l.category||"Lead",
+      name: l.name||"", phone: l.phone||"", email: l.email||"", category: LEAD_CATEGORY_LABELS[l.category]||l.category||"Lead",
       brief: (l.notes||"").split("\n\nsrc_id:")[0].replace(/^Auto-captured by SocialFlow[^\n]*\n/,""),
       source: l.source||"", date: l.created_date||l.created_at||"",
     }));
-    downloadCsv(`${(clientName||"client").replace(/[^a-z0-9]+/gi,"_")}_leads.csv`, rows, ["name","phone","category","brief","source","date"]);
+    downloadCsv(`${(clientName||"client").replace(/[^a-z0-9]+/gi,"_")}_leads.csv`, rows, ["name","phone","email","category","brief","source","date"]);
   };
 
   const handleSaveNotifyNumber = async (category) => {
@@ -15634,7 +15634,7 @@ function ClientLeadsTab({clientLeads=[], clientName, clientId, notifySettings=[]
           <table style={{width:"100%",borderCollapse:"collapse",minWidth:720}}>
             <thead>
               <tr style={{background:"var(--surface2)"}}>
-                {["Name","Phone","Category","Brief","Source","Date"].concat(onDeleteLead?[""]:[]).map((h,hi)=>(
+                {["Name","Phone","Email","Category","Brief","Source","Date"].concat(onDeleteLead?[""]:[]).map((h,hi)=>(
                   <th key={hi} style={{textAlign:"left",padding:"10px 14px",fontSize:11,fontWeight:700,letterSpacing:"0.04em",textTransform:"uppercase",color:"var(--text3)",borderBottom:"1px solid var(--border)",whiteSpace:"nowrap"}}>{h}</th>
                 ))}
               </tr>
@@ -15646,6 +15646,7 @@ function ClientLeadsTab({clientLeads=[], clientName, clientId, notifySettings=[]
                   <tr key={l.id} style={{borderBottom:i<sorted.length-1?"1px solid var(--border)":"none",background:"var(--surface)"}}>
                     <td style={{padding:"10px 14px",fontSize:13,fontWeight:700,color:"var(--text)",whiteSpace:"nowrap"}}>{l.name||"Unknown"}</td>
                     <td style={{padding:"10px 14px",fontSize:13,color:"var(--text2)",whiteSpace:"nowrap"}}>{l.phone||"—"}</td>
+                    <td style={{padding:"10px 14px",fontSize:12,color:"var(--text2)",whiteSpace:"nowrap"}}>{l.email?<a href={"mailto:"+l.email} style={{color:"var(--text2)"}}>{l.email}</a>:"—"}</td>
                     <td style={{padding:"10px 14px"}}><Badge label={LEAD_CATEGORY_LABELS[l.category]||"Lead"} color={LEAD_CATEGORY_COLORS[l.category]||"#10b981"} xs/></td>
                     <td style={{padding:"10px 14px",fontSize:12,color:"var(--text)",maxWidth:320,minWidth:220}}>{brief||"—"}</td>
                     <td style={{padding:"10px 14px",fontSize:12,color:"var(--text3)",textTransform:"capitalize",whiteSpace:"nowrap"}}>{l.source||"inbox"}</td>
