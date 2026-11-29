@@ -15080,7 +15080,7 @@ function ClientDetailPage({client,projects,posts,assets,onBack,onPostClick,onAdd
         </div>
         </div>
         <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-          {(client.platforms||[]).map(p=>{
+          {[...new Set([...(client.platforms||[]), ...((integrations||[]).some(i=>i.app_key==="website" && i.client_id===client.id) ? ["website"] : [])])].map(p=>{
             const isConnected = (integrations||[]).some(i=>i.app_key===p && i.status==="active" && (i.client_id===client.id || !i.client_id));
             return <PChip key={p} platform={p} connected={isConnected}/>;
           })}
