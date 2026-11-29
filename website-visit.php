@@ -5,7 +5,7 @@
 // The site sends one tiny request per page view:  navigator.sendBeacon('https://<socialflow>/website-visit.php', JSON {p: path})
 // Only sites registered in a client's Website integration are counted (same domain list as the lead forms).
 // No cookies, no personal data stored: a visitor is a daily hash of IP + browser, so it counts unique visitors per day.
-// Bots and crawlers are ignored. Response is always 204 with no body.
+// Bots and crawlers are ignored. Tables: vps-migration/migration-website-visits.sql (the app user cannot CREATE). Response is always 204 with no body.
 // ================================================================
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/website-sites-lib.php';
@@ -33,9 +33,6 @@ try {
     $path = strtok($path, '?#') ?: '/';
     if ($path[0] !== '/') $path = '/';
 
-    $pdo->exec("CREATE TABLE IF NOT EXISTS website_visits_daily (client_id VARCHAR(64) NOT NULL, day DATE NOT NULL, visitors INT NOT NULL DEFAULT 0, pageviews INT NOT NULL DEFAULT 0, PRIMARY KEY (client_id, day)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-    $pdo->exec("CREATE TABLE IF NOT EXISTS website_visitors_seen (client_id VARCHAR(64) NOT NULL, day DATE NOT NULL, vhash CHAR(40) NOT NULL, PRIMARY KEY (client_id, day, vhash)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-    $pdo->exec("CREATE TABLE IF NOT EXISTS website_pages_daily (client_id VARCHAR(64) NOT NULL, day DATE NOT NULL, path VARCHAR(190) NOT NULL, views INT NOT NULL DEFAULT 0, PRIMARY KEY (client_id, day, path)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
     $cid = (string)$site['client_id']; $day = date('Y-m-d');
     $ip = (string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? ''); $ip = trim(explode(',', $ip)[0]);
