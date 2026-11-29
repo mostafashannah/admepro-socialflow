@@ -4,7 +4,7 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVE
  * notify-rules-lib.php — the admin's control over INTERNAL notifications (Settings → Notifications → Delivery rules).
  * Stored in app_settings.feature_flags.notify_rules:
  *   team_template  bool  send a team member outside WhatsApp's 24h window as the approved template (default OFF)
- *   email_fallback bool  when WhatsApp can't reach a team member, send the same text by email instead (default ON)
+ *   email_fallback bool  when WhatsApp can't reach a team member, send the same text by email instead (default OFF)
  *   types          {type: "whatsapp" | "wa_template" | "email" | "both" | "off"}  how each kind is sent (default whatsapp)
  *                  wa_template = normal WhatsApp inside the 24h window, the approved template outside it (paid)
  * The kind is worked out from the script that sends it, so every existing sender is covered without changing it.
@@ -22,7 +22,7 @@ const NR_TYPES = [
 
 function nr_rules(): array {
     static $r = null; if ($r !== null) return $r;
-    $r = ['team_template' => false, 'email_fallback' => true, 'types' => []];
+    $r = ['team_template' => false, 'email_fallback' => false, 'types' => []];
     try {
         $pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
         $raw = $pdo->query("SELECT feature_flags FROM app_settings ORDER BY created_at DESC LIMIT 1")->fetchColumn();

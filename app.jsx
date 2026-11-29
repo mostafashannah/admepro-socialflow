@@ -38135,9 +38135,9 @@ const NOTIFY_RULE_TYPES = [
 ];
 function NotifyRulesPanel({appSettings, onSaveSettings}) {
   const ff = (()=>{ const raw=appSettings?.feature_flags; return typeof raw==="string"?parseJ(raw,{}):(raw||{}); })();
-  const init = {team_template:false, email_fallback:true, types:{}, ...(ff.notify_rules||{})};
+  const init = {team_template:false, email_fallback:false, types:{}, ...(ff.notify_rules||{})};
   const [r,setR] = useState(init); const [saved,setSaved] = useState(false); const [busy,setBusy] = useState(false);
-  useEffect(()=>{ setR({team_template:false, email_fallback:true, types:{}, ...(ff.notify_rules||{})}); },[JSON.stringify(ff.notify_rules||{})]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{ setR({team_template:false, email_fallback:false, types:{}, ...(ff.notify_rules||{})}); },[JSON.stringify(ff.notify_rules||{})]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async()=>{ setBusy(true); await onSaveSettings({feature_flags:{...ff, notify_rules:r}}); setBusy(false); setSaved(true); setTimeout(()=>setSaved(false),2000); };
   const opt = (k,v,l) => { const on = (r.types[k]||"whatsapp")===v; return <button key={v} onClick={()=>setR(x=>({...x,types:{...x.types,[k]:v}}))} style={{padding:"5px 11px",borderRadius:99,fontSize:11,fontWeight:700,cursor:"pointer",border:"1px solid var(--border2)",background:on?(v==="off"?"#6b7280":"var(--accent)"):"var(--surface2)",color:on?"#fff":"var(--text2)"}}>{l}</button>; };
   const toggle = (k,label,hint) => (
