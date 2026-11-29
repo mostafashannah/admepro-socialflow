@@ -15350,7 +15350,7 @@ function WmMediaManager({cid, kind, write}) {
   const [items,setItems] = useState([]); const [dirty,setDirty] = useState(false);
   const [busy,setBusy] = useState(null); const [note,setNote] = useState(null); const [shown,setShown] = useState(40);
   const [drag,setDrag] = useState(null); const [over,setOver] = useState(null); const [edit,setEdit] = useState(null);
-  const blank = {alt_en:"",alt_ar:"",title_en:"",title_ar:"",project:"",featured:false,url:"",orientation:"landscape",file:null,preview:null};
+  const blank = {alt_en:"",alt_ar:"",title_en:"",title_ar:"",project:"",featured:false,url:"",orientation:"landscape",file:null,preview:null,cover:null,coverPreview:null};
   const [add,setAdd] = useState(blank); const [addOpen,setAddOpen] = useState(false); const [hot,setHot] = useState(false);
   const load = async()=>{ setErr(null); setData(null); try { const d = await wmCall({action:"gallery_get",client_id:cid,kind}); setData(d); setItems(d.items.map((x,i)=>({...x,_k:i+":"+(x.src||x.id)}))); setDirty(false); } catch(e){ setErr(e.message); } };
   useEffect(()=>{ load(); },[cid,kind]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -15369,7 +15369,11 @@ function WmMediaManager({cid, kind, write}) {
     if(dirty && !window.confirm("You have unsaved order changes. Adding reloads the list and drops them. Continue?")) return;
     setBusy("add"); setNote(null);
     try {
-      if(isV){ await wmCall({action:"video_add",client_id:cid,url:add.url,title_en:add.title_en,title_ar:add.title_ar,project:add.project,orientation:add.orientation,featured:add.featured}); }
+      if(isV){
+        const cb = add.cover ? await new Promise((res,rej)=>{ const r = new FileReader(); r.onload=()=>res(String(r.result).split(",")[1]||""); r.onerror=()=>rej(new Error("Could not read the cover")); r.readAsDataURL(add.cover); }) : null;
+        await wmCall({action:"video_add",client_id:cid,url:add.url,title_en:add.title_en,title_ar:add.title_ar,project:add.project,orientation:add.orientation,featured:add.featured,...(cb?{cover_data:cb,cover_filename:add.cover.name}:{})});
+        if(add.coverPreview) URL.revokeObjectURL(add.coverPreview);
+      }
       else {
         const b64 = await new Promise((res,rej)=>{ const r = new FileReader(); r.onload=()=>res(String(r.result).split(",")[1]||""); r.onerror=()=>rej(new Error("Could not read the file")); r.readAsDataURL(add.file); });
         await wmCall({action:"photo_add",client_id:cid,filename:add.file.name,data:b64,alt_en:add.alt_en,alt_ar:add.alt_ar,project:add.project,featured:add.featured});
@@ -15384,7 +15388,7 @@ function WmMediaManager({cid, kind, write}) {
   const btn = p => ({padding:"8px 14px",borderRadius:8,border:p?"none":"1px solid var(--border2)",background:p?"var(--accent)":"var(--surface2)",color:p?"#fff":"var(--text)",fontSize:12,fontWeight:700,cursor:"pointer"});
   const sm = {padding:"3px 8px",borderRadius:6,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",fontSize:11,fontWeight:700,cursor:"pointer"};
   const inp = {width:"100%",padding:"8px 10px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface)",color:"var(--text)",fontSize:13,boxSizing:"border-box"};
-  const thumb = (x,h) => isV ? <img src={x.provider==="youtube"?`https://i.ytimg.com/vi/${x.id}/hqdefault.jpg`:`https://vumbnail.com/${x.id}.jpg`} alt="" loading="lazy" style={{width:"100%",height:h,objectFit:"cover",display:"block",background:"var(--surface2)"}}/> : (x._path?<WmImg clientId={cid} path={x._path} style={{width:"100%",height:h,objectFit:"cover",display:"block"}}/>:<div style={{height:h,display:"flex",alignItems:"center",justifyContent:"center",background:"#ef444414",color:"#b91c1c",fontSize:11}}>file missing</div>);
+  const thumb = (x,h) => isV && x._path ? <WmImg clientId={cid} path={x._path} style={{width:"100%",height:h,objectFit:"cover",display:"block"}}/> : isV ? <img src={x.provider==="youtube"?`https://i.ytimg.com/vi/${x.id}/hqdefault.jpg`:`https://vumbnail.com/${x.id}.jpg`} alt="" loading="lazy" style={{width:"100%",height:h,objectFit:"cover",display:"block",background:"var(--surface2)"}}/> : (x._path?<WmImg clientId={cid} path={x._path} style={{width:"100%",height:h,objectFit:"cover",display:"block"}}/>:<div style={{height:h,display:"flex",alignItems:"center",justifyContent:"center",background:"#ef444414",color:"#b91c1c",fontSize:11}}>file missing</div>);
   const canAdd = isV ? (!!vid && add.title_en.trim()) : (!!add.file && add.alt_en.trim());
   if(err) return <div style={{...card,color:"#b91c1c",fontSize:13}}>{err}</div>;
   if(!data) return <div style={{...card,fontSize:13,color:"var(--text3)"}}>Loading {isV?"videos":"photos"}…</div>;
@@ -15398,7 +15402,18 @@ function WmMediaManager({cid, kind, write}) {
             <>
               <input value={add.url} onChange={e=>{ const u=e.target.value; setAdd(a=>({...a,url:u,orientation:/\/shorts\//.test(u)?"portrait":a.orientation})); }} placeholder="Paste the YouTube or Vimeo link" style={inp}/>
               {add.url.trim()&&!vid&&<p style={{fontSize:12,color:"#b91c1c"}}>This doesn't look like a YouTube or Vimeo link.</p>}
-              {vid&&<div style={{width:220,borderRadius:8,overflow:"hidden",border:"1px solid var(--border)"}}>{thumb({provider:vid.p,id:vid.id},124)}</div>}
+              <div style={{display:"flex",gap:12,alignItems:"flex-start",flexWrap:"wrap"}}>
+                {(vid||add.coverPreview)&&<div style={{width:220,borderRadius:8,overflow:"hidden",border:"1px solid var(--border)"}}>{add.coverPreview?<img src={add.coverPreview} alt="" style={{width:"100%",height:124,objectFit:"cover",display:"block"}}/>:thumb({provider:vid.p,id:vid.id},124)}</div>}
+                <div style={{display:"flex",flexDirection:"column",gap:6}}>
+                  <p style={{fontSize:12,fontWeight:700}}>Cover image <span style={{fontWeight:400,color:"var(--text3)"}}>(optional, otherwise the {vid?.p==="vimeo"?"Vimeo":"YouTube"} thumbnail is used)</span></p>
+                  <div style={{display:"flex",gap:6}}>
+                    <label style={{...btn(false),display:"inline-block"}}>{add.cover?"Change cover":"Upload cover"}
+                      <input type="file" accept="image/jpeg,image/png,image/webp" style={{display:"none"}} onChange={e=>{ const f=e.target.files?.[0]; e.target.value=""; if(!f) return; if(!/^image\/(jpeg|png|webp)$/.test(f.type)){ setNote({ok:false,text:"The cover must be a JPG, PNG or WebP image."}); return; } if(f.size>10*1024*1024){ setNote({ok:false,text:"The cover is bigger than 10 MB."}); return; } if(add.coverPreview) URL.revokeObjectURL(add.coverPreview); setAdd(a=>({...a,cover:f,coverPreview:URL.createObjectURL(f)})); }}/>
+                    </label>
+                    {add.cover&&<button onClick={()=>{ URL.revokeObjectURL(add.coverPreview); setAdd(a=>({...a,cover:null,coverPreview:null})); }} style={btn(false)}>Remove cover</button>}
+                  </div>
+                </div>
+              </div>
             </>
           ):(
             <label onDragOver={e=>{e.preventDefault();setHot(true);}} onDragLeave={()=>setHot(false)} onDrop={e=>{e.preventDefault();setHot(false);pickFile(e.dataTransfer.files?.[0]);}}

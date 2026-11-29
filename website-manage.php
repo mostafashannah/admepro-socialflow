@@ -311,8 +311,26 @@ switch ($action) {
         $entry = ['provider' => $prov, 'id' => $vid, 'title_en' => wm_text($in['title_en'] ?? ''), 'title_ar' => wm_text($in['title_ar'] ?? ''),
                   'orientation' => ($in['orientation'] ?? '') === 'portrait' ? 'portrait' : 'landscape', 'project' => (string)($in['project'] ?? ''), 'date' => date('Y-m-d'), 'featured' => !empty($in['featured'])];
         if ($entry['title_ar'] === '') unset($entry['title_ar']);
-        $clean = []; $errs = wm_validate_list('videos', array_merge([$entry], $items), array_column(wm_tree($repo, $token, $branch)['files'] ?? [], 'path'), $root, wm_projects($repo, $token, $branch, $root), $clean);
+        $treeFiles = array_column(wm_tree($repo, $token, $branch)['files'] ?? [], 'path');
+        // optional cover image: uploaded to <content>/media/YYYY/MM/ like a photo, then referenced as /media/.../name.webp
+        $coverBin = null; $coverPath = null;
+        if (!empty($in['cover_data'])) {
+            $cname = wm_clean_name((string)($in['cover_filename'] ?? 'cover.jpg'), 'cover-' . $entry['title_en']);
+            $cext = wm_ext($cname);
+            if (!in_array($cext, ['jpg', 'png', 'webp'], true)) wm_out(422, ['error' => 'The cover must be a JPG, PNG or WebP image.']);
+            $coverBin = base64_decode((string)$in['cover_data'], true);
+            if ($coverBin === false || strlen($coverBin) < 200) wm_out(422, ['error' => 'The cover image is empty or could not be read.']);
+            if (strlen($coverBin) > 10 * 1024 * 1024) wm_out(413, ['error' => 'The cover is bigger than 10 MB. Compress it first.']);
+            $y = date('Y'); $m = date('m'); $stem = pathinfo($cname, PATHINFO_FILENAME); $dir = trim($root . '/media/' . $y . '/' . $m, '/');
+            if (in_array("$dir/$stem.$cext", $treeFiles, true)) $stem .= '-' . date('His');
+            $coverPath = "$dir/$stem.$cext"; $entry['cover'] = "/media/$y/$m/$stem.webp"; $treeFiles[] = $coverPath;
+        }
+        $clean = []; $errs = wm_validate_list('videos', array_merge([$entry], $items), $treeFiles, $root, wm_projects($repo, $token, $branch, $root), $clean);
         if ($errs) wm_out(422, ['error' => 'Not added: ' . implode(' · ', array_slice($errs, 0, 4))]);
+        if ($coverBin !== null) {
+            [$pc, $pr] = wp_gh('PUT', $repo, $token, '/contents/' . wp_path($coverPath), ['message' => 'Add video cover (via SocialFlow)', 'content' => base64_encode($coverBin), 'branch' => $branch]);
+            if ($pc !== 200 && $pc !== 201) wm_out(502, ['error' => 'GitHub did not accept the cover (' . ($pr['message'] ?? "HTTP $pc") . ')']);
+        }
         [$code, $res] = wm_write_list($repo, $token, $branch, $listPath, $clean, $sha, "Add video: {$entry['title_en']} (via SocialFlow)");
         if ($code === 409) wm_out(409, ['error' => 'Someone changed the videos meanwhile. Refresh and add it again.']);
         if ($code !== 200 && $code !== 201) wm_out(502, ['error' => 'GitHub did not accept the change (' . ($res['message'] ?? "HTTP $code") . ')']);
