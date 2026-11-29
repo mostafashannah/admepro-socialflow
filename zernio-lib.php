@@ -83,8 +83,15 @@ function zernio_reply_comment($accountId, $externalId, $message) {
  * Title = the post's title (max 100), description = caption + hashtags, tags = the hashtags, optional custom thumbnail (the cover).
  * $cfg = the integration's config: youtube_visibility (public | unlisted | private, default public).
  */
-function zernio_youtube_publish($accountId, $title, $message, $videoUrl, $thumbUrl = '', array $cfg = []) {
+function zernio_youtube_publish($accountId, $title, $message, $videoUrl, $thumbUrl = '', array $cfg = [], ?array $meta = null) {
     if (!$videoUrl || zernio_media_type($videoUrl) !== 'video') return [422, ['error' => 'YouTube needs a video file (MP4 or MOV) attached to this post.']];
+    if ($meta) {   // Sara's adapted title / description / tags
+        $extra = $meta['tags'] ? ['tags' => $meta['tags']] : [];
+        if ($thumbUrl) $extra['_thumbnail'] = $thumbUrl;
+        $vis = in_array($cfg['youtube_visibility'] ?? '', ['public', 'unlisted', 'private'], true) ? $cfg['youtube_visibility'] : 'public';
+        return zernio_publish('youtube', $accountId, $meta['description'], [$videoUrl], ['title' => $meta['title'], 'visibility' => $vis, 'madeForKids' => false], $extra);
+    }
+    $message = mb_substr(str_replace(['<', '>'], '', (string)$message), 0, 5000);
     $title = trim(str_replace(['<', '>'], '', (string)$title));
     if ($title === '') $title = trim(strtok((string)$message, "\n"));
     $title = mb_substr($title !== '' ? $title : 'Untitled video', 0, 100);
@@ -94,4 +101,42 @@ function zernio_youtube_publish($accountId, $title, $message, $videoUrl, $thumbU
     $extra = $tags ? ['tags' => $tags] : [];
     if ($thumbUrl) $extra['_thumbnail'] = $thumbUrl;
     return zernio_publish('youtube', $accountId, (string)$message, [$videoUrl], ['title' => $title, 'visibility' => $vis, 'madeForKids' => false], $extra);
+}
+
+/**
+ * Sara adapts a post to YouTube's rules: a searchable title (max 100 characters), a description (no < or >, max 5000), and tags
+ * (max 15, 500 characters total), in the post's language and the client's tone. Returns ['title','description','tags'] or null
+ * (then the plain rules in zernio_youtube_publish apply). Never invents facts.
+ */
+function sara_youtube_meta(PDO $pdo, array $post, string $message): ?array {
+    try {
+        if (!defined('ANTHROPIC_API_KEY') || ANTHROPIC_API_KEY === '' || ANTHROPIC_API_KEY === 'YOUR_ANTHROPIC_API_KEY_HERE') return null;
+        $brand = '';
+        if (!empty($post['client_id'])) {
+            $st = $pdo->prepare("SELECT tone, dos, donts FROM client_knowledge WHERE client_id = :c LIMIT 1"); $st->execute([':c' => $post['client_id']]);
+            if ($k = $st->fetch(PDO::FETCH_ASSOC)) $brand = "Brand tone: " . ($k['tone'] ?? '') . "\nDo: " . ($k['dos'] ?? '') . "\nDon't: " . ($k['donts'] ?? '') . "\n";
+        }
+        $prompt = "You are Sara, the agency's senior content creator. Prepare this post for YouTube.\n"
+            . "Client: " . ($post['client_name'] ?? '') . "\nInternal task title (may be an internal name, not a real title): " . ($post['title'] ?? '') . "\nPost text:\n" . $message . "\n" . $brand
+            . "\nReturn ONLY JSON: {\"title\":\"...\",\"description\":\"...\",\"tags\":[\"...\"]}\nRules:\n"
+            . "- title: a clear, searchable YouTube title, max 90 characters, same language as the post text, no hashtags, no emojis at the start, no internal codes or dates like 'Reel 3'.\n"
+            . "- description: the post text adapted for YouTube (keep its meaning, facts, links and call to action; 2-4 short paragraphs), then the hashtags on the last line. Never use the characters < or >. Max 4000 characters.\n"
+            . "- tags: 5-12 relevant search tags without #, mixing the brand/project names and topic words, each under 30 characters.\n"
+            . "- Never invent facts, prices, dates or claims that are not in the post.";
+        $ch = curl_init('https://api.anthropic.com/v1/messages');
+        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode(['model' => 'claude-sonnet-5-5', 'max_tokens' => 1500, 'messages' => [['role' => 'user', 'content' => $prompt]]]),
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60, CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_HTTPHEADER => ['x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01', 'Content-Type: application/json']]);
+        $res = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+        if ($code < 200 || $code >= 300 || !$res) return null;
+        $t = ''; foreach ((json_decode($res, true)['content'] ?? []) as $b) $t .= $b['text'] ?? '';
+        if (!preg_match('/\{[\s\S]*\}/', $t, $m)) return null;
+        $j = json_decode($m[0], true); if (!is_array($j)) return null;
+        $title = mb_substr(trim(str_replace(['<', '>'], '', (string)($j['title'] ?? ''))), 0, 100);
+        $desc = mb_substr(trim(str_replace(['<', '>'], '', (string)($j['description'] ?? ''))), 0, 5000);
+        $tags = []; $len = 0;
+        foreach ((array)($j['tags'] ?? []) as $tg) { $tg = trim(ltrim((string)$tg, '#')); if ($tg === '' || mb_strlen($tg) > 100 || in_array($tg, $tags, true)) continue; if ($len + mb_strlen($tg) > 450 || count($tags) >= 15) break; $tags[] = $tg; $len += mb_strlen($tg); }
+        if ($title === '' || $desc === '') return null;
+        return ['title' => $title, 'description' => $desc, 'tags' => $tags];
+    } catch (Throwable $e) { return null; }
 }

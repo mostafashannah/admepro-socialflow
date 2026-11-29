@@ -219,7 +219,7 @@ foreach ($due as $post) {
     } elseif ($platform === 'youtube') {
         require_once __DIR__ . '/zernio-lib.php';
         if ($access_token !== ZERNIO_TOKEN_MARKER) { $code = 400; $resp = ['error' => 'YouTube must be connected through Zernio.']; }
-        else [$code, $resp] = zernio_youtube_publish($page_id, (string)($post['title'] ?? ''), $message, $image_url, $cover_url, json_decode($integration['config'] ?? '{}', true) ?: []);
+        else [$code, $resp] = zernio_youtube_publish($page_id, (string)($post['title'] ?? ''), $message, $image_url, $cover_url, json_decode($integration['config'] ?? '{}', true) ?: [], ($image_url && zernio_media_type($image_url) === 'video') ? sara_youtube_meta($pdo, $post, $message) : null);
     } elseif ($platform === 'website') {
         // an article on the client's own website (GitHub repo -> the site rebuilds itself)
         require_once __DIR__ . '/website-publish-lib.php';

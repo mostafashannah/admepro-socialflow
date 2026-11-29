@@ -101,11 +101,11 @@ if ($platform === "website") {
     $ytTitle = ''; $ytCfg = [];
     try {
         $ypdo = authPdo(); $yid = preg_replace('/[^A-Za-z0-9-]/', '', (string)($data["post_id"] ?? ""));
-        if ($yid !== "") { $q = $ypdo->prepare("SELECT title, client_id FROM posts WHERE id = :id LIMIT 1"); $q->execute([':id' => $yid]); $yp = $q->fetch(PDO::FETCH_ASSOC); $ytTitle = (string)($yp['title'] ?? '');
+        if ($yid !== "") { $q = $ypdo->prepare("SELECT title, client_id, client_name FROM posts WHERE id = :id LIMIT 1"); $q->execute([':id' => $yid]); $yp = $q->fetch(PDO::FETCH_ASSOC); $ytTitle = (string)($yp['title'] ?? '');
             $q = $ypdo->prepare("SELECT config FROM integrations WHERE app_key = 'youtube' AND status = 'active' AND (client_id = :c OR client_id IS NULL OR client_id = '') ORDER BY (client_id = :c2) DESC LIMIT 1"); $q->execute([':c' => (string)($yp['client_id'] ?? ''), ':c2' => (string)($yp['client_id'] ?? '')]); $ytCfg = json_decode((string)$q->fetchColumn(), true) ?: []; }
     } catch (Throwable $e) {}
     if ($access_token !== ZERNIO_TOKEN_MARKER) { $http_code = 400; $response = ['error' => 'YouTube must be connected through Zernio.']; }
-    else [$http_code, $response] = zernio_youtube_publish($page_id, $ytTitle, $message, $image_url, $cover_url, $ytCfg);
+    else [$http_code, $response] = zernio_youtube_publish($page_id, $ytTitle, $message, $image_url, $cover_url, $ytCfg, (!empty($yp) && $image_url && zernio_media_type($image_url) === 'video') ? sara_youtube_meta($ypdo, $yp, $message) : null);
 } elseif ($platform === "linkedin") {
     [$http_code, $response] = linkedin_publish($page_id, $access_token, $message, $image_url, count($image_urls) > 1 ? $image_urls : []);
 } elseif ($platform === "tiktok") {
