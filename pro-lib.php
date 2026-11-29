@@ -2821,6 +2821,11 @@ function waPrefAllows(PDO $pdo, $email, $col) {
 }
 
 function sendWhatsAppReply($to, $body) {
+    // Admin's delivery rules for internal notifications (Settings → Notifications → Delivery rules): off / email / both / WhatsApp.
+    require_once __DIR__ . '/notify-rules-lib.php';
+    $nrType = nr_type_from_stack(); $nrCh = nr_channel($nrType);
+    if ($nrCh === 'off') return true;
+    if ($nrCh === 'email' || $nrCh === 'both') { $mailed = nr_send_email((string)$to, (string)$body); if ($nrCh === 'email') return $mailed; }
     if (!defined('WA_PHONE_ID') || !defined('WA_ACCESS_TOKEN') || !WA_PHONE_ID || !WA_ACCESS_TOKEN) {
         error_log('[wa-webhook] sendWhatsAppReply: WA_PHONE_ID/WA_ACCESS_TOKEN not configured');
         return;
@@ -2837,7 +2842,7 @@ function sendWhatsAppReply($to, $body) {
     require_once __DIR__ . '/wa-lib.php';
     try {
         $wp = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-        if (waIsTeamNumber($wp, $to) && !waWindowOpen($wp, $to)) {
+        if (nr_rules()['team_template'] && waIsTeamNumber($wp, $to) && !waWindowOpen($wp, $to)) {
             [$tok, $tstatus, $tres] = waSendTeamTemplate($to, $body);
             if ($tok) {
                 try { $wp->prepare("INSERT INTO whatsapp_send_log (to_number, body_preview, status, http_status, error_message) VALUES (?, ?, 'sent', ?, NULL)")->execute([$to, mb_substr('[template] ' . $body, 0, 300), $tstatus]); } catch (Throwable $e) {}
@@ -2876,8 +2881,12 @@ function sendWhatsAppReply($to, $body) {
             try {
                 $tp = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
                 if (waIsTeamNumber($tp, $to)) {
-                    [$tok, $tstatus, $tres] = waSendTeamTemplate($to, $body);
-                    if ($tok) { $ok = true; $status = $tstatus; $res = $tres; $body = '[template] ' . $body; }
+                    if (nr_rules()['team_template']) {
+                        [$tok, $tstatus, $tres] = waSendTeamTemplate($to, $body);
+                        if ($tok) { $ok = true; $status = $tstatus; $res = $tres; $body = '[template] ' . $body; }
+                    } elseif (nr_rules()['email_fallback'] && $nrCh === 'whatsapp' && nr_send_email((string)$to, (string)$body)) {
+                        $ok = true; $body = '[email instead: WhatsApp window closed] ' . $body;   // templates are off: the same text goes by email
+                    }
                 }
             } catch (Throwable $e) {}
         }

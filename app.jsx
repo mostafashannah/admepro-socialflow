@@ -37931,6 +37931,7 @@ function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange
       )}
 
       {/* ─── NOTIFICATIONS TAB ─── */}
+      {tab==="notifications"&&currentUser?.role==="admin"&&<NotifyRulesPanel appSettings={appSettings} onSaveSettings={onSaveSettings}/>}
       {tab==="notifications"&&<NotificationPrefsTab notifPrefs={notifPrefs} onSaveNotifPrefs={onSaveNotifPrefs} currentUser={currentUser} rolePermsMap={rolePermsMap}/>}
 
       {/* ─── ATTENDANCE & LEAVE TAB ─── */}
@@ -38123,6 +38124,45 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
 // consistent order — an IIFE calling useState conditionally inside
 // AccountPage's own render (only when tab==="notifications") violates the
 // rules of hooks and threw "Minified React error #310" when switching tabs.
+// Admin: how every INTERNAL notification to the team is delivered (read by notify-rules-lib.php on the server).
+const NOTIFY_RULE_TYPES = [
+  ["leads","Leads","New, captured, reassigned and rotation alerts"],
+  ["publishing","Publishing","Published, failed to publish, connection problems"],
+  ["tasks","Tasks & reminders","Due, overdue and Trello updates"],
+  ["reports","Reports & greetings","Daily report, Mai, sales report, morning greeting"],
+  ["recruitment","Recruitment","New applications and form submissions"],
+  ["app","In-app alerts","Assignments, approvals and mentions sent from the app"],
+];
+function NotifyRulesPanel({appSettings, onSaveSettings}) {
+  const ff = (()=>{ const raw=appSettings?.feature_flags; return typeof raw==="string"?parseJ(raw,{}):(raw||{}); })();
+  const init = {team_template:false, email_fallback:true, types:{}, ...(ff.notify_rules||{})};
+  const [r,setR] = useState(init); const [saved,setSaved] = useState(false); const [busy,setBusy] = useState(false);
+  useEffect(()=>{ setR({team_template:false, email_fallback:true, types:{}, ...(ff.notify_rules||{})}); },[JSON.stringify(ff.notify_rules||{})]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = async()=>{ setBusy(true); await onSaveSettings({feature_flags:{...ff, notify_rules:r}}); setBusy(false); setSaved(true); setTimeout(()=>setSaved(false),2000); };
+  const opt = (k,v,l) => { const on = (r.types[k]||"whatsapp")===v; return <button key={v} onClick={()=>setR(x=>({...x,types:{...x.types,[k]:v}}))} style={{padding:"5px 11px",borderRadius:99,fontSize:11,fontWeight:700,cursor:"pointer",border:"1px solid var(--border2)",background:on?(v==="off"?"#6b7280":"var(--accent)"):"var(--surface2)",color:on?"#fff":"var(--text2)"}}>{l}</button>; };
+  const toggle = (k,label,hint) => (
+    <label style={{display:"flex",gap:10,alignItems:"flex-start",cursor:"pointer",padding:"10px 0",borderTop:"1px solid var(--border)"}}>
+      <input type="checkbox" checked={!!r[k]} onChange={e=>setR(x=>({...x,[k]:e.target.checked}))} style={{marginTop:3}}/>
+      <span><span style={{fontSize:13,fontWeight:700}}>{label}</span><br/><span style={{fontSize:12,color:"var(--text3)"}}>{hint}</span></span>
+    </label>
+  );
+  return (
+    <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:18,marginBottom:16,display:"flex",flexDirection:"column",gap:6}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+        <div><p style={{fontWeight:800,fontSize:15}}>Delivery rules (team notifications)</p><p style={{fontSize:12,color:"var(--text3)",marginTop:2}}>For the whole team. Applies to every internal alert SocialFlow sends. Messages to clients and leads are not affected, and Pro's chat replies always go by WhatsApp.</p></div>
+        <button onClick={save} disabled={busy} style={{padding:"8px 16px",borderRadius:8,border:"none",background:"var(--accent)",color:"#fff",fontWeight:700,fontSize:12,cursor:"pointer",opacity:busy?0.6:1}}>{saved?"Saved ✓":busy?"Saving…":"Save rules"}</button>
+      </div>
+      {NOTIFY_RULE_TYPES.map(([k,l,h])=>(
+        <div key={k} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap",padding:"10px 0",borderTop:"1px solid var(--border)"}}>
+          <div style={{minWidth:200,flex:1}}><p style={{fontSize:13,fontWeight:700}}>{l}</p><p style={{fontSize:12,color:"var(--text3)"}}>{h}</p></div>
+          <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>{opt(k,"whatsapp","WhatsApp")}{opt(k,"email","Email")}{opt(k,"both","Both")}{opt(k,"off","Off")}</div>
+        </div>
+      ))}
+      {toggle("email_fallback","Email when WhatsApp can't reach someone","A team member who hasn't messaged the WhatsApp number in 24 hours can't receive normal WhatsApp messages. Send them the same text by email instead.")}
+      {toggle("team_template","Use the WhatsApp template for team members (paid)","Off = never send internal notifications as WhatsApp templates. Turn on only if you want templates used when the 24-hour window is closed.")}
+    </div>
+  );
+}
 function NotificationPrefsTab({notifPrefs, onSaveNotifPrefs, currentUser, rolePermsMap}) {
         const [prefs, setPrefs] = React.useState({...DEFAULT_NOTIF_PREFS,...(notifPrefs||{})});
         const [nsaving, setNSaving] = React.useState(false);
