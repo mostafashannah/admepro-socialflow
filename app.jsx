@@ -599,7 +599,7 @@ function commissionMultiplierForScore(score) {
   return 1;
 }
 
-const PLATFORMS = ["instagram","facebook","linkedin","tiktok","twitter","website"];
+const PLATFORMS = ["instagram","facebook","linkedin","tiktok","twitter","youtube","website"];
 const POST_TYPES = ["image","video","carousel","story","reel"];
 // Every post_type value that represents an actual piece of social content
 // meant to be published to a platform (as opposed to internal/deliverable
@@ -616,9 +616,9 @@ const POST_TYPES = ["image","video","carousel","story","reel"];
 const SOCIAL_POST_TYPES = new Set([...POST_TYPES, "social_post", "story_reel", "static", "campaign", "article", "blog"]);
 const PRIORITIES = ["low","medium","high","urgent"];
 
-const PLT_COLOR = { instagram:"#e1306c", facebook:"#1877f2", linkedin:"#0a66c2", tiktok:"#69c9d0", twitter:"#1da1f2", website:"#0ea5e9" };
-const PLT_ABBR = { instagram:"IG", facebook:"FB", linkedin:"IN", tiktok:"TT", twitter:"X", website:"WEB" };
-const PLT_ICON = { instagram:"IG", facebook:"FB", linkedin:"IN", tiktok:"TK", twitter:"X", website:"WEB" };
+const PLT_COLOR = { instagram:"#e1306c", facebook:"#1877f2", linkedin:"#0a66c2", tiktok:"#69c9d0", twitter:"#1da1f2", youtube:"#ff0000", website:"#0ea5e9" };
+const PLT_ABBR = { instagram:"IG", facebook:"FB", linkedin:"IN", tiktok:"TT", twitter:"X", youtube:"YT", website:"WEB" };
+const PLT_ICON = { instagram:"IG", facebook:"FB", linkedin:"IN", tiktok:"TK", twitter:"X", youtube:"YT", website:"WEB" };
 const PRI_COLOR = { low:"#6b7280", medium:"#3b82f6", high:"#f59e0b", urgent:"#ef4444" };
 const STAGE_MAP = Object.fromEntries(STAGES.map(s=>[s.key,s]));
 
@@ -31706,6 +31706,7 @@ const INTEGRATION_APPS = [
   {key:"linkedin", label:"LinkedIn", category:"social", color:"#0A66C2", icon:Icons.linkedinBrand, brand:true, description:"Publish posts to LinkedIn (posting only — no DM/comment replies)"},
   {key:"tiktok", label:"TikTok", category:"social", color:"#000000", icon:Icons.tiktokBrand, brand:true, description:"Publish videos to TikTok and track per-video views/likes/comments"},
   {key:"twitter", label:"X (Twitter)", category:"social", color:"#000000", icon:Icons.xBrand, brand:true, description:"Publish posts to X through Zernio (280 characters)"},
+  {key:"youtube", label:"YouTube", category:"social", color:"#ff0000", icon:Icons.video||Icons.globe, description:"Publish videos and Shorts to YouTube through Zernio"},
   {key:"website", label:"Website (GitHub)", category:"social", color:"#0ea5e9", icon:Icons.globe, description:"Publish articles to the client's own website through its GitHub repo (translated when the site has a second language)"},
   // Spreadsheet / Data
   {key:"google_sheets",label:"Google Sheets", category:"spreadsheet", color:"#0F9D58", icon:Icons.sheetsBrand, description:"Add rows to Google Sheets"},
@@ -31898,7 +31899,7 @@ function IntegrationWizard({open, onClose, onSave, existingIntegration, currentU
   const categoryActions = INTEGRATION_ACTIONS[selectedApp?.category||"social"]||INTEGRATION_ACTIONS.social;
   const selectedAction = categoryActions.find(a=>a.key===f.action);
   const isWhatsApp = f.app_key==="whatsapp";
-  const isSocialPublish = f.app_key==="facebook"||f.app_key==="instagram"||f.app_key==="linkedin"||f.app_key==="tiktok"||f.app_key==="twitter"||f.app_key==="website"||isWhatsApp;
+  const isSocialPublish = f.app_key==="facebook"||f.app_key==="instagram"||f.app_key==="linkedin"||f.app_key==="tiktok"||f.app_key==="twitter"||f.app_key==="youtube"||f.app_key==="website"||isWhatsApp;
   const metaConnected = isWhatsApp
     ? !!(f.credentials?.phone_id && f.credentials?.access_token && f.client_id)
     : (!isSocialPublish || !!(f.credentials?.page_id && f.credentials?.access_token && f.client_id));
@@ -32119,6 +32120,23 @@ function IntegrationWizard({open, onClose, onSave, existingIntegration, currentU
                     <Ico d={Icons.check} size={14} stroke="#10b981"/> Connected
                   </div>
                 )}
+              </>)}
+              {f.app_key==="youtube"&&(<>
+                <Field label="Client" required hint="Which client's YouTube channel is this?">
+                  <select value={f.client_id||""} onChange={e=>{ const c = clients.find(cl=>cl.id===e.target.value); sf("client_id", c?.id||""); sf("client_name", c?.name||""); }} style={inputSt}>
+                    <option value="">— Select a client —</option>
+                    {clients.filter(c=>c.status!=="hidden").map(c=>(<option key={c.id} value={c.id}>{c.name}</option>))}
+                  </select>
+                </Field>
+                <div style={{padding:10,background:"#ff000014",border:"1px solid #ff000044",borderRadius:"var(--rs)",fontSize:12,color:"var(--text2)",lineHeight:1.5}}>
+                  YouTube goes through Zernio: connect the client's channel in Zernio (a Brand Account channel: choose the brand identity in Google's account picker), then pick it below. Each post needs one video. The task title becomes the video title (100 characters max), the caption becomes the description and the hashtags become tags. A vertical video of 3 minutes or less is published as a Short automatically, and the reel cover (if any) becomes the thumbnail.
+                </div>
+                <ZernioPicker platform="youtube" picked={f.credentials?.access_token==="zernio"?f.credentials?.page_id:""} onPick={a=>setF(p=>({...p,credentials:{...p.credentials,page_id:a.id,access_token:"zernio",provider:"zernio",account_name:a.name||a.username||""}}))}/>
+                <Field label="Visibility" hint="Used for every video published on this channel">
+                  <select value={f.config?.youtube_visibility||"public"} onChange={e=>sc("youtube_visibility",e.target.value)} style={inputSt}>
+                    <option value="public">Public</option><option value="unlisted">Unlisted</option><option value="private">Private</option>
+                  </select>
+                </Field>
               </>)}
               {f.app_key==="twitter"&&(<>
                 <Field label="Client" required hint="Which client does this X account belong to?">

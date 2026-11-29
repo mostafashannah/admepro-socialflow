@@ -44,8 +44,10 @@ function zernio_publish($platform, $accountId, $message, $mediaUrls = [], array 
     $mediaUrls = array_values(array_filter((array)$mediaUrls));
     $target = ['platform' => $platform, 'accountId' => $accountId];
     if ($platformSpecific) $target['platformSpecificData'] = $platformSpecific;
+    $thumb = (string)($extra['_thumbnail'] ?? ''); unset($extra['_thumbnail']);
     $body = ['content' => $message, 'platforms' => [$target], 'publishNow' => true] + $extra;
     if ($mediaUrls) $body['mediaItems'] = array_map(fn($u) => ['type' => zernio_media_type($u), 'url' => $u], $mediaUrls);
+    if ($thumb !== '' && !empty($body['mediaItems'][0]) && $body['mediaItems'][0]['type'] === 'video') $body['mediaItems'][0]['thumbnail'] = $thumb;   // YouTube custom thumbnail
     // Same content to the same account within 24h returns the original post instead of posting twice (safe cron retries).
     $idem = 'sf-' . sha1($platform . '|' . $accountId . '|' . $message . '|' . implode(',', $mediaUrls));
     [$code, $resp] = zernio_request('POST', '/posts', $body, ['Idempotency-Key: ' . $idem]);
@@ -74,4 +76,22 @@ function zernio_reply_comment($accountId, $externalId, $message) {
         ['Idempotency-Key: sf-' . sha1($accountId . '|' . $externalId . '|' . $message)]);
     if ($code >= 200 && $code < 300) return [200, $resp];
     return [$code ?: 502, ['error' => $resp['error'] ?? 'Zernio could not post the reply', 'detail' => $resp]];
+}
+
+/**
+ * YouTube through Zernio: one video per post (a vertical video of 3 minutes or less becomes a Short automatically).
+ * Title = the post's title (max 100), description = caption + hashtags, tags = the hashtags, optional custom thumbnail (the cover).
+ * $cfg = the integration's config: youtube_visibility (public | unlisted | private, default public).
+ */
+function zernio_youtube_publish($accountId, $title, $message, $videoUrl, $thumbUrl = '', array $cfg = []) {
+    if (!$videoUrl || zernio_media_type($videoUrl) !== 'video') return [422, ['error' => 'YouTube needs a video file (MP4 or MOV) attached to this post.']];
+    $title = trim(str_replace(['<', '>'], '', (string)$title));
+    if ($title === '') $title = trim(strtok((string)$message, "\n"));
+    $title = mb_substr($title !== '' ? $title : 'Untitled video', 0, 100);
+    preg_match_all('/#([\p{L}\p{N}_]+)/u', (string)$message, $m);
+    $tags = array_slice(array_values(array_unique(array_filter(array_map(fn($t) => mb_substr($t, 0, 100), $m[1] ?? [])))), 0, 15);
+    $vis = in_array($cfg['youtube_visibility'] ?? '', ['public', 'unlisted', 'private'], true) ? $cfg['youtube_visibility'] : 'public';
+    $extra = $tags ? ['tags' => $tags] : [];
+    if ($thumbUrl) $extra['_thumbnail'] = $thumbUrl;
+    return zernio_publish('youtube', $accountId, (string)$message, [$videoUrl], ['title' => $title, 'visibility' => $vis, 'madeForKids' => false], $extra);
 }

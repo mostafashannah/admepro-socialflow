@@ -71,9 +71,9 @@ if (!$platform || !$page_id || !$access_token || !$message) {
     exit;
 }
 
-if (!in_array($platform, ["facebook", "instagram", "linkedin", "tiktok", "twitter", "website"])) {
+if (!in_array($platform, ["facebook", "instagram", "linkedin", "tiktok", "twitter", "youtube", "website"])) {
     http_response_code(400);
-    echo json_encode(["error" => "Unsupported platform. Supported: facebook, instagram, linkedin, tiktok, twitter, website"]);
+    echo json_encode(["error" => "Unsupported platform. Supported: facebook, instagram, linkedin, tiktok, twitter, youtube, website"]);
     exit;
 }
 
@@ -95,6 +95,17 @@ if ($platform === "website") {
     if ($access_token !== ZERNIO_TOKEN_MARKER) { $http_code = 400; $response = ['error' => 'X must be connected through Zernio.']; }
     elseif (mb_strlen($message) > 280) { $http_code = 422; $response = ['error' => 'X posts are limited to 280 characters (this one is ' . mb_strlen($message) . ').']; }
     else [$http_code, $response] = zernio_publish('twitter', $page_id, $message, count($image_urls) > 1 ? array_slice($image_urls, 0, 4) : ($image_url ? [$image_url] : []));   // a carousel: one post, up to 4 pictures (X's limit), in order
+} elseif ($platform === "youtube") {
+    // YouTube through Zernio (credentials: page_id = Zernio account id, access_token = "zernio"); the title comes from the task.
+    require_once __DIR__ . '/zernio-lib.php';
+    $ytTitle = ''; $ytCfg = [];
+    try {
+        $ypdo = authPdo(); $yid = preg_replace('/[^A-Za-z0-9-]/', '', (string)($data["post_id"] ?? ""));
+        if ($yid !== "") { $q = $ypdo->prepare("SELECT title, client_id FROM posts WHERE id = :id LIMIT 1"); $q->execute([':id' => $yid]); $yp = $q->fetch(PDO::FETCH_ASSOC); $ytTitle = (string)($yp['title'] ?? '');
+            $q = $ypdo->prepare("SELECT config FROM integrations WHERE app_key = 'youtube' AND status = 'active' AND (client_id = :c OR client_id IS NULL OR client_id = '') ORDER BY (client_id = :c2) DESC LIMIT 1"); $q->execute([':c' => (string)($yp['client_id'] ?? ''), ':c2' => (string)($yp['client_id'] ?? '')]); $ytCfg = json_decode((string)$q->fetchColumn(), true) ?: []; }
+    } catch (Throwable $e) {}
+    if ($access_token !== ZERNIO_TOKEN_MARKER) { $http_code = 400; $response = ['error' => 'YouTube must be connected through Zernio.']; }
+    else [$http_code, $response] = zernio_youtube_publish($page_id, $ytTitle, $message, $image_url, $cover_url, $ytCfg);
 } elseif ($platform === "linkedin") {
     [$http_code, $response] = linkedin_publish($page_id, $access_token, $message, $image_url, count($image_urls) > 1 ? $image_urls : []);
 } elseif ($platform === "tiktok") {
