@@ -42430,18 +42430,22 @@ function ContactReportModal({open, onClose, onSave, clientId, clientName, report
     if(!raw) { alert("Type a quick note in the Summary field first, then Mai can arrange it."); return; }
     setRewriting(true);
     try {
-      const result = await ai(
+      const ask = () => ai(
         `Here are rough/quick notes from a client call/meeting debrief:\n\n"""${raw}"""\n\nReturn ONLY valid JSON (no markdown) in this exact shape: `
         + `{"summary":"ONLY a short 2-3 sentence overview of what the interaction was about — never the detailed breakdown","key_points":"the detailed discussion content goes here — one point per line, newline-separated, no leading dashes/bullets/numbers; if it covers several topics/sections, give each its own line starting with the topic name, e.g. \\"SLVR Content Plan: ...\\" — break long sections into multiple short lines rather than one run-on line","action_items":"bullet-style follow-up actions/tasks, one per line, newline-separated, no leading dashes — empty string if none mentioned"}`,
-        800
+        3000
       );
-      const m = result.match(/\{[\s\S]*\}/);
-      const parsed = m ? JSON.parse(m[0]) : null;
+      const parseMai = (txt) => { const mm = String(txt||"").replace(/```(?:json)?/g,"").match(/\{[\s\S]*\}/); if(!mm) return null; try { return JSON.parse(mm[0]); } catch(e) { return null; } };
+      let result = await ask(); let parsedTry = parseMai(result);
+      if(!parsedTry) { result = await ask(); parsedTry = parseMai(result); }   // one retry: a cut-off or chatty answer usually comes back clean the second time
+
+      const parsed = parsedTry;
+      const asText = v => Array.isArray(v) ? v.map(x=>typeof x==="string"?x:(x?.text||x?.item||JSON.stringify(x))).join("\n") : (typeof v==="string"?v:"");
       if(parsed) {
         setF(p=>({...p,
-          summary: parsed.summary || p.summary,
-          key_points: parsed.key_points || p.key_points,
-          action_items: parsed.action_items || p.action_items,
+          summary: asText(parsed.summary) || p.summary,
+          key_points: asText(parsed.key_points) || p.key_points,
+          action_items: asText(parsed.action_items) || p.action_items,
         }));
       } else {
         alert("Mai couldn't parse a clean result — please try again or edit manually.");
