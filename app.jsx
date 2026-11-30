@@ -18191,7 +18191,7 @@ function ClientPerformanceTrend({clientId, posts=[]}) {
       if(!cancelled) { setSnapshots(res?.entities||[]); setLoading(false); }
     });
     setWeb(null);
-    wmCall({action:"traffic",client_id:clientId}).then(d=>{ if(!cancelled) setWeb(d); }).catch(()=>{});   // only clients with a Website integration answer
+    wmCall({action:"traffic",client_id:clientId}).then(d=>{ if(!cancelled && d && d.totals && Array.isArray(d.days)) setWeb(d); }).catch(()=>{});   // only clients with a Website integration answer
     return ()=>{cancelled=true;};
   },[clientId]);
 
