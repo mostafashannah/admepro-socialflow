@@ -21898,6 +21898,7 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [showClientUserModal, setShowClientUserModal] = useState(false);
   const [editingClientUser, setEditingClientUser] = useState(null);
+  const [pwFor, setPwFor] = useState(null);   // client user whose reset-password box is open
   const [showRejectModal, setShowRejectModal] = useState(null);
   const [editingMember, setEditingMember] = useState(null);
   const [approvalRole, setApprovalRole] = useState("content_creator");
@@ -22274,6 +22275,14 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
                 color:cu.status==="active"?"#10b981":cu.status==="blocked"?"#ef4444":"#f59e0b",
                 borderRadius:6,padding:"3px 10px",fontSize:12,fontWeight:600
               }}>{cu.status}</span>
+              <span data-pwwrap style={{position:"relative"}}>
+                <button onClick={()=>setPwFor(pwFor===cu.id?null:cu.id)} title="Set a new password and email it to this user" style={{background:pwFor===cu.id?"var(--accent)":"var(--surface2)",border:"1px solid var(--border2)",borderRadius:8,padding:"6px 12px",cursor:"pointer",fontSize:12,fontWeight:600,color:pwFor===cu.id?"#fff":"var(--text2)",whiteSpace:"nowrap"}}>Reset password</button>
+                {pwFor===cu.id&&(
+                  <div style={{position:"absolute",top:"110%",right:0,zIndex:30,background:"var(--surface)",border:"1px solid var(--border)",borderRadius:10,padding:"10px 12px",boxShadow:"0 8px 24px rgba(0,0,0,0.2)"}}>
+                    <PwResetBox entity="ClientUser" member={cu} onClose={()=>setPwFor(null)}/>
+                  </div>
+                )}
+              </span>
               <button onClick={()=>setEditingClientUser(cu)} style={{background:"var(--surface2)",border:"1px solid var(--border2)",borderRadius:8,padding:"6px 12px",cursor:"pointer",fontSize:12,fontWeight:600,color:"var(--text2)"}}>Edit</button>
               <button onClick={()=>onDeleteClientUser&&onDeleteClientUser(cu.id)} style={{background:"none",border:"none",color:"var(--text2)",cursor:"pointer",fontSize:18,padding:4}}>×</button>
             </div>
@@ -23332,7 +23341,7 @@ function ChangePasswordHost() {
   );
 }
 
-function PwResetBox({member, onClose}) {
+function PwResetBox({member, onClose, entity="TeamMember"}) {
   const [pw,setPw]=useState(""); const [busy,setBusy]=useState(false); const [msg,setMsg]=useState(null);
   useEffect(()=>{
     const fn=e=>{ if(!(e.target.closest&&e.target.closest('[data-pwwrap]'))) onClose&&onClose(); };
@@ -23345,7 +23354,8 @@ function PwResetBox({member, onClose}) {
     if(pw.length<8){setMsg({e:true,t:"At least 8 characters"});return;}
     setBusy(true);setMsg(null);
     try{
-      await ue("TeamMember",member.id,{password:pw});
+      const saved = await ue(entity,member.id,{password:pw});
+      if(saved===null || saved===false) throw new Error("save failed");
       let mailed=false;
       if(member.email){
         const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
