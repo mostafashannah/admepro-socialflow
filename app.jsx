@@ -30756,17 +30756,18 @@ function askLostReason(leadName) {
     const root = ReactDOM.createRoot(host);
     const done = v => { root.unmount(); host.remove(); resolve(v); };
     function Ask() {
-      const [pick,setPick] = useState(""); const [other,setOther] = useState("");
-      const reason = pick==="__other" ? other.trim() : pick;
+      const [picks,setPicks] = useState([]); const [details,setDetails] = useState("");
+      const toggle = r => setPicks(a=>a.includes(r)?a.filter(x=>x!==r):[...a,r]);
+      const reason = picks.length ? picks.join(", ") + (details.trim()?` — ${details.trim()}`:"") : "";
       return (
         <div onClick={()=>done(null)} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",zIndex:10000,display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
-          <div onClick={e=>e.stopPropagation()} style={{background:"var(--surface)",color:"var(--text)",border:"1px solid var(--border)",borderRadius:14,padding:20,width:"100%",maxWidth:420,display:"flex",flexDirection:"column",gap:10}}>
+          <div onClick={e=>e.stopPropagation()} style={{background:"var(--surface)",color:"var(--text)",border:"1px solid var(--border)",borderRadius:14,padding:20,width:"100%",maxWidth:440,display:"flex",flexDirection:"column",gap:10}}>
             <p style={{fontWeight:800,fontSize:15}}>Why is {leadName?`"${leadName}"`:"this lead"} not qualified?</p>
-            <p style={{fontSize:12,color:"var(--text3)"}}>A reason is required. It is saved in the lead's Activity.</p>
+            <p style={{fontSize:12,color:"var(--text3)"}}>Choose one or more reasons. Details are optional. Saved in the lead's Activity.</p>
             <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
-              {[...LOST_REASONS,"__other"].map(r=><button key={r} onClick={()=>setPick(r)} style={{padding:"6px 11px",borderRadius:99,fontSize:12,fontWeight:700,cursor:"pointer",border:"1px solid var(--border2)",background:pick===r?"var(--accent)":"var(--surface2)",color:pick===r?"#fff":"var(--text2)"}}>{r==="__other"?"Other…":r}</button>)}
+              {LOST_REASONS.map(r=>{ const on = picks.includes(r); return <button key={r} onClick={()=>toggle(r)} style={{padding:"6px 11px",borderRadius:99,fontSize:12,fontWeight:700,cursor:"pointer",border:"1px solid var(--border2)",background:on?"var(--accent)":"var(--surface2)",color:on?"#fff":"var(--text2)"}}>{on?"✓ ":""}{r}</button>; })}
             </div>
-            {pick==="__other"&&<textarea autoFocus value={other} onChange={e=>setOther(e.target.value)} rows={2} placeholder="Write the reason" style={{width:"100%",padding:"8px 10px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",fontSize:13,boxSizing:"border-box"}}/>}
+            <textarea value={details} onChange={e=>setDetails(e.target.value)} rows={2} placeholder="Details (optional)" style={{width:"100%",padding:"8px 10px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",fontSize:13,boxSizing:"border-box"}}/>
             <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
               <button onClick={()=>done(null)} style={{padding:"8px 14px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",fontSize:12,fontWeight:700,cursor:"pointer"}}>Cancel</button>
               <button disabled={!reason} onClick={()=>done(reason)} style={{padding:"8px 14px",borderRadius:8,border:"none",background:"var(--accent)",color:"#fff",fontSize:12,fontWeight:700,cursor:reason?"pointer":"default",opacity:reason?1:0.5}}>Close lead</button>
