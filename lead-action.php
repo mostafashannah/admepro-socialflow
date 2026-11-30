@@ -24,7 +24,12 @@ $pdo = authPdo();
 $st = $pdo->prepare("SELECT id, name, phone, email, client_id, client_name, notes FROM leads WHERE id = :id LIMIT 1"); $st->execute([':id' => $leadId]); $lead = $st->fetch(PDO::FETCH_ASSOC);
 if (!$lead) { http_response_code(404); echo json_encode(['error' => 'Lead not found']); exit; }
 // A client's lead (not admepro's own) is only recorded: no message, brief or meeting is ever sent from here.
-if ((trim((string)($lead['client_name'] ?? '')) !== '' && strtolower(trim((string)$lead['client_name'])) !== 'admepro') || (trim((string)($lead['client_name'] ?? '')) === '' && trim((string)($lead['client_id'] ?? '')) !== '')) { http_response_code(403); echo json_encode(['error' => "This lead belongs to a client, so no action can be taken on it from here."]); exit; }
+// (a lead tagged only with admepro's OWN client record is admepro's, same rule as the Leads page)
+$ownClientId = false;
+if (trim((string)($lead['client_name'] ?? '')) === '' && trim((string)($lead['client_id'] ?? '')) !== '') {
+    try { $oc = $pdo->prepare("SELECT 1 FROM clients WHERE id = :c AND LOWER(TRIM(name)) = 'admepro' LIMIT 1"); $oc->execute([':c' => $lead['client_id']]); $ownClientId = (bool)$oc->fetchColumn(); } catch (Throwable $e) {}
+}
+if ((trim((string)($lead['client_name'] ?? '')) !== '' && strtolower(trim((string)$lead['client_name'])) !== 'admepro') || (trim((string)($lead['client_name'] ?? '')) === '' && trim((string)($lead['client_id'] ?? '')) !== '' && !$ownClientId)) { http_response_code(403); echo json_encode(['error' => "This lead belongs to a client, so no action can be taken on it from here."]); exit; }
 $c = lead_context($pdo, $lead);
 $ar = $c['ar']; $first = $c['first']; $nm = $first !== '' ? ' ' . $first : '';
 $when = null; $extra = [];
