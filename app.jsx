@@ -30748,11 +30748,53 @@ function LeadRotationSettingsModal({appSettings, onSave, team, onClose}) {
   );
 }
 
-function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead, onUpdateLead, onAddActivity, onConvertLead, onDeleteLead, appSettings, onSaveSettings}) {
+const LOST_REASONS = ["Budget too low","Not our service","No real need / just asking","Wrong or fake number","Went with a competitor","No response after follow-ups","Outside our area","Job seeker / supplier, not a client"];
+// Asks why a lead is not qualified (required). Resolves with the reason text, or null when cancelled.
+function askLostReason(leadName) {
+  return new Promise(resolve=>{
+    const host = document.createElement("div"); document.body.appendChild(host);
+    const root = ReactDOM.createRoot(host);
+    const done = v => { root.unmount(); host.remove(); resolve(v); };
+    function Ask() {
+      const [pick,setPick] = useState(""); const [other,setOther] = useState("");
+      const reason = pick==="__other" ? other.trim() : pick;
+      return (
+        <div onClick={()=>done(null)} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",zIndex:10000,display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+          <div onClick={e=>e.stopPropagation()} style={{background:"var(--surface)",color:"var(--text)",border:"1px solid var(--border)",borderRadius:14,padding:20,width:"100%",maxWidth:420,display:"flex",flexDirection:"column",gap:10}}>
+            <p style={{fontWeight:800,fontSize:15}}>Why is {leadName?`"${leadName}"`:"this lead"} not qualified?</p>
+            <p style={{fontSize:12,color:"var(--text3)"}}>A reason is required. It is saved in the lead's Activity.</p>
+            <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+              {[...LOST_REASONS,"__other"].map(r=><button key={r} onClick={()=>setPick(r)} style={{padding:"6px 11px",borderRadius:99,fontSize:12,fontWeight:700,cursor:"pointer",border:"1px solid var(--border2)",background:pick===r?"var(--accent)":"var(--surface2)",color:pick===r?"#fff":"var(--text2)"}}>{r==="__other"?"Other…":r}</button>)}
+            </div>
+            {pick==="__other"&&<textarea autoFocus value={other} onChange={e=>setOther(e.target.value)} rows={2} placeholder="Write the reason" style={{width:"100%",padding:"8px 10px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",fontSize:13,boxSizing:"border-box"}}/>}
+            <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
+              <button onClick={()=>done(null)} style={{padding:"8px 14px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",fontSize:12,fontWeight:700,cursor:"pointer"}}>Cancel</button>
+              <button disabled={!reason} onClick={()=>done(reason)} style={{padding:"8px 14px",borderRadius:8,border:"none",background:"var(--accent)",color:"#fff",fontSize:12,fontWeight:700,cursor:reason?"pointer":"default",opacity:reason?1:0.5}}>Close lead</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    root.render(<Ask/>);
+  });
+}
+function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead, onUpdateLead:onUpdateLeadRaw, onAddActivity, onConvertLead, onDeleteLead, appSettings, onSaveSettings}) {
+  // Moving a lead to Closed Lost (not qualified) always needs a reason, from any place on this page (drag, status menu, detail panel).
+  const onUpdateLead = async (l) => {
+    const prev = (leads||[]).find(x=>x.id===l.id);
+    if(l.status==="closed_lost" && prev && prev.status!=="closed_lost" && !l._lostReason) {
+      const reason = await askLostReason(l.name); if(!reason) return false;
+      await onUpdateLeadRaw(l);
+      await onAddActivity({lead_id:l.id, type:"note", content:`✖ Not qualified — lead closed. Reason: ${reason}`, author_name:currentUser?.name||"User"});
+      return true;
+    }
+    const {_lostReason, ...clean} = l; return onUpdateLeadRaw(clean);
+  };
 
   // One-tap follow-up from the card: sends the WhatsApp message (server side), moves the card, sets tomorrow's follow-up and logs it.
   const leadShortcut = async (lead, action, extra={}) => {
-    if(action==="not_qualified" && !window.confirm(`Mark "${lead.name}" as not qualified?\nA polite message is sent the same way they contacted you, and the lead is closed.`)) return false;
+    let lostReason = "";
+    if(action==="not_qualified") { lostReason = await askLostReason(lead.name); if(!lostReason) return false; }
     let j = null;
     try { const r = await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:lead.id, action, ...extra})}); j = await r.json().catch(()=>({error:"Bad response"})); if(!r.ok && !j.error) j.error = "HTTP "+r.status; }
     catch(e) { j = {error:"Connection problem"}; }
@@ -30760,12 +30802,12 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
     const tmr = new Date(); tmr.setDate(tmr.getDate()+1); const tomorrow = tmr.toISOString().slice(0,10);
     const label = {no_answer:"📵 No answer", call_later:"⏰ Call later", not_qualified:"✖ Not qualified", brief:"📝 Brief form sent", meeting:"📅 Meeting booked"}[action];
     const mtxt = action==="meeting" ? `${extra.date} at ${extra.time} — ${extra.type==="phone"?"phone call":"office visit"}` : "";
-    const patch = action==="not_qualified" ? {status:"closed_lost"}
+    const patch = action==="not_qualified" ? {status:"closed_lost", _lostReason:lostReason}
       : action==="call_later" ? {status:"follow_up", followup_date:tomorrow}
       : action==="meeting" ? {status:"meeting", followup_date:extra.date}
       : action==="brief" ? {status:(!lead.status||lead.status==="new")?"contacted":lead.status}
       : {status:(!lead.status||lead.status==="new")?"contacted":lead.status, followup_date:tomorrow};
-    const what = action==="not_qualified" ? " — lead closed" : action==="brief" ? " — the answers fill the lead's profile" : action==="meeting" ? `: ${mtxt}` : " — follow-up set for tomorrow";
+    const what = action==="not_qualified" ? ` — lead closed. Reason: ${lostReason}` : action==="brief" ? " — the answers fill the lead's profile" : action==="meeting" ? `: ${mtxt}` : " — follow-up set for tomorrow";
     await onUpdateLead({...lead, ...patch});
     await onAddActivity({lead_id:lead.id, type:action==="meeting"?"meeting":action==="not_qualified"||action==="brief"?"note":"call", content:`${label}${what}. ${j.sent?`${j.channel_label||"WhatsApp"} message sent: "${j.text}"`:`Message NOT sent: ${j.send_error||"unknown reason"}`}`, followup_date:action==="meeting"?`${extra.date}T${extra.time}`:patch.followup_date, author_name:currentUser?.name||"User", author_email:currentUser?.email});
     if(!j.sent) alert(`Saved, but the message was NOT sent:\n${j.send_error||"unknown reason"}`);

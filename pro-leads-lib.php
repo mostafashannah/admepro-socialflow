@@ -18,7 +18,7 @@ function leadTools(): array {
                 'action' => ['type' => 'string', 'enum' => ['no_answer', 'call_later', 'follow_up', 'not_qualified', 'note', 'reassign'], 'description' => 'reassign = hand the lead to another team member (also set assign_to); no_answer = called and nobody picked up; call_later = the lead asked to be called at another time; follow_up = the lead needs time (e.g. to look at the website) and the sender will follow up; not_qualified = not interested / not a fit (closes the lead); note = only record what was said.'],
                 'followup_date' => ['type' => 'string', 'description' => 'YYYY-MM-DD, the day to follow up (resolved from today\'s date). Omit to use tomorrow for no_answer / call_later / follow_up.'],
                 'remind_at' => ['type' => 'string', 'description' => 'Only if the sender asked to be reminded: exact date+time "YYYY-MM-DD HH:MM:SS" 24h, resolved from today\'s date and the current time (in the sender\'s own time zone, Cairo).'],
-                'note' => ['type' => 'string', 'description' => 'What happened, in the sender\'s own words, short. It is saved in the lead\'s Activity.'],
+                'note' => ['type' => 'string', 'description' => 'What happened, in the sender\'s own words, short. It is saved in the lead\'s Activity. REQUIRED for not_qualified: the reason (ask the sender if they did not say why).'],
                 'assign_to' => ['type' => 'string', 'description' => 'Only for action=reassign: the team member to hand the lead to, by first name, full name or email ("menna", "Mona Khalid").'],
                 'send_message' => ['type' => 'boolean', 'description' => 'Send the lead the standard message for no_answer / call_later / not_qualified. Default true for no_answer and call_later, false otherwise; pass false if the sender says not to message them.'],
             ],
@@ -48,6 +48,7 @@ function runLeadTool(PDO $pdo, array $input, string $senderRole, ?string $sender
     if (!$hits) return ['error' => 'No open lead' . ($isAdmin ? '' : ' assigned to you') . ' matches "' . $q . '". Check the name or phone in the notification.'];
     if (count($hits) > 1) return ['error' => 'More than one lead matches — ask which one.', 'matches' => array_map(fn($h) => ['name' => $h['name'], 'phone' => $h['phone'], 'status' => $h['status']], $hits)];
     $lead = $hits[0];
+    if ($action === 'not_qualified' && trim((string)($input['note'] ?? '')) === '') return ['error' => 'A reason is required to close a lead as not qualified. Ask the sender why (e.g. budget too low, not our service, no real need, wrong number) and pass it as note.'];
     if ($action === 'reassign') return lead_reassign($pdo, $lead, (string)($input['assign_to'] ?? ''), $senderName, $email, $senderId);
 
     $tomorrow = date('Y-m-d', strtotime('+1 day'));
@@ -75,7 +76,7 @@ function runLeadTool(PDO $pdo, array $input, string $senderRole, ?string $sender
         $remNote = !empty($rr['ok']) ? $rr['message'] : ('Reminder NOT set: ' . ($rr['error'] ?? 'unknown error'));
     }
     $L = ['no_answer' => '📵 No answer', 'call_later' => '⏰ Call later', 'follow_up' => '📞 Follow-up', 'not_qualified' => '✖ Not qualified', 'note' => '📝 Note'][$action];
-    $content = $L . ($action === 'not_qualified' ? ' — lead closed' : ($follow !== null ? ' — follow-up ' . $follow : '')) . '. ' . (!empty($input['note']) ? trim((string)$input['note']) . '. ' : '')
+    $content = $L . ($action === 'not_qualified' ? ' — lead closed. Reason: ' . trim((string)($input['note'] ?? '')) . ' |' : ($follow !== null ? ' — follow-up ' . $follow : '')) . '. ' . (!empty($input['note']) ? trim((string)$input['note']) . '. ' : '')
         . ($msgResult ? ($msgResult['sent'] ? "{$msgResult['channel_label']} message sent to the lead." : 'Message to the lead NOT sent: ' . ($msgResult['send_error'] ?? 'unknown reason')) : '') . ($remNote ? ' ' . $remNote : '') . ' (via Pro on WhatsApp)';
     try { $pdo->prepare("INSERT INTO lead_activities (id, lead_id, type, content, followup_date, author_name, author_email) VALUES (UUID(), :l, :t, :c, :f, :a, :e)")
         ->execute([':l' => $lead['id'], ':t' => in_array($action, ['no_answer', 'call_later', 'follow_up'], true) ? 'call' : 'note', ':c' => trim($content), ':f' => $follow, ':a' => $senderName, ':e' => $email]); } catch (Throwable $e) {}
