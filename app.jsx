@@ -30866,7 +30866,10 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
   };
   const [showHiddenLeads,setShowHiddenLeads] = useState(false);
   const hiddenOwn = leads.filter(l=>isOwnLead(l)&&!isRealLead(l));
-  const ownLeads = leads.filter(l=>isOwnLead(l)&&(showHiddenLeads||isRealLead(l)));
+  // "Old data" (imported old lists) is hidden for now; one click shows it again.
+  const [showOldData,setShowOldData] = useState(false);
+  const oldDataCount = leads.filter(l=>isOwnLead(l)&&l.source==="old_data").length;
+  const ownLeads = leads.filter(l=>isOwnLead(l)&&(showHiddenLeads||isRealLead(l))&&(showOldData||l.source!=="old_data"));
   const leadsScope = myLeadsOnly ? ownLeads.filter(l=>l.assigned_to===currentUser.email) : ownLeads;
   // Leads with nobody assigned yet sit in the "Bank" — imported in bulk
   // (e.g. from a Drive sheet) and held there until an admin hands each one
@@ -31009,7 +31012,7 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:10}}>
         <div>
           <h2 style={{fontFamily:"'Montserrat',sans-serif",fontSize:24,fontWeight:800}}>Leads & CRM</h2>
-          <p style={{fontSize:13,color:"var(--text2)",marginTop:2}}>{leadsScope.length} leads · ${pipelineValue.toLocaleString()} pipeline{hiddenOwn.length>0&&<> · <button onClick={()=>setShowHiddenLeads(v=>!v)} title="Job applicants, service providers, noise, and contacts without a phone number" style={{color:"var(--accent)",fontWeight:700,fontSize:12,textDecoration:"underline"}}>{showHiddenLeads?"hide":"show"} {hiddenOwn.length} not-leads</button></>}</p>
+          <p style={{fontSize:13,color:"var(--text2)",marginTop:2}}>{leadsScope.length} leads · ${pipelineValue.toLocaleString()} pipeline{oldDataCount>0&&<> · <button onClick={()=>setShowOldData(v=>!v)} style={{background:"none",border:"none",padding:0,color:"var(--accent)",cursor:"pointer",fontSize:13,fontWeight:600}}>{showOldData?`Hide old data (${oldDataCount})`:`${oldDataCount} old data hidden: show`}</button></>}{hiddenOwn.length>0&&<> · <button onClick={()=>setShowHiddenLeads(v=>!v)} title="Job applicants, service providers, noise, and contacts without a phone number" style={{color:"var(--accent)",fontWeight:700,fontSize:12,textDecoration:"underline"}}>{showHiddenLeads?"hide":"show"} {hiddenOwn.length} not-leads</button></>}</p>
         </div>
         <div style={{display:"flex",gap:8}}>
           <div style={{display:"flex",gap:8}}>
