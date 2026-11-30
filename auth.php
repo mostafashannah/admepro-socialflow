@@ -137,6 +137,30 @@ try {
         authOut(200, ['ok' => true]);
     }
 
+    // Team: reset a CLIENT portal user's password in one click — a new temporary password is stored scrambled and emailed to them.
+    if ($action === 'reset_client_user' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $a = authResolve(); $s = $a['session'] ?? null;
+        if (!$s || ($s['user_type'] ?? '') !== 'team' || !in_array($s['role'] ?? '', ['admin', 'account_manager', 'account_director', 'account_executive'], true)) authOut(403, ['error' => 'Only the team can reset client passwords.']);
+        $in = json_decode(file_get_contents('php://input'), true) ?: [];
+        $st = $pdo->prepare("SELECT id, name, email FROM client_users WHERE id = ? LIMIT 1"); $st->execute([(string)($in['id'] ?? '')]);
+        $cu = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$cu) authOut(404, ['error' => 'Client user not found.']);
+        if (!filter_var((string)$cu['email'], FILTER_VALIDATE_EMAIL)) authOut(400, ['error' => 'This user has no valid email address. Add one with Edit first.']);
+        $temp = strtoupper(substr(bin2hex(random_bytes(6)), 0, 10));
+        authStoreHash($pdo, 'client_users', $cu['id'], $temp);
+        $name = htmlspecialchars($cu['name'] ?: explode('@', $cu['email'])[0]);
+        $origin = 'https://' . ($_SERVER['HTTP_HOST'] ?? 'socialflow.admepro.com');
+        $html = '<div style="font-family:Montserrat,Arial,sans-serif;max-width:500px;margin:0 auto;padding:32px;background:#fff;border-radius:12px">'
+            . '<h2 style="text-align:center;font-size:20px;font-weight:800;color:#111827;margin-bottom:8px">Your password was reset</h2>'
+            . '<p style="color:#4b5563;font-size:14px;line-height:1.6;text-align:center">Hi ' . $name . ', your account team reset your SocialFlow portal password. Sign in with your email and this temporary password:</p>'
+            . '<div style="margin:24px auto;text-align:center;background:#f9fafb;border:2px dashed #d1d5db;border-radius:10px;padding:18px 24px"><span style="font-size:26px;font-weight:800;letter-spacing:3px;color:#d90b2c;font-family:monospace">' . $temp . '</span></div>'
+            . '<div style="text-align:center;margin:18px 0 8px"><a href="' . $origin . '/?change_password=1" style="display:inline-block;background:#d90b2c;color:#fff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 26px;border-radius:9px">Sign in &amp; choose a new password</a></div>'
+            . '<p style="color:#6b7280;font-size:13px;text-align:center;line-height:1.6">If you did not expect this, contact your account manager.</p></div>';
+        $sent = authSendMail($cu['email'], 'Your SocialFlow password was reset', $html);
+        try { $pdo->prepare("INSERT INTO activity_logs (id, action, category, details, status, performed_by) VALUES (UUID(), 'Client password reset', 'auth', :d, :st, :u)")->execute([':d' => 'client user ' . $cu['email'], ':st' => $sent ? 'success' : 'error', ':u' => (string)($s['email'] ?? 'team')]); } catch (Throwable $e) {}
+        authOut(200, ['ok' => true, 'emailed' => (bool)$sent, 'email' => $cu['email'], 'temp_password' => $sent ? null : $temp]);
+    }
+
     if ($action === 'request_access' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $in = json_decode(file_get_contents('php://input'), true) ?: [];
         $email = strtolower(trim((string)($in['email'] ?? '')));
