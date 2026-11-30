@@ -30816,6 +30816,11 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
   const leadShortcut = async (lead, action, extra={}) => {
     let lostReason = "";
     if(action==="not_qualified") { lostReason = await askLostReason(lead.name); if(!lostReason) return false; }
+    // every other shortcut sends a real message to the lead: confirm first so a mis-tap never messages anyone
+    const ASK = {no_answer:`"No answer" for ${lead.name}?\n\nA message is sent to them ("we tried to call you…") and a follow-up is set for tomorrow.`,
+      call_later:`"Call later" for ${lead.name}?\n\nA message is sent to them and a follow-up is set for tomorrow.`,
+      brief:`Send the brief form to ${lead.name}?\n\nThey receive a link to the questions on WhatsApp.`};
+    if(ASK[action] && !window.confirm(ASK[action])) return false;
     let j = null;
     try { const r = await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:lead.id, action, ...extra})}); j = await r.json().catch(()=>({error:"Bad response"})); if(!r.ok && !j.error) j.error = "HTTP "+r.status; }
     catch(e) { j = {error:"Connection problem"}; }
