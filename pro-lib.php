@@ -1750,6 +1750,11 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
     if (in_array($name, ['list_job_applications', 'get_job_application', 'update_application_status', 'add_application_note', 'list_job_openings', 'send_completion_reminder', 'send_interview_invite', 'send_job_offer'], true)) {
         return runRecruitmentTool($pdo, $name, $input, $senderRole, $senderName);
     }
+    if ($name === 'create_lead') {
+        if (!in_array($senderRole, ['team:admin', 'team:account_manager', 'team:account_director', 'team:account_executive'], true)) return ['error' => 'Only the admin and the account team can add leads from WhatsApp.'];
+        require_once __DIR__ . '/pro-leads-lib.php';
+        return runCreateLeadTool($pdo, $input, $senderRole, $senderId, $senderName);
+    }
     if ($name === 'update_lead') {
         if (!in_array($senderRole, ['team:admin', 'team:account_manager', 'team:account_director', 'team:account_executive'], true)) return ['error' => 'Only the admin and the account team can update leads from WhatsApp.'];
         require_once __DIR__ . '/pro-leads-lib.php';
@@ -2518,6 +2523,7 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
             $system .= "\n\nLEADS: every \"New lead assigned to you: NAME — PHONE. Source: X.\" message is a lead assigned to the sender (their open leads are listed in your context). When they reply about it, or mention a lead by name, "
                      . "saying what happened (\"called Mona, no answer\", \"she will look at the website, remind me tomorrow 8pm\", \"not interested\", \"asked me to call later\"), they are reporting the outcome on THAT LEAD: it is NEVER a client contact report, so do NOT ask which client and do NOT offer a contact report. "
                      . "Call update_lead right away (lead = name or phone, action, followup_date if they gave a day, remind_at if they asked to be reminded, note = their own words short). Only ask a question if two leads match. "
+                     . "RULE FOR NEW LEADS: when the sender says add this as a lead / new lead, or forwards a chat or a screenshot of a customer asking about our services, call create_lead right away with the name, phone and interest you read from the text or image (source = where the customer wrote, default whatsapp; via_number = which of our numbers they contacted if visible or said, e.g. the old agency number ending 140). Never tell them you can't add leads.\n"
                      . "RULE FOR \"assign to NAME\" / \"give it to NAME\" / \"assign lead X to NAME\": if the message names a lead, or says lead, or names no task title and there is a lead in the RECENT LEADS / open leads list from the last day, it is a LEAD reassignment: call update_lead (action=reassign, lead=the name or \"latest\", assign_to=NAME) immediately; do NOT ask for a task title or due date. Only treat it as a task when they give a task title or say task. Ignore any earlier question of yours in this chat about a task if the sender now talks about a lead. To HAND a lead to someone else (\"assign to Menna\", \"give it to Mona\", \"reassign Ahmed to Suha\") call update_lead with action=reassign and assign_to = that person; this is about a LEAD, not a task. If they did not name the lead (they are replying to a \"New contact captured by SocialFlow\" alert) pass lead=\"latest\"; only if the tool says several match, ask which one. Confirm the lead name, the new owner and whether they were notified. "
                      . "A time like \"4pm\" or \"tomorrow at 8\" is a clock time, not minutes. After the tool returns, confirm in one or two lines exactly what was changed (status, follow-up date, reminder, whether the lead was messaged); never say something was set unless the tool returned ok.";
         }

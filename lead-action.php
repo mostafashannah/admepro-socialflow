@@ -18,7 +18,7 @@ if (!$s || ($s['user_type'] ?? '') !== 'team') { http_response_code(403); echo j
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') { http_response_code(405); echo json_encode(['error' => 'POST only']); exit; }
 $in = json_decode((string)file_get_contents('php://input'), true) ?: [];
 $leadId = preg_replace('/[^A-Za-z0-9-]/', '', (string)($in['lead_id'] ?? '')); $action = (string)($in['action'] ?? '');
-if ($leadId === '' || !in_array($action, ['no_answer', 'call_later', 'not_qualified', 'reply', 'brief', 'meeting'], true)) { http_response_code(400); echo json_encode(['error' => 'lead_id and a valid action are required']); exit; }
+if ($leadId === '' || !in_array($action, ['no_answer', 'call_later', 'not_qualified', 'reply', 'brief', 'meeting', 'welcome'], true)) { http_response_code(400); echo json_encode(['error' => 'lead_id and a valid action are required']); exit; }
 
 $pdo = authPdo();
 $st = $pdo->prepare("SELECT id, name, phone, email, client_id, client_name, notes FROM leads WHERE id = :id LIMIT 1"); $st->execute([':id' => $leadId]); $lead = $st->fetch(PDO::FETCH_ASSOC);
@@ -30,6 +30,18 @@ if (trim((string)($lead['client_name'] ?? '')) === '' && trim((string)($lead['cl
     try { $oc = $pdo->prepare("SELECT 1 FROM clients WHERE id = :c AND LOWER(TRIM(name)) = 'admepro' LIMIT 1"); $oc->execute([':c' => $lead['client_id']]); $ownClientId = (bool)$oc->fetchColumn(); } catch (Throwable $e) {}
 }
 if ((trim((string)($lead['client_name'] ?? '')) !== '' && strtolower(trim((string)$lead['client_name'])) !== 'admepro') || (trim((string)($lead['client_name'] ?? '')) === '' && trim((string)($lead['client_id'] ?? '')) !== '' && !$ownClientId)) { http_response_code(403); echo json_encode(['error' => "This lead belongs to a client, so no action can be taken on it from here."]); exit; }
+// the same welcome WhatsApp a website form lead gets (approved template): used when a lead is added by hand
+if ($action === 'welcome') {
+    require_once __DIR__ . '/growth-lib.php';
+    $d = preg_replace('/\D/', '', (string)$lead['phone']);
+    if (strpos($d, '00') === 0) $d = substr($d, 2); elseif (preg_match('/^01[0125]\d{8}$/', $d)) $d = '20' . substr($d, 1);
+    if (strlen($d) < 8) { echo json_encode(['sent' => false, 'send_error' => 'No valid phone number with a country code']); exit; }
+    $tpl = defined('WEBSITE_WELCOME_TEMPLATE') && WEBSITE_WELCOME_TEMPLATE !== '' ? (string)WEBSITE_WELCOME_TEMPLATE : 'lead_welcome';
+    $first0 = trim(explode(' ', trim((string)$lead['name']))[0] ?? '') ?: 'there';
+    [$okT, , $errT] = gSendWaTemplate($d, $tpl, 'en_US', [$first0]);
+    try { $pdo->prepare("INSERT INTO lead_activities (id, lead_id, type, content, author_name) VALUES (UUID(), :l, 'note', :c, 'System')")->execute([':l' => $leadId, ':c' => $okT ? "Welcome WhatsApp sent (template {$tpl})." : 'Welcome WhatsApp NOT sent: ' . mb_substr((string)$errT, 0, 300)]); } catch (Throwable $e) {}
+    echo json_encode(['sent' => (bool)$okT, 'send_error' => $okT ? null : (string)$errT]); exit;
+}
 $c = lead_context($pdo, $lead);
 $ar = $c['ar']; $first = $c['first']; $nm = $first !== '' ? ' ' . $first : '';
 $when = null; $extra = [];

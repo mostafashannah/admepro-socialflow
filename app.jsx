@@ -31658,7 +31658,8 @@ function EditLeadModal({open,onClose,lead,onSave}) {
 }
 
 function AddLeadModal({open,onClose,team,onAdd}) {
-  const [f,setF] = useState({name:"",company:"",phone:"",email:"",source:"website",industry:"",status:"new",value:"",platforms:[],assigned_to:"",followup_date:"",notes:""});
+  const [f,setF] = useState({name:"",company:"",phone:"",email:"",source:"whatsapp",industry:"",status:"new",value:"",platforms:[],assigned_to:"",followup_date:"",notes:""});
+  const [via,setVia] = useState(""); const [welcome,setWelcome] = useState(true);   // which of our numbers they contacted (saved as a tag) · send the website-form welcome
   const [saving,setSaving] = useState(false);
   const s=(k,v)=>setF(p=>({...p,[k]:v}));
   const togglePlt=p=>s("platforms",f.platforms.includes(p)?f.platforms.filter(x=>x!==p):[...f.platforms,p]);
@@ -31666,7 +31667,12 @@ function AddLeadModal({open,onClose,team,onAdd}) {
     if(!f.name.trim()||!f.phone.trim())return;
     setSaving(true);
     const assigned_at = f.assigned_to ? new Date().toISOString() : null;
-    await onAdd({...f,value:parseFloat(f.value)||0,assigned_at});
+    const tags = ["added by hand", ...(via.trim()?["via: "+via.trim()]:[])];
+    const real = await onAdd({...f,value:parseFloat(f.value)||0,assigned_at,tags:JSON.stringify(tags),notes:[f.notes,via.trim()?`Contacted us on: ${via.trim()}`:""].filter(Boolean).join("\n")});
+    if(welcome && real?.id) {
+      try { const r = await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:real.id, action:"welcome"})}); const j = await r.json().catch(()=>({}));
+        if(!j.sent) alert("Lead saved, but the welcome WhatsApp was NOT sent: "+(j.send_error||j.error||"unknown reason")); } catch(e) {}
+    }
     if(f.assigned_to) {
       const am = (team||[]).find(t=>t.email===f.assigned_to);
       if(am?.whatsapp_number) sendWhatsApp(am.whatsapp_number, `New lead assigned to you: "${f.name}"${f.company?` (${f.company})`:""} — ${f.phone}. Source: ${f.source||"unknown"}.`).catch(()=>{});
@@ -31687,6 +31693,10 @@ function AddLeadModal({open,onClose,team,onAdd}) {
               {LEAD_SOURCES.map(src=><option key={src.key} value={src.key}>{src.label}</option>)}
             </select>
           </Field>
+          <Field label="Contacted us on" hint="Which of our numbers or accounts they used (saved as a tag)">
+            <input value={via} onChange={e=>setVia(e.target.value)} list="lead-via-list" placeholder="e.g. Agency number (…140)" style={inputSt}/>
+            <datalist id="lead-via-list"><option value="Agency number (…140)"/><option value="Main WhatsApp (…842)"/><option value="Instagram DM"/><option value="Facebook page"/><option value="Phone call"/></datalist>
+          </Field>
           <Field label="Industry"><input value={f.industry} onChange={e=>s("industry",e.target.value)} placeholder="e.g. Real Estate" style={inputSt}/></Field>
           <Field label="Est. Value ($)"><input type="number" value={f.value} onChange={e=>s("value",e.target.value)} placeholder="0" style={inputSt}/></Field>
           <Field label="Assign To">
@@ -31705,6 +31715,7 @@ function AddLeadModal({open,onClose,team,onAdd}) {
           </div>
         </Field>
         <Field label="Notes"><textarea value={f.notes} onChange={e=>s("notes",e.target.value)} rows={2} placeholder="Initial notes…" style={inputSt}/></Field>
+        <label style={{display:"flex",gap:8,alignItems:"center",fontSize:13,cursor:"pointer"}}><input type="checkbox" checked={welcome} onChange={e=>setWelcome(e.target.checked)}/> Send the welcome WhatsApp to the lead (same as the website form)</label>
         <div style={{display:"flex",gap:10,paddingTop:4}}>
           <Btn variant="secondary" onClick={onClose} style={{flex:1}}>Cancel</Btn>
           <Btn onClick={handleSubmit} disabled={saving||!f.name.trim()||!f.phone.trim()} style={{flex:2}}>{saving?<><Spinner size={14}/> Adding…</>:<><Ico d={Icons.leads} size={15}/> Add Lead</>}</Btn>
@@ -56686,11 +56697,11 @@ Return ONLY the JSON array, no markdown.`;
   const addLead = async (leadData) => {
     const local = {...leadData,id:uid(),created_date:new Date().toISOString()};
     setData(d=>({...d,leads:[local,...d.leads]}));
-    ce("Lead",[leadData]).then(res=>{
-      const real=res.entities?.[0]; if(real?.id) setData(d=>({...d,leads:d.leads.map(l=>l.id===local.id?{...l,...real}:l)}));
-    }).catch(()=>{});
+    let real = null;
+    try { const res = await ce("Lead",[leadData]); real = res.entities?.[0]; if(real?.id) setData(d=>({...d,leads:d.leads.map(l=>l.id===local.id?{...l,...real}:l)})); } catch(e) {}
     logActivity("Lead Added","leads",`New lead: ${leadData.name||leadData.company}`,"success","",currentUser?.email||"admin");
     setToast("Lead added successfully");
+    return real;
   };
 
   const updateLead = async (leadData) => {

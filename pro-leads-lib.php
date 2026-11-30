@@ -9,6 +9,24 @@ require_once __DIR__ . '/lead-send-lib.php';
 
 function leadTools(): array {
     return [[
+        'name' => 'create_lead',
+        'description' => 'Add a NEW lead to admepro\'s Leads (from a forwarded WhatsApp chat, a screenshot of a conversation, a call, an event…). Read the name, phone and what they want from the sender\'s text or the image they sent. Duplicates are merged automatically (same phone = same lead). By default the lead gets the same welcome WhatsApp as a website form and is assigned by rotation.',
+        'input_schema' => [
+            'type' => 'object',
+            'properties' => [
+                'name' => ['type' => 'string', 'description' => 'The person\'s name as shown (e.g. the WhatsApp profile name).'],
+                'phone' => ['type' => 'string', 'description' => 'Phone with country code exactly as shown, e.g. +966 55 351 3577.'],
+                'email' => ['type' => 'string'],
+                'company' => ['type' => 'string'],
+                'interest' => ['type' => 'string', 'description' => 'What they asked for, short (e.g. "logo / brand identity and social media marketing").'],
+                'source' => ['type' => 'string', 'enum' => ['whatsapp', 'instagram', 'facebook', 'messenger', 'linkedin', 'tiktok', 'referral', 'call', 'event', 'other'], 'description' => 'Where they contacted us. Default whatsapp.'],
+                'via_number' => ['type' => 'string', 'description' => 'Which of OUR numbers/accounts they contacted, if the sender says or the screenshot shows it (e.g. "agency number ending 140", "Mostafa personal"). Saved as a tag.'],
+                'assign_to' => ['type' => 'string', 'description' => 'Team member to own it (first name / email). Omit to use the normal rotation.'],
+                'send_welcome' => ['type' => 'boolean', 'description' => 'Send the standard welcome WhatsApp to the lead (default true). Pass false only if the sender says not to message them.'],
+            ],
+            'required' => ['name', 'phone'],
+        ],
+    ], [
         'name' => 'update_lead',
         'description' => 'Update or REASSIGN a LEAD. To hand a lead to someone else ("assign to Menna", "give this lead to Mona") use action=reassign with assign_to; if the sender does not name the lead (they are replying to a "contact captured" alert), pass lead="latest" and the most recent open lead is used. Update a LEAD that was assigned to the sender (the "New lead assigned to you: NAME — PHONE. Source: X." notifications). Use it whenever the sender reports what happened with a lead: no answer, asked to be called later, will look at something and get back, not interested / not qualified, or just a note. This really changes the lead in the system (status, follow-up date, activity log) and can set a WhatsApp reminder for the sender and send the lead the standard "we tried to call you" message. NEVER treat this as a client contact report and never ask which client: a lead is identified by its name or phone as in the notification.',
         'input_schema' => [
@@ -103,4 +121,71 @@ function lead_reassign(PDO $pdo, array $lead, string $to, ?string $senderName, s
         try { sendWhatsAppReply($new['whatsapp_number'], "New lead assigned to you: \"{$lead['name']}\"" . (!empty($lead['phone']) ? " — {$lead['phone']}" : '') . ". " . ($senderName ?: 'A teammate') . " handed it to you — take a look when you can."); $notified = true; } catch (Throwable $e) {}
     }
     return ['ok' => true, 'lead' => $lead['name'], 'phone' => $lead['phone'], 'assigned_to' => $new['name'], 'previous' => $lead['assigned_to'] ?: null, 'new_owner_notified_on_whatsapp' => $notified];
+}
+
+
+/** Pro: create a new admepro lead from WhatsApp (text or a screenshot the sender forwarded). Same rules as a website form lead. */
+function runCreateLeadTool(PDO $pdo, array $input, string $senderRole, ?string $senderId, ?string $senderName): array {
+    require_once __DIR__ . '/reply-bot-lib.php';
+    $name = trim(preg_replace('/^~/', '', (string)($input['name'] ?? '')));
+    $raw = (string)($input['phone'] ?? ''); $d = preg_replace('/\D/', '', $raw);
+    if (strpos($d, '00') === 0) $d = substr($d, 2); elseif (preg_match('/^01[0125]\d{8}$/', $d)) $d = '20' . substr($d, 1);
+    if ($name === '' || strlen($d) < 8 || strlen($d) > 15) return ['error' => 'I need the lead\'s name and a full phone number with the country code.'];
+    if (in_array($d, ['201000370140', '201000531842'], true)) return ['error' => 'That is one of our own agency numbers, not the lead\'s. Send the customer\'s number.'];
+    $phone = '+' . $d;
+    $src = in_array($input['source'] ?? '', ['whatsapp', 'instagram', 'facebook', 'messenger', 'linkedin', 'tiktok', 'referral', 'call', 'event', 'other'], true) ? $input['source'] : 'whatsapp';
+    $interest = trim((string)($input['interest'] ?? '')); $via = trim((string)($input['via_number'] ?? ''));
+    $me = $pdo->prepare("SELECT email FROM team_members WHERE id = :i"); $me->execute([':i' => $senderId]); $senderEmail = (string)$me->fetchColumn();
+    $tags = array_values(array_filter(['added via Pro', $via !== '' ? 'via: ' . $via : null]));
+    $notes = trim(($interest !== '' ? "Interested in: $interest\n" : '') . ($via !== '' ? "Contacted us on: $via\n" : '') . 'Added from WhatsApp by ' . ($senderName ?: 'team') . ' on ' . date('Y-m-d H:i'));
+
+    $lock = lead_phone_lock($pdo, $phone);
+    try {
+        if ($dup = lead_find_open_by_phone($pdo, $phone, null, null)) {
+            $pdo->prepare("UPDATE leads SET notes = :n WHERE id = :id")->execute([':n' => mb_substr((string)$dup['notes'] . "\n\n— Added again from WhatsApp:\n" . $notes, 0, 60000), ':id' => $dup['id']]);
+            lead_note_activity($pdo, (string)$dup['id'], 'Added again from WhatsApp by ' . ($senderName ?: 'team') . ($interest !== '' ? ': ' . $interest : '.'));
+            return ['ok' => true, 'already_existed' => true, 'lead' => $dup['name'] ?? $name, 'assigned_to' => $dup['assigned_to'] ?? null, 'note' => 'This phone already has an open lead, so the new details were added to it. No second welcome message was sent.'];
+        }
+        // owner: the named person, else the rotation
+        $owner = null;
+        if (trim((string)($input['assign_to'] ?? '')) !== '') {
+            $t = trim((string)$input['assign_to']);
+            $st = $pdo->prepare("SELECT id, name, email, whatsapp_number FROM team_members WHERE status = 'active' AND (name LIKE :a OR email LIKE :b) ORDER BY name LIMIT 5");
+            $st->execute([':a' => '%' . $t . '%', ':b' => '%' . $t . '%']); $c = $st->fetchAll(PDO::FETCH_ASSOC);
+            if (count($c) !== 1) return ['error' => $c ? 'More than one team member matches "' . $t . '" — ask which one.' : 'No active team member matches "' . $t . '".'];
+            $owner = $c[0];
+        } else {
+            try { $owner = function_exists('assignLeadRotation') ? assignLeadRotation($pdo) : null; } catch (Throwable $e) {}
+        }
+        $ins = ['name' => $name, 'company' => trim((string)($input['company'] ?? '')) ?: null, 'phone' => $phone, 'email' => trim((string)($input['email'] ?? '')) ?: null,
+                'to' => $owner['email'] ?? null, 'at' => $owner ? date('Y-m-d H:i:s') : null, 'src' => $src, 'pl' => json_encode([$src]), 'notes' => $notes, 'tags' => json_encode($tags)];
+        try {
+            $pdo->prepare("INSERT INTO leads (name, company, phone, email, source, status, platforms, notes, tags, category, assigned_to, assigned_at) VALUES (:name, :company, :phone, :email, :src, 'new', :pl, :notes, :tags, 'lead', :to, :at)")
+                ->execute(array_combine(array_map(fn($k) => ':' . $k, array_keys($ins)), array_values($ins)));
+        } catch (Throwable $e) {
+            $pdo->prepare("INSERT INTO leads (name, phone, source, status, platforms, notes, category, assigned_to, assigned_at) VALUES (:name, :phone, :src, 'new', :pl, :notes, 'lead', :to, :at)")
+                ->execute([':name' => $name, ':phone' => $phone, ':src' => $src, ':pl' => $ins['pl'], ':notes' => 'Tags: ' . implode(', ', $tags) . "\n" . $notes, ':to' => $ins['to'], ':at' => $ins['at']]);
+        }
+        $q = $pdo->prepare("SELECT id FROM leads WHERE phone = :p ORDER BY created_at DESC LIMIT 1"); $q->execute([':p' => $phone]); $leadId = (string)$q->fetchColumn();
+    } finally { lead_phone_unlock($pdo, $lock); }
+
+    if ($leadId) lead_note_activity($pdo, $leadId, '➕ Added from WhatsApp by ' . ($senderName ?: 'team') . ($via !== '' ? " (contacted us on {$via})" : '') . ($interest !== '' ? ". Interested in: $interest" : '.'));
+    // the new owner is told (unless they added it themselves)
+    if ($owner && mb_strtolower((string)$owner['email']) !== mb_strtolower($senderEmail) && function_exists('sendWhatsAppReply')) {
+        try { $w = $pdo->prepare("SELECT whatsapp_number FROM team_members WHERE email = :e LIMIT 1"); $w->execute([':e' => $owner['email']]); if ($wa = $w->fetchColumn()) sendWhatsAppReply($wa, "New lead assigned to you: \"{$name}\" — {$phone}" . ($interest !== '' ? ". Interested in: {$interest}" : '') . '.'); } catch (Throwable $e) {}
+    }
+    // the same welcome WhatsApp as a website form lead (approved template)
+    $welcome = null;
+    if (!array_key_exists('send_welcome', $input) || !empty($input['send_welcome'])) {
+        try {
+            require_once __DIR__ . '/growth-lib.php';
+            $tpl = defined('WEBSITE_WELCOME_TEMPLATE') && WEBSITE_WELCOME_TEMPLATE !== '' ? (string)WEBSITE_WELCOME_TEMPLATE : 'lead_welcome';
+            $first = trim(explode(' ', $name)[0] ?? '') ?: 'there';
+            [$okT, , $errT] = gSendWaTemplate($d, $tpl, 'en_US', [$first]);
+            $welcome = $okT ? 'sent' : ('not sent: ' . mb_substr((string)$errT, 0, 200));
+            if ($leadId) lead_note_activity($pdo, $leadId, $okT ? "Welcome WhatsApp sent (template {$tpl})." : 'Welcome WhatsApp NOT sent: ' . mb_substr((string)$errT, 0, 300));
+        } catch (Throwable $e) { $welcome = 'not sent: ' . $e->getMessage(); }
+    }
+    try { $pdo->prepare("INSERT INTO activity_logs (id, action, category, details, status, performed_by) VALUES (UUID(), 'Lead added from WhatsApp (Pro)', 'leads', :d, 'success', :u)")->execute([':d' => "{$name} {$phone}" . ($via !== '' ? " via {$via}" : ''), ':u' => $senderEmail ?: 'pro']); } catch (Throwable $e) {}
+    return ['ok' => true, 'lead' => $name, 'phone' => $phone, 'source' => $src, 'tags' => $tags, 'assigned_to' => $owner['name'] ?? null, 'welcome_whatsapp' => $welcome ?? 'skipped (sender asked not to message)'];
 }
