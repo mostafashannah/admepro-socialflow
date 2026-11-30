@@ -66,7 +66,9 @@ function lead_send(PDO $pdo, array $lead, string $text, ?array $ctx = null): arr
     if ($code < 200 || $code >= 300) {
         $em = (string)($body['error']['message'] ?? ('HTTP ' . $code)); $ec = (int)($body['error']['code'] ?? 0);
         if ($c['channel'] === 'whatsapp' && ($ec === 131047 || stripos($em, 're-engage') !== false)) $em = 'WhatsApp only allows free messages within 24 hours of the customer\'s last message. Call them, or send an approved template.';
-        elseif ($c['channel'] !== 'whatsapp' && (stripos($em, 'outside of allowed window') !== false || $ec === 10 || $ec === 100)) $em = $c['label'] . ' only allows replies within 24 hours of the customer\'s last message. ' . $em;
+        elseif ($c['channel'] !== 'whatsapp' && (stripos($em, 'outside of allowed window') !== false || $ec === 10 || $ec === 100)) $em = $c['label'] . ' only allows replies within 24 hours of the customer\'s last message. Call them or wait until they write again.';   // Meta's own text comes back in random languages: keep only ours
+        // any other Meta error: keep it readable (Meta sometimes answers in another language)
+        if (preg_match('/[^\x00-\x7F\x{0600}-\x{06FF}]{3,}/u', $em)) $em = $c['label'] . ' refused the message (error ' . ($ec ?: $code) . ').';
         return $base + ['send_error' => $em];
     }
     try {
