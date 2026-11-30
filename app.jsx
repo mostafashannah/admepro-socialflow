@@ -21894,6 +21894,7 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
   rolePerms, onUpdateTeamMember, onRemoveMember, onToggleRolePermission, onAddExpense, leaveRequests, onDecideLeaveRequest, attendanceRecords, onUpdateAttendance, onBackfillApprovedVacation, onRefundStaleAbsencePenalty,
   posts, onImpersonate, appSettings, brandingAssets, onSaveSettings, expenses, onDeclareCompanyDayOff, invoices, payments, subscriptionPayments, activityLogs=[], perfLogs=[], maiReportSessions=[], leaveCreditEvents=[], payrollRuns=[], onDecidePayrollRun}) {
   const [tab, setTab] = usePersistentState("sf_tab_users","team");
+  const {isMobile:umMobile} = useResponsive();   // phone-only layout tweaks below; desktop is unchanged
   const [memberStatusFilter, setMemberStatusFilter] = useState("active");
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [showClientUserModal, setShowClientUserModal] = useState(false);
@@ -22037,9 +22038,10 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
         </div>
       </div>
 
-      <div style={{display:"flex",gap:4,marginBottom:20,borderBottom:"1px solid var(--border)",paddingBottom:0}}>
+      <div style={{display:"flex",gap:4,marginBottom:20,borderBottom:"1px solid var(--border)",paddingBottom:0,...(umMobile?{overflowX:"auto",flexWrap:"nowrap",WebkitOverflowScrolling:"touch",scrollbarWidth:"none",marginLeft:-12,marginRight:-12,paddingLeft:12,paddingRight:12}:{})}}>
         {tabs.map(t=>(
-          <button key={t.id} onClick={()=>setTab(t.id)} style={{
+          <button key={t.id} onClick={(e)=>{ setTab(t.id); if(umMobile) try{ e.currentTarget.scrollIntoView({behavior:"smooth",inline:"center",block:"nearest"}); }catch(_){} }} style={{
+            ...(umMobile?{flexShrink:0,whiteSpace:"nowrap"}:{}),
             padding:"10px 16px",border:"none",background:"none",cursor:"pointer",
             fontWeight:tab===t.id?700:500,
             color:tab===t.id?"var(--accent)":"var(--text2)",
@@ -22069,14 +22071,15 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
             </div>
           </div>
           {(team||[]).filter(m=>(m.status||"active")===memberStatusFilter).map(m=>(
-            <div key={m.id} onClick={()=>setViewingMember(m)} data-clickable style={{background:"var(--surface)",borderRadius:12,padding:"14px 18px",display:"flex",alignItems:"center",gap:14,border:"1px solid var(--border)",cursor:"pointer"}}>
+            <div key={m.id} onClick={()=>setViewingMember(m)} data-clickable style={{background:"var(--surface)",borderRadius:12,padding:"14px 18px",display:"flex",alignItems:"center",gap:14,border:"1px solid var(--border)",cursor:"pointer",...(umMobile?{flexWrap:"wrap",padding:"12px 14px",gap:"8px 12px"}:{})}}>
               <div style={{width:40,height:40,borderRadius:"50%",background:"var(--accent)",display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontWeight:700,fontSize:15,flexShrink:0,overflow:"hidden"}}>
                 {m.avatar_url?<img src={m.avatar_url} style={{width:"100%",height:"100%",objectFit:"cover"}} alt=""/>:m.name?.[0]?.toUpperCase()||"?"}
               </div>
-              <div style={{flex:1}}>
+              <div style={{flex:1,...(umMobile?{minWidth:0,flexBasis:"calc(100% - 56px)"}:{})}}>
                 <div style={{fontWeight:600,fontSize:14,color:"var(--text)"}}>{m.name}</div>
-                <div style={{color:"var(--text2)",fontSize:12}}>{m.title?`${m.title} · `:""}{m.email}</div>
+                <div style={{color:"var(--text2)",fontSize:12,...(umMobile?{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}:{})}}>{m.title?`${m.title} · `:""}{m.email}</div>
               </div>
+              {umMobile&&<div style={{flexBasis:"100%",height:0}}/>}
               <span style={{background:ROLES[m.role]?.color+"22",color:ROLES[m.role]?.color,borderRadius:6,padding:"3px 10px",fontSize:12,fontWeight:600}}>
                 {ROLES[m.role]?.label||m.role}
               </span>
@@ -22259,14 +22262,15 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
         <div style={{display:"flex",flexDirection:"column",gap:10}}>
           {(clientUsers||[]).length===0&&<div style={{textAlign:"center",padding:40,color:"var(--text2)"}}>No client users yet.</div>}
           {(clientUsers||[]).map(cu=>(
-            <div key={cu.id} style={{background:"var(--surface)",borderRadius:12,padding:"14px 18px",display:"flex",alignItems:"center",gap:14,border:"1px solid var(--border)"}}>
+            <div key={cu.id} style={{background:"var(--surface)",borderRadius:12,padding:"14px 18px",display:"flex",alignItems:"center",gap:14,border:"1px solid var(--border)",...(umMobile?{flexWrap:"wrap",padding:"12px 14px",gap:"8px 10px"}:{})}}>
               <div style={{width:40,height:40,borderRadius:"50%",background:"#0ea5e9",display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontWeight:700,fontSize:15,flexShrink:0,overflow:"hidden"}}>
                 {cu.photo_url?<img src={cu.photo_url} style={{width:"100%",height:"100%",objectFit:"cover"}} alt=""/>:cu.name?.[0]?.toUpperCase()||"?"}
               </div>
-              <div style={{flex:1}}>
+              <div style={{flex:1,...(umMobile?{minWidth:0,flexBasis:"calc(100% - 56px)",overflow:"hidden"}:{})}}>
                 <div style={{fontWeight:600,fontSize:14,color:"var(--text)"}}>{cu.name}</div>
                 <div style={{color:"var(--text2)",fontSize:12}}>{cu.email} · {cu.client_name}</div>
               </div>
+              {umMobile&&<div style={{flexBasis:"100%",height:0}}/>}
               <span style={{background:cu.role==="client_admin"?"#0ea5e922":"var(--surface2)",color:cu.role==="client_admin"?"#0ea5e9":"var(--text2)",borderRadius:6,padding:"3px 10px",fontSize:12,fontWeight:600}}>
                 {cu.role==="client_admin"?"Client Admin":"Client Member"}
               </span>
