@@ -30806,7 +30806,10 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
       await onAddActivity({lead_id:l.id, type:"note", content:`✖ Not qualified — lead closed. Reason: ${reason}`, author_name:currentUser?.name||"User"});
       return true;
     }
-    const {_lostReason, ...clean} = l; return onUpdateLeadRaw(clean);
+    const {_lostReason, ...clean} = l;
+    // Old data is never handed to anyone: it stays unassigned, for the admin only.
+    if(clean.source==="old_data" && clean.assigned_to && (!prev || prev.assigned_to!==clean.assigned_to)) { alert("Old data leads are not assigned to anyone."); clean.assigned_to = prev?.assigned_to||null; if(!clean.assigned_to) clean.assigned_at = null; if(prev && prev.assigned_to===clean.assigned_to && Object.keys(clean).every(k=>k==="assigned_to"||k==="assigned_at"||clean[k]===prev[k])) return false; }
+    return onUpdateLeadRaw(clean);
   };
 
   // One-tap follow-up from the card: sends the WhatsApp message (server side), moves the card, sets tomorrow's follow-up and logs it.
@@ -30867,7 +30870,8 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
   const [showHiddenLeads,setShowHiddenLeads] = useState(false);
   const hiddenOwn = leads.filter(l=>isOwnLead(l)&&!isRealLead(l));
   // "Old data" (imported old lists) is hidden for now; one click shows it again.
-  const [showOldData,setShowOldData] = useState(false);
+  const [showOldDataRaw,setShowOldData] = useState(false);
+  const showOldData = showOldDataRaw && currentUser?.role==="admin";   // old data is for the admin only
   const oldDataCount = leads.filter(l=>isOwnLead(l)&&l.source==="old_data").length;
   const ownLeads = leads.filter(l=>isOwnLead(l)&&(showHiddenLeads||isRealLead(l))&&(showOldData||l.source!=="old_data"));
   const leadsScope = myLeadsOnly ? ownLeads.filter(l=>l.assigned_to===currentUser.email) : ownLeads;
@@ -31012,7 +31016,7 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:10}}>
         <div>
           <h2 style={{fontFamily:"'Montserrat',sans-serif",fontSize:24,fontWeight:800}}>Leads & CRM</h2>
-          <p style={{fontSize:13,color:"var(--text2)",marginTop:2}}>{leadsScope.length} leads · ${pipelineValue.toLocaleString()} pipeline{oldDataCount>0&&<> · <button onClick={()=>setShowOldData(v=>!v)} style={{background:"none",border:"none",padding:0,color:"var(--accent)",cursor:"pointer",fontSize:13,fontWeight:600}}>{showOldData?`Hide old data (${oldDataCount})`:`${oldDataCount} old data hidden: show`}</button></>}{hiddenOwn.length>0&&<> · <button onClick={()=>setShowHiddenLeads(v=>!v)} title="Job applicants, service providers, noise, and contacts without a phone number" style={{color:"var(--accent)",fontWeight:700,fontSize:12,textDecoration:"underline"}}>{showHiddenLeads?"hide":"show"} {hiddenOwn.length} not-leads</button></>}</p>
+          <p style={{fontSize:13,color:"var(--text2)",marginTop:2}}>{leadsScope.length} leads · ${pipelineValue.toLocaleString()} pipeline{oldDataCount>0&&currentUser?.role==="admin"&&<> · <button onClick={()=>setShowOldData(v=>!v)} style={{background:"none",border:"none",padding:0,color:"var(--accent)",cursor:"pointer",fontSize:13,fontWeight:600}}>{showOldData?`Hide old data (${oldDataCount})`:`${oldDataCount} old data hidden: show`}</button></>}{hiddenOwn.length>0&&<> · <button onClick={()=>setShowHiddenLeads(v=>!v)} title="Job applicants, service providers, noise, and contacts without a phone number" style={{color:"var(--accent)",fontWeight:700,fontSize:12,textDecoration:"underline"}}>{showHiddenLeads?"hide":"show"} {hiddenOwn.length} not-leads</button></>}</p>
         </div>
         <div style={{display:"flex",gap:8}}>
           <div style={{display:"flex",gap:8}}>
