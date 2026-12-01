@@ -63,8 +63,24 @@ if ($action === 'reply') {
 } else {
     $text = lead_action_text($action, $ar, $first);
 }
-if ($text === '') { http_response_code(400); echo json_encode(['error' => 'The message is empty']); exit; }
+// Optional attachment on a reply (PDF or image): saved to public storage, then sent as a WhatsApp document/image,
+// or as a link on other channels.
+$fileUrl = ''; $fileName = ''; $fileKind = '';
+if ($action === 'reply' && !empty($in['file_data'])) {
+    if (!preg_match('~^data:(application/pdf|image/(png|jpeg|webp));base64,(.+)$~s', (string)$in['file_data'], $fm)) { http_response_code(400); echo json_encode(['error' => 'Only PDF, PNG, JPG or WEBP files can be sent.']); exit; }
+    $bin = base64_decode($fm[3], true);
+    if ($bin === false || strlen($bin) > 15 * 1024 * 1024) { http_response_code(400); echo json_encode(['error' => 'The file is too large (15 MB max).']); exit; }
+    $ext = $fm[1] === 'application/pdf' ? 'pdf' : ($fm[2] === 'jpeg' ? 'jpg' : $fm[2]);
+    $fileKind = $ext === 'pdf' ? 'document' : 'image';
+    $fileName = preg_replace('~[^\w .()-]+~u', '_', (string)($in['file_name'] ?? ('file.' . $ext))) ?: ('file.' . $ext);
+    $dir = STORAGE_ROOT . '/socialflow-media/lead-files'; if (!is_dir($dir)) @mkdir($dir, 0755, true);
+    $stored = bin2hex(random_bytes(10)) . '.' . $ext;
+    if (@file_put_contents("$dir/$stored", $bin) === false) { http_response_code(500); echo json_encode(['error' => 'Could not save the file.']); exit; }
+    $fileUrl = rtrim(STORAGE_PUBLIC_URL, '/') . '/socialflow-media/lead-files/' . $stored;
+}
+if ($text === '' && $fileUrl === '') { http_response_code(400); echo json_encode(['error' => 'The message is empty']); exit; }
 if (mb_strlen($text) > 2000) $text = mb_substr($text, 0, 2000);
 
-$r = lead_send($pdo, $lead, $text, $c);
+if ($fileUrl !== '') $r = lead_send_file($pdo, $lead, $fileUrl, $fileName, $fileKind, $text, $c);
+else $r = lead_send($pdo, $lead, $text, $c);
 echo json_encode(['ok' => true, 'text' => $text] + $r + $extra, JSON_UNESCAPED_UNICODE);

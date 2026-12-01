@@ -30702,10 +30702,12 @@ function leadQual(lead){
 function LeadChat({lead}) {
   const [msgs, setMsgs] = useState(null);
   const [draft, setDraft] = useState(""); const [sending, setSending] = useState(false); const [sendErr, setSendErr] = useState("");
+  const [file, setFile] = useState(null); const fileRef = useRef(null);
+  const pickFile = e => { const f=e.target.files?.[0]; e.target.value=""; if(!f) return; if(f.size>15*1024*1024){ setSendErr("That file is over 15 MB."); return; } const rd=new FileReader(); rd.onload=ev=>setFile({name:f.name, type:f.type, data:ev.target.result}); rd.readAsDataURL(f); };
   const sendReply = async () => {
-    const t = draft.trim(); if(!t || sending) return; setSending(true); setSendErr("");
-    try { const r = await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:lead.id, action:"reply", text:t})}); const j = await r.json().catch(()=>({error:"Bad response"}));
-      if(j.error) setSendErr(j.error); else if(!j.sent) setSendErr(j.send_error||"The message was not sent"); else { setMsgs(m=>[...(m||[]), {id:"local"+Date.now(), direction:"out", sent_by:"human", message_text:t, created_at:new Date().toISOString()}]); setDraft(""); } }
+    const t = draft.trim(); if((!t && !file) || sending) return; setSending(true); setSendErr("");
+    try { const r = await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:lead.id, action:"reply", text:t, ...(file?{file_data:file.data, file_name:file.name}:{})})}); const j = await r.json().catch(()=>({error:"Bad response"}));
+      if(j.error) setSendErr(j.error); else if(!j.sent) setSendErr(j.send_error||"The message was not sent"); else { setMsgs(m=>[...(m||[]), {id:"local"+Date.now(), direction:"out", sent_by:"human", message_text:(file?`📎 ${file.name}${t?"\n"+t:""}`:t), created_at:new Date().toISOString()}]); setDraft(""); setFile(null); } }
     catch(e) { setSendErr("Connection problem"); }
     setSending(false);
   };
@@ -30724,8 +30726,11 @@ function LeadChat({lead}) {
   const composer = (
     <div style={{display:"flex",flexDirection:"column",gap:6,paddingTop:10,borderTop:"1px solid var(--border)",marginTop:6}}>
       <textarea dir="auto" value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{ if(e.key==="Enter" && (e.metaKey||e.ctrlKey)) { e.preventDefault(); sendReply(); } }} rows={2} placeholder={`Reply on ${chanHint}… (Ctrl/Cmd+Enter to send)`} style={{width:"100%",fontSize:13,lineHeight:1.5,padding:"8px 10px",borderRadius:10,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",resize:"vertical",fontFamily:"inherit"}}/>
+      {file&&<div style={{display:"inline-flex",alignItems:"center",gap:8,alignSelf:"flex-start",padding:"6px 10px",borderRadius:8,background:"var(--surface2)",fontSize:12.5,fontWeight:600}}>📎 {file.name}<button onClick={()=>setFile(null)} style={{color:"var(--text3)",fontSize:14}}>×</button></div>}
       <div style={{display:"flex",alignItems:"center",gap:10}}>
-        <button onClick={sendReply} disabled={sending||!draft.trim()} style={{padding:"7px 18px",borderRadius:99,border:"none",background:sending||!draft.trim()?"var(--surface2)":"var(--accent)",color:sending||!draft.trim()?"var(--text3)":"#fff",fontSize:13,fontWeight:800,cursor:sending||!draft.trim()?"default":"pointer"}}>{sending?"Sending…":"Send"}</button>
+        <input ref={fileRef} type="file" accept="application/pdf,image/png,image/jpeg,image/webp" style={{display:"none"}} onChange={pickFile}/>
+        <button onClick={()=>fileRef.current?.click()} title="Attach a PDF or image" style={{width:34,height:34,borderRadius:8,background:"var(--surface2)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Ico d={Icons.paperclip||"M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"} size={15}/></button>
+        <button onClick={sendReply} disabled={sending||(!draft.trim()&&!file)} style={{padding:"7px 18px",borderRadius:99,border:"none",background:sending||(!draft.trim()&&!file)?"var(--surface2)":"var(--accent)",color:sending||(!draft.trim()&&!file)?"var(--text3)":"#fff",fontSize:13,fontWeight:800,cursor:sending||(!draft.trim()&&!file)?"default":"pointer"}}>{sending?"Sending…":"Send"}</button>
         <span style={{fontSize:11,color:"var(--text3)"}}>Goes out on {chanHint}, the way this lead contacted you, within its 24-hour reply window.</span>
       </div>
       {sendErr&&<p style={{fontSize:12,color:"#ef4444",lineHeight:1.5,margin:0}}>Not sent: {sendErr}</p>}
@@ -30771,7 +30776,7 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
   };
 
   return (
-    <div className="fade-in" style={{maxWidth:760,display:"flex",flexDirection:"column",gap:0,width:"100%"}}>
+    <div className="fade-in" style={{maxWidth:1200,display:"flex",flexDirection:"column",gap:0,width:"100%"}}>
       <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:20}}>
         <button onClick={onClose} style={{width:36,height:36,borderRadius:"50%",background:"var(--surface2)",border:"1px solid var(--border2)",display:"flex",alignItems:"center",justifyContent:"center",color:"var(--text2)",cursor:"pointer",flexShrink:0}}>
           <Ico d={Icons.chevL} size={16}/>

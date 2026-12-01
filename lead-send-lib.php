@@ -78,6 +78,34 @@ function lead_send(PDO $pdo, array $lead, string $text, ?array $ctx = null): arr
     return ['sent' => true, 'channel' => $c['channel'], 'channel_label' => $c['label']];
 }
 
+/** Send a file (PDF / image) to the lead. WhatsApp gets a real document/image; other channels get the link with the text. */
+function lead_send_file(PDO $pdo, array $lead, string $url, string $name, string $kind, string $caption = '', ?array $ctx = null): array {
+    $c = $ctx ?: lead_context($pdo, $lead);
+    if ($c['channel'] !== 'whatsapp') return lead_send($pdo, $lead, trim(($caption !== '' ? $caption . "\n" : '') . $name . ': ' . $url), $c);
+    $base = ['sent' => false, 'channel' => 'whatsapp', 'channel_label' => $c['label']];
+    if (strlen($c['digits']) < 8) return $base + ['send_error' => 'This lead has no usable phone number, so nothing was sent.'];
+    $creds = $c['client_id'] !== '' ? findIntegrationCreds($pdo, $c['client_id'], 'whatsapp') : null;
+    if (!$creds) return $base + ['send_error' => 'No active WhatsApp connection for the agency, so nothing was sent.'];
+    $media = $kind === 'document' ? ['link' => $url, 'filename' => $name] : ['link' => $url];
+    if ($caption !== '') $media['caption'] = mb_substr($caption, 0, 1000);
+    $payload = json_encode(['messaging_product' => 'whatsapp', 'to' => '+' . $c['digits'], 'type' => $kind, $kind => $media], JSON_UNESCAPED_UNICODE);
+    $ch = curl_init("https://graph.facebook.com/v19.0/{$creds['phone_id']}/messages");
+    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $payload, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . $creds['access_token']]]);
+    $resp = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+    $body = json_decode((string)$resp, true);
+    if ($code < 200 || $code >= 300) {
+        $ec = (int)($body['error']['code'] ?? 0);
+        $em = ($ec === 131047) ? 'WhatsApp only allows free messages within 24 hours of the customer\'s last message. Call them, or send an approved template.' : 'WhatsApp refused the file (error ' . ($ec ?: $code) . ').';
+        return $base + ['send_error' => $em];
+    }
+    try {
+        $pdo->prepare("INSERT INTO customer_messages (client_id, client_name, channel, customer_id, customer_name, direction, message_text, sent_by, thread_status) VALUES (:c,:cn,'whatsapp',:cid,:name,'out',:t,'human','open')")
+            ->execute([':c' => $c['client_id'], ':cn' => $c['client_name'], ':cid' => $c['cust_id'], ':name' => (string)($lead['name'] ?? ''), ':t' => '📎 ' . $name . ($caption !== '' ? "\n" . $caption : '') . "\n" . $url]);
+    } catch (Throwable $e) { error_log('[lead-send] could not store the file message: ' . $e->getMessage()); }
+    return ['sent' => true, 'channel' => 'whatsapp', 'channel_label' => $c['label']];
+}
+
 const LEAD_AR_DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 const LEAD_AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 
