@@ -41542,6 +41542,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
     {label:"This Month Outstanding",value:`EGP ${Math.round(monthOutstanding).toLocaleString()}`,color:"#f59e0b"},
   ];
 
+  if(nbOn()){ const neg=v=>/-\d/.test(String(v)); [...kpis,...insights].forEach(k=>{ k.color=neg(k.value)?"#E11900":"#000"; }); }
   if(showAdd) {
     return (
       <AddTransactionPage
@@ -41617,7 +41618,8 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
 
   return (
     <div style={{display:"flex",flexDirection:"column",gap:isMobile?14:20,maxWidth:"100%"}} className="fade-in">
-      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
+      {nbOn()&&<NbHeaderSlot><button onClick={handleRefresh} disabled={refreshing} title="Refresh" style={{width:36,height:36,borderRadius:8,background:"#F3F3F3",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>{refreshing?<Spinner size={14}/>:<Ico d={Icons.refresh||Icons.repeat} size={15}/>}</button></NbHeaderSlot>}
+      <div style={{display:nbOn()?"none":"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
         <div>
           <h2 style={{fontFamily:"'Montserrat',sans-serif",fontSize:isMobile?20:24,fontWeight:800}}>Finance</h2>
           <p style={{fontSize:13,color:"var(--text2)",marginTop:2}}>Full money in / out and running balance</p>
@@ -41876,6 +41878,11 @@ No markdown, no explanation.`;
           ))}
         </div>
       ) : (
+        nbOn() ? <div style={{display:"grid",gridTemplateColumns:`repeat(${kpis.length},minmax(0,1fr))`,border:"1px solid #EEEEEE",borderRadius:12,overflow:"hidden"}}>
+          {kpis.map((s,i)=><div key={s.label} style={{padding:"16px 20px",borderLeft:i?"1px solid #EEEEEE":"none",minWidth:0}}>
+            <p style={{fontSize:13,fontWeight:500,color:"#757575"}}>{s.label}</p>
+            <p style={{fontSize:26,fontWeight:700,letterSpacing:"-0.02em",color:s.color,marginTop:6,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{s.value}</p></div>)}
+        </div> :
         <div className="grid-4" style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(200px,1fr))",gap:12}}>
           {kpis.map(s=>(
             <div key={s.label} style={{padding:"18px 20px",background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)"}}>
@@ -41897,6 +41904,11 @@ No markdown, no explanation.`;
           ))}
         </div>
       ) : (
+        nbOn() ? <div style={{display:"grid",gridTemplateColumns:`repeat(${insights.length},minmax(0,1fr))`,border:"1px solid #EEEEEE",borderRadius:12,overflow:"hidden"}}>
+          {insights.map((s,i)=><div key={s.label} style={{padding:"16px 20px",borderLeft:i?"1px solid #EEEEEE":"none",minWidth:0}}>
+            <p style={{fontSize:13,fontWeight:500,color:"#757575"}}>{s.label}</p>
+            <p style={{fontSize:20,fontWeight:700,letterSpacing:"-0.02em",color:s.color,marginTop:6,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{s.value}</p></div>)}
+        </div> :
         <div className="grid-4" style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(200px,1fr))",gap:12}}>
           {insights.map(s=>(
             <div key={s.label} style={{padding:"16px 20px",background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)"}}>
@@ -41936,7 +41948,7 @@ No markdown, no explanation.`;
                   onMouseEnter={e=>e.currentTarget.style.background="var(--surface2)"} onMouseLeave={e=>e.currentTarget.style.background=""}>
                   <span style={{fontSize:12,color:"var(--text2)",width:isMobile?70:110,flexShrink:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{c.l}</span>
                   <div style={{flex:1,minWidth:0}}><ProgressBar value={c.total} max={maxCat} color={c.color} height={5}/></div>
-                  <span style={{fontSize:11,fontWeight:700,color:c.color,flexShrink:0,whiteSpace:"nowrap"}}>{isMobile?`${Math.round(c.total/1000)}k`:`EGP ${Math.round(c.total).toLocaleString()}`}</span>
+                  <span style={{fontSize:nbOn()?13:11,fontWeight:nbOn()?600:700,color:nbOn()?"#000":c.color,flexShrink:0,whiteSpace:"nowrap"}}>{isMobile?`${Math.round(c.total/1000)}k`:`EGP ${Math.round(c.total).toLocaleString()}`}</span>
                 </div>
               ))}
             </div>
@@ -41955,7 +41967,7 @@ No markdown, no explanation.`;
                   onMouseEnter={e=>e.currentTarget.style.background="var(--surface2)"} onMouseLeave={e=>e.currentTarget.style.background=""}>
                   <span style={{fontSize:12,color:"var(--text2)",width:isMobile?70:110,flexShrink:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{name}</span>
                   <div style={{flex:1,minWidth:0}}><ProgressBar value={total} max={maxSource} color="#10b981" height={5}/></div>
-                  <span style={{fontSize:11,fontWeight:700,color:"#10b981",flexShrink:0,whiteSpace:"nowrap"}}>{isMobile?`${Math.round(total/1000)}k`:`EGP ${Math.round(total).toLocaleString()}`}</span>
+                  <span style={{fontSize:nbOn()?13:11,fontWeight:nbOn()?600:700,color:nbOn()?"#000":"#10b981",flexShrink:0,whiteSpace:"nowrap"}}>{isMobile?`${Math.round(total/1000)}k`:`EGP ${Math.round(total).toLocaleString()}`}</span>
                 </div>
               ))}
             </div>
