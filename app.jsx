@@ -53267,11 +53267,11 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   const [heard,setHeard]=useState("");
   const [lang,setLang]=useState(()=>{try{return localStorage.getItem("sf_voice_lang")||"en-US";}catch(e){return "en-US";}});
   const sendRef=useRef(onSend); sendRef.current=onSend; const phaseRef=useRef("listening"); phaseRef.current=phase;
-  const recRef=useRef(null), lastBotRef=useRef(null), aliveRef=useRef(true), mediaRef=useRef(null);
+  const audioRef=useRef(null); const recRef=useRef(null), lastBotRef=useRef(null), aliveRef=useRef(true), mediaRef=useRef(null);
   const SR = typeof window!=="undefined" && (window.SpeechRecognition||window.webkitSpeechRecognition);
   const botKey=(ms)=>{ const b=(ms||[]).filter(m=>m.role!=="user"); const l=b[b.length-1]; return b.length+"|"+String(l?.content||"").slice(0,60); };
   const clean=(t)=>String(t||"").replace(/```[\s\S]*?```/g," ").replace(/https?:\/\/\S+/g," link ").replace(/[*_#`>|\[\]]/g,"").replace(/\s+/g," ").trim().slice(0,1500);
-  const stopAll=()=>{ try{recRef.current&&recRef.current.abort();}catch(e){} try{window.speechSynthesis.cancel();}catch(e){} try{mediaRef.current&&mediaRef.current.state==="recording"&&mediaRef.current.stop();}catch(e){} };
+  const stopAll=()=>{ try{audioRef.current&&audioRef.current.pause();}catch(e){} try{recRef.current&&recRef.current.abort();}catch(e){} try{window.speechSynthesis.cancel();}catch(e){} try{mediaRef.current&&mediaRef.current.state==="recording"&&mediaRef.current.stop();}catch(e){} };
   const listen=()=>{
     if(!aliveRef.current) return;
     setHeard(""); setPhase("listening");
@@ -53297,12 +53297,25 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   const speak=(text)=>{
     const t=clean(text); if(!t||!window.speechSynthesis){ listen(); return; }
     setPhase("speaking");
+    if(/[\u0600-\u06FF]/.test(t)){
+      // Arabic: natural OpenAI voice from the server; browser voice only if that fails.
+      fetch(window.location.origin+"/tts.php",{method:"POST",headers:{"Content-Type":"application/json","apikey":SB_KEY},body:JSON.stringify({text:t})})
+        .then(r=>{ if(!r.ok) throw 0; return r.blob(); })
+        .then(b=>{ if(!aliveRef.current) return; const a=window.__sfVoiceAudio||new Audio(); window.__sfVoiceAudio=a; audioRef.current=a;
+          a.src=URL.createObjectURL(b); a.onended=()=>{ if(aliveRef.current) listen(); }; a.onerror=()=>{ if(aliveRef.current) setPhase("idle"); };
+          a.play().catch(()=>browserSpeak(t)); })
+        .catch(()=>browserSpeak(t));
+      return;
+    }
+    browserSpeak(t);
+  };
+  const browserSpeak=(t)=>{
     const u=new SpeechSynthesisUtterance(t); const ar=/[؀-ۿ]/.test(t); u.lang=ar?"ar-EG":"en-US";
     const v=(window.speechSynthesis.getVoices()||[]).find(x=>x.lang&&x.lang.toLowerCase().startsWith(ar?"ar":"en")); if(v) u.voice=v;
     u.onend=()=>{ if(aliveRef.current) listen(); }; u.onerror=()=>{ if(aliveRef.current) setPhase("idle"); };
     window.speechSynthesis.cancel(); setTimeout(()=>{ window.speechSynthesis.speak(u); try{window.speechSynthesis.resume();}catch(e){} },60);
   };
-  useEffect(()=>{ lastBotRef.current=botKey(messages); listen(); return ()=>{ aliveRef.current=false; stopAll(); }; },[]);
+  useEffect(()=>{ lastBotRef.current=botKey(messages); window.__sfVoiceModeOn=true; listen(); return ()=>{ window.__sfVoiceModeOn=false; aliveRef.current=false; stopAll(); }; },[]);
   useEffect(()=>{
     if(typing) return;
     const k=botKey(messages);
@@ -53334,7 +53347,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
         </div>
         <button onClick={()=>{aliveRef.current=false;stopAll();onClose();}} style={{width:38,height:38,borderRadius:"50%",border:"none",background:"var(--border)",color:"var(--text)",fontSize:18,cursor:"pointer"}}>✕</button>
       </div>
-      <button onClick={()=>{ try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;window.speechSynthesis.speak(u);window.speechSynthesis.getVoices();}catch(e){} if(phase==="speaking"){ try{window.speechSynthesis.cancel();}catch(e){} listen(); } else if(phase==="idle") listen(); else if(phase==="listening"){ try{recRef.current&&recRef.current.stop();}catch(e){} try{mediaRef.current&&mediaRef.current.state==="recording"&&mediaRef.current.stop();}catch(e){} } }}
+      <button onClick={()=>{ try{const a=window.__sfVoiceAudio||new Audio();window.__sfVoiceAudio=a;a.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";a.play().catch(()=>{});}catch(e){} try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;window.speechSynthesis.speak(u);window.speechSynthesis.getVoices();}catch(e){} if(phase==="speaking"){ try{window.speechSynthesis.cancel();}catch(e){} try{audioRef.current&&audioRef.current.pause();}catch(e){} listen(); } else if(phase==="idle") listen(); else if(phase==="listening"){ try{recRef.current&&recRef.current.stop();}catch(e){} try{mediaRef.current&&mediaRef.current.state==="recording"&&mediaRef.current.stop();}catch(e){} } }}
         style={{width:160,height:160,borderRadius:"50%",border:"none",background:phase==="listening"?"var(--text)":"var(--border)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",transition:"all .25s",boxShadow:phase==="listening"?`0 0 0 ${8+Math.round(level*28)}px rgba(127,127,127,.12)`:"none"}}>
         {phase==="thinking"||phase==="speaking"?<NbTypingMark size={56}/>:(phase==="listening"?<div style={{display:"flex",alignItems:"center",gap:7,height:80}}>{[0.55,0.8,1,0.8,0.55].map((w,k)=><span key={k} style={{width:9,borderRadius:9,background:"var(--bg)",height:Math.max(9,Math.round(9+level*w*70*(0.85+0.3*Math.abs(Math.sin(Date.now()/140+k*1.3)))))+"px",transition:"height .08s linear"}}/>)}</div>:<Ico d={Icons.mic} size={48} stroke="var(--text)"/>)}
       </button>
@@ -54211,6 +54224,7 @@ RULES:
       let sysPrompt="";
       try {
         sysPrompt = CHATBOT_SYSTEM_PROMPT(currentUser,"home",data, activeClient?.id||null, userMsg, activePersona);
+        if(window.__sfVoiceModeOn) sysPrompt += "\n\nVOICE MODE: the user is talking to you out loud and will hear your reply spoken. Reply in 1-2 short spoken sentences, no lists, no markdown, no links. Never dump everything: give the headline (e.g. counts) and ask what they want to dig into (e.g. 'You have 3 posts waiting approval and 2 new leads — which one do you want?'). Match the user's language; for Arabic use natural Egyptian Arabic.";
         if(activeClient){
           const ck = (data?.clientKnowledge||[]).find(k=>k.client_id===activeClient.id);
           const ci = (data?.clientIntelligence||[]).find(i=>i.client_id===activeClient.id);
@@ -54460,7 +54474,7 @@ RULES:
             }}>
               {transcribing?<Spinner size={14}/>:<Ico d={Icons.mic} size={16} stroke="currentColor"/>}
             </button>
-            <button onClick={()=>{try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;window.speechSynthesis.speak(u);window.speechSynthesis.getVoices();}catch(e){} setVoiceMode(true);}} title="Voice mode — talk to Pro" style={{width:34,height:34,borderRadius:"50%",flexShrink:0,background:"transparent",border:"none",color:"var(--text2)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><Ico d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" size={16} stroke="currentColor"/></button>
+            <button onClick={()=>{try{const a=window.__sfVoiceAudio||new Audio();window.__sfVoiceAudio=a;a.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";a.play().catch(()=>{});}catch(e){} try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;window.speechSynthesis.speak(u);window.speechSynthesis.getVoices();}catch(e){} setVoiceMode(true);}} title="Voice mode — talk to Pro" style={{width:34,height:34,borderRadius:"50%",flexShrink:0,background:"transparent",border:"none",color:"var(--text2)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><Ico d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" size={16} stroke="currentColor"/></button>
             <button onClick={()=>sendMessage()} disabled={(!input.trim()&&attachments.length===0)||typing} style={{
               width:34,height:34,borderRadius:"50%",flexShrink:0,
               background:(input.trim()||attachments.length)&&!typing?"var(--accent)":"var(--border)",
@@ -54485,7 +54499,7 @@ RULES:
               }}>
                 {transcribing?<Spinner size={13}/>:<Ico d={Icons.mic} size={16} stroke="currentColor"/>}
               </button>
-              <button onClick={()=>{try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;window.speechSynthesis.speak(u);window.speechSynthesis.getVoices();}catch(e){} setVoiceMode(true);}} title="Voice mode — talk to Pro" style={{width:32,height:32,borderRadius:10,flexShrink:0,background:"transparent",border:"none",color:"var(--text2)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><Ico d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" size={16} stroke="currentColor"/></button>
+              <button onClick={()=>{try{const a=window.__sfVoiceAudio||new Audio();window.__sfVoiceAudio=a;a.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";a.play().catch(()=>{});}catch(e){} try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;window.speechSynthesis.speak(u);window.speechSynthesis.getVoices();}catch(e){} setVoiceMode(true);}} title="Voice mode — talk to Pro" style={{width:32,height:32,borderRadius:10,flexShrink:0,background:"transparent",border:"none",color:"var(--text2)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><Ico d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" size={16} stroke="currentColor"/></button>
             </div>
             <button onClick={()=>sendMessage()} disabled={(!input.trim()&&attachments.length===0)||typing} style={{
               width:nbOn()?40:34,height:nbOn()?40:34,borderRadius:nbOn()?10:11,flexShrink:0,
