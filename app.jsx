@@ -30732,13 +30732,13 @@ function LeadCard({lead, onClick, team, onShortcut}) {
   const canShortcut = !!onShortcut && (lead.phone || /src_id:(instagram|messenger):/.test(lead.notes||"")) && !["closed_won","closed_lost","dead"].includes(lead.status||"");
   return (
     <div onClick={()=>onClick(lead)} style={{
-      background:"var(--surface)",border:`1px solid ${overdue?"#ef444444":dueToday?"#f59e0b44":"var(--border)"}`,
-      borderLeft:`3px solid ${(LEAD_GROUPS.find(g=>g.key===leadGroupOf(lead.source))||{color:"#a16207"}).color}`,
+      background:"var(--surface)",border:`1px solid ${nbOn()?"#EEEEEE":overdue?"#ef444444":dueToday?"#f59e0b44":"var(--border)"}`,
+      borderLeft:nbOn()?"1px solid #EEEEEE":`3px solid ${(LEAD_GROUPS.find(g=>g.key===leadGroupOf(lead.source))||{color:"#a16207"}).color}`,
       borderRadius:"var(--r)",padding:"18px 20px",cursor:"pointer",
       transition:"all 0.18s",display:"flex",flexDirection:"column",gap:12,
     }}
-    onMouseEnter={e=>{e.currentTarget.style.borderColor=status.color+"88";e.currentTarget.style.transform="translateY(-1px)";}}
-    onMouseLeave={e=>{e.currentTarget.style.borderColor=overdue?"#ef444444":dueToday?"#f59e0b44":"var(--border)";e.currentTarget.style.transform="";}}
+    onMouseEnter={e=>{if(nbOn()){e.currentTarget.style.borderColor="#000";return;}e.currentTarget.style.borderColor=status.color+"88";e.currentTarget.style.transform="translateY(-1px)";}}
+    onMouseLeave={e=>{e.currentTarget.style.borderColor=nbOn()?"#EEEEEE":overdue?"#ef444444":dueToday?"#f59e0b44":"var(--border)";e.currentTarget.style.transform="";}}
     >
       <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:8}}>
         <div>
@@ -30786,7 +30786,7 @@ function LeadCard({lead, onClick, team, onShortcut}) {
               {row.map(([k,l,c,ic])=>(
                 <button key={k} disabled={!!busyAct} onClick={async()=>{ if(k==="meeting") { setShowMeeting(v=>!v); return; } setBusyAct(k); try { await onShortcut(lead,k); } finally { setBusyAct(""); } }}
                   title={k==="no_answer"?"Called, no answer: sends a message, follow-up tomorrow":k==="call_later"?"Customer asked for a later call: sends a message, follow-up tomorrow":k==="not_qualified"?"Not a fit: sends a polite message and closes the lead":k==="brief"?"Sends the lead a link to a short brief form; the answers fill the lead's profile":"Pick a day and time; the lead gets the confirmation and a reminder"}
-                  style={{flex:"1 1 0",minWidth:0,whiteSpace:"nowrap",overflow:"hidden",padding:"8px 4px",borderRadius:10,border:`1px solid ${c}55`,background:c+"14",color:c,fontSize:11.5,fontWeight:800,cursor:busyAct?"default":"pointer",opacity:busyAct&&busyAct!==k?0.5:1,display:"flex",alignItems:"center",justifyContent:"center",gap:4}}>{busyAct===k?"Sending…":<><Ico d={ic} size={12} stroke={c}/><span style={{overflow:"hidden",textOverflow:"ellipsis"}}>{l}</span></>}</button>
+                  style={{flex:"1 1 0",minWidth:0,whiteSpace:"nowrap",overflow:"hidden",padding:"8px 4px",borderRadius:10,...(nbOn()?{border:"none",borderRadius:8,background:k==="meeting"?"#000":"#F3F3F3",color:k==="meeting"?"#fff":"#000",fontWeight:600}:{border:`1px solid ${c}55`,background:c+"14",color:c,fontWeight:800}),fontSize:11.5,cursor:busyAct?"default":"pointer",opacity:busyAct&&busyAct!==k?0.5:1,display:"flex",alignItems:"center",justifyContent:"center",gap:4}}>{busyAct===k?"Sending…":<><Ico d={ic} size={12} stroke={nbOn()?(k==="meeting"?"#fff":"#000"):c}/><span style={{overflow:"hidden",textOverflow:"ellipsis"}}>{l}</span></>}</button>
               ))}
             </div>))}
           {showMeeting&&(
@@ -31297,7 +31297,7 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
             const statusLeads = filtered.filter(l=>(LEAD_STATUS_MAP[l.status]?l.status:"new")===status.key);
             const val = statusLeads.reduce((a,l)=>a+num(l.value),0);
             return (
-              <div key={status.key} style={statusLeads.length===0&&status.key!=="new"?{width:54,flexShrink:0,display:"flex",flexDirection:"column",gap:8,opacity:0.75}:{minWidth:250,flexShrink:0,display:"flex",flexDirection:"column",gap:8}}
+              <div key={status.key} style={statusLeads.length===0&&status.key!=="new"?{width:54,flexShrink:0,display:"flex",flexDirection:"column",gap:8,opacity:0.75}:{minWidth:250,flexShrink:0,display:"flex",flexDirection:"column",gap:8,...(nbOn()?{background:"#F6F6F6",borderRadius:12,padding:12,alignSelf:"stretch",minHeight:480}:{})}}
                 onDragOver={e=>{e.preventDefault();dragOverLeadStatus.current=status.key;}}
                 onDrop={e=>{
                   e.preventDefault();
