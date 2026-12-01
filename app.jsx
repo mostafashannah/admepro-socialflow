@@ -5342,7 +5342,6 @@ function MentionInput({value, onChange, team, placeholder, rows}) {
   const [openUp, setOpenUp] = useState(true);
   const textareaRef = useRef(null);
   const voiceInputRef = useRef(null);
-  const [voiceMode,setVoiceMode] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const handleVoiceFile = async (file) => {
     if(!file) return;
@@ -53448,6 +53447,7 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
   const [mode, setMode] = useState("action"); // default action on home
   const [transcribing,setTranscribing] = useState(false);
   const voiceInputRef = useRef(null);
+  const [voiceMode,setVoiceMode] = useState(false);
   const handleVoiceFile = async (file) => {
     if(!file) return;
     setTranscribing(true);
