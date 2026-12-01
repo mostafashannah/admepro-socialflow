@@ -12413,8 +12413,12 @@ No markdown, no explanation.`;
               {isAdmin?"Analytics Dashboard":"Dashboard"} 
             </h1>
             <p style={{color:"var(--text2)",marginTop:4,fontSize:14}}>Welcome back, {currentUser.name.split(" ")[0]}</p>
+            {nbOn()&&(()=>{ const h=new Date().getHours(); const g=h<12?"Good morning":h<17?"Good afternoon":"Good evening"; return <div>
+              <p className="nb-keep" style={{fontSize:32,fontWeight:700,letterSpacing:"-0.025em",lineHeight:1.15}}>{g}, {currentUser.name.split(" ")[0]}</p>
+              <p style={{color:"#757575",fontSize:15,marginTop:4}}>{new Date().toLocaleDateString("en-US",{weekday:"long",day:"numeric",month:"long"})}</p>
+            </div>; })()}
           </div>
-          <FAB currentUser={currentUser} onAddClient={onAddClient} onAddCalendar={onAddCalendar} onAddTask={onAddTask} onCreateInvoice={onCreateInvoice} onAddProject={onAddProject}/>
+          {!nbOn()&&<FAB currentUser={currentUser} onAddClient={onAddClient} onAddCalendar={onAddCalendar} onAddTask={onAddTask} onCreateInvoice={onCreateInvoice} onAddProject={onAddProject}/>}
         </div>
         <PointsDashboardHero setPage={setPage}/>
       </div>
