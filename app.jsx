@@ -3805,7 +3805,24 @@ const getWallpaperBg = (key, isDark=true) => {
 // ════════════════════════════════════════════════════════════════
 // GLOBAL STYLES (wallpaper-aware)
 // ════════════════════════════════════════════════════════════════
+// New brand (beta): on only for the account that switched it on, in this browser.
+function nbOn(){ try{ const e=localStorage.getItem("sf_nb"); if(!e) return false; const u=JSON.parse(localStorage.getItem("sf_user")||"null"); return !!(u&&u.email&&u.email===e); }catch(_){ return false; } }
+const NB_CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+:root{--accent:#000000;--accent2:#000000dd;--accentbg:#F3F3F3;--bg:#FFFFFF;--surface:#FFFFFF;--surface2:#F6F6F6;--border:#EEEEEE;--border2:#E2E2E2;--text:#000000;--text2:#545454;--text3:#757575;
+ --shadow-sm:none;--shadow-md:none;--shadow-lg:0 8px 24px rgba(0,0,0,0.08);--r:12px;--rs:8px;--rxs:6px}
+html,body{background:#FFFFFF!important}
+body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:-0.005em}
+.page-title,h1,h2{letter-spacing:-0.02em!important}
+.card,.card-flat,.stat-card,.sf-card{box-shadow:none!important}
+.card:hover{transform:none!important;border-color:#E2E2E2!important;box-shadow:none!important}
+.stat-card:hover{transform:none!important}
+.sf-tile:hover{transform:none;box-shadow:none}
+.sf-sec-title::before{display:none}
+.stat-card-label{text-transform:none!important;letter-spacing:0!important;font-size:13px!important;font-weight:500!important}
+`;
 const GStyle = ({wallpaper="dark", accentColor="#d90b2c", photoIsDark=true}) => {
+  const NB = nbOn(); if(NB){ wallpaper="light"; accentColor="#000000"; try{ const l=document.querySelector('link[rel="icon"][type="image/svg+xml"]'); if(l&&!l.href.includes("brand/")) l.href="/brand/socialflow/favicon.svg"; }catch(_){} }
   const wp = getWallpaperVars(wallpaper, photoIsDark);
   const bg = getWallpaperBg(wallpaper, photoIsDark);
   const cssVars = Object.entries(wp).map(([k,v])=>`${k}:${v}`).join(";");
@@ -4124,7 +4141,8 @@ const GStyle = ({wallpaper="dark", accentColor="#d90b2c", photoIsDark=true}) => 
     .sidebar-nav-btn:hover{
       background:var(--surface2)!important;
     }
-  `}</style>
+  ${NB?NB_CSS:""}
+`}</style>
 );};
 
 // ════════════════════════════════════════════════════════════════
@@ -38583,7 +38601,8 @@ function UserMenu({currentUser, userProfile, dark, setDark, onNavigate, onLogout
     {label:"Change Password", ico:Icons.key, action:()=>{ setOpen(false); window.dispatchEvent(new Event("sf-change-password")); }},
     ...(isAdmin?[{label:"Settings", ico:Icons.settings, action:()=>{ setOpen(false); onNavigate("settings"); }}]:[]),
     {divider:true},
-    {label:isDarkMode?" Light Mode":" Dark Mode", ico:isDarkMode?Icons.sun:Icons.moon, action:handleToggleDark},
+    ...(nbOn()?[]:[{label:isDarkMode?" Light Mode":" Dark Mode", ico:isDarkMode?Icons.sun:Icons.moon, action:handleToggleDark}]),
+    ...(isAdmin?[{label:nbOn()?"New design (beta): ON":"New design (beta): off", ico:Icons.sparkle||Icons.star||Icons.settings, action:()=>{ setOpen(false); try{ if(nbOn()) localStorage.removeItem("sf_nb"); else localStorage.setItem("sf_nb", currentUser?.email||""); }catch(_){} window.location.reload(); }}]:[]),
     {divider:true},
     {label:"Logout", ico:Icons.logout, color:"#ef4444", action:()=>{ setOpen(false); onLogout(); }},
   ];
@@ -49157,6 +49176,7 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
   };
 
   // ── Render helpers ────────────────────────────────────────────
+  const NB_ON = nbOn();
   const NavItem = ({item, compact=false, indented=true}) => {
     const {key, label, ico} = item;
     const active = key==="growth_leads" ? (page==="growth" && growthTabNow==="leads") : key==="growth" ? (page==="growth" && growthTabNow!=="leads") : page === key;
@@ -49172,15 +49192,15 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
           padding: compact ? "10px 0" : indented ? "7px 10px 7px 14px" : "7px 10px",
           justifyContent: compact ? "center" : "flex-start",
           borderRadius:"var(--rs)", fontSize:13, fontWeight: active ? 700 : 450,
-          background: active ? "var(--accentbg)" : "transparent",
-          color: active ? "var(--accent)" : "var(--text2)",
+          background: active ? (NB_ON ? "#000" : "var(--accentbg)") : "transparent",
+          color: active ? (NB_ON ? "#fff" : "var(--accent)") : "var(--text2)",
           textAlign:"left", transition:"background 0.12s, color 0.12s",
           minHeight: compact ? 40 : 36, width:"100%",
-          border: active ? "1px solid var(--accent)33" : "1px solid transparent",
+          border: active ? (NB_ON ? "1px solid #000" : "1px solid var(--accent)33") : "1px solid transparent",
           position:"relative",
         }}>
-        {active && !compact && <span style={{position:"absolute",left:0,top:"20%",bottom:"20%",width:2.5,borderRadius:2,background:"var(--accent)"}}/>}
-        <Ico d={ico} size={compact ? 18 : 15} stroke={active ? "var(--accent)" : "var(--text3)"}/>
+        {active && !compact && !NB_ON && <span style={{position:"absolute",left:0,top:"20%",bottom:"20%",width:2.5,borderRadius:2,background:"var(--accent)"}}/>}
+        <Ico d={ico} size={compact ? 18 : 15} stroke={active ? (NB_ON ? "#fff" : "var(--accent)") : "var(--text3)"}/>
         {!compact && <span>{label}</span>}
       </button>
     );
@@ -49200,7 +49220,7 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
           padding: compact ? "10px 0" : "7px 10px",
           justifyContent: compact ? "center" : "space-between",
           borderRadius:"var(--rs)", width:"100%",
-          background: hasActive && !isOpen ? "var(--accentbg)" : "transparent",
+          background: hasActive && !isOpen && !NB_ON ? "var(--accentbg)" : "transparent",
           color: hasActive ? "var(--accent)" : "var(--text3)",
           transition:"background 0.12s, color 0.12s",
           minHeight: compact ? 40 : 34,
@@ -49327,13 +49347,16 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
       justifyContent: compact ? "center" : "space-between",
       gap: compact ? 0 : 10, flexShrink:0,
     }}>
+      {NB_ON ? (compact
+        ? <img src="/brand/socialflow/socialflow-icon.svg" width={28} height={28} style={{flexShrink:0}} alt="socialflow"/>
+        : <img src="/brand/socialflow/socialflow-wordmark-black.svg" style={{height:22,width:"auto",marginLeft:6}} alt="socialflow"/>) :
       <div style={{display:"flex",alignItems:"center",gap:compact?0:10}}>
         <img src="/favicon.svg" width={32} height={32} style={{borderRadius:8,flexShrink:0}} alt="logo"/>
         {!compact && <div>
           <p style={{fontFamily:"'Montserrat',sans-serif",fontWeight:800,fontSize:15,lineHeight:1}}>SocialFlow</p>
           <p style={{fontSize:9.5,color:"var(--text3)",marginTop:1,letterSpacing:"0.04em"}}>admepro</p>
         </div>}
-      </div>
+      </div>}
       {showClose && <button onClick={onClose} aria-label="Close menu" style={{padding:6,color:"var(--text3)",borderRadius:6,flexShrink:0}}><Ico d={Icons.x} size={18}/></button>}
     </div>
   );
