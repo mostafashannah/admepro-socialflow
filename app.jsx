@@ -4889,7 +4889,7 @@ function KanbanView({posts,project,team,onPostClick,onStageChange}) {
           {visibleStages.map(stage=>{
             const sp = typedPosts.filter(p=>p.stage===stage.key);
             return (
-              <div key={stage.key} style={{width:230,minWidth:230,maxWidth:230,flexShrink:0,display:"flex",flexDirection:"column",gap:8}}
+              <div key={stage.key} style={{width:230,minWidth:230,maxWidth:230,flexShrink:0,display:"flex",flexDirection:"column",gap:8,...(nbOn()?{background:"#F6F6F6",borderRadius:12,padding:12,minHeight:480,alignSelf:"stretch"}:{})}}
                 onDragOver={e=>{e.preventDefault();dragOverStage.current=stage.key;}}
                 onDrop={e=>{
                   e.preventDefault();
@@ -4926,7 +4926,7 @@ function KanbanView({posts,project,team,onPostClick,onStageChange}) {
           {visibleStages.map(stage=>{
             const sp = typedPosts.filter(p=>p.stage===stage.key);
             return (
-              <div key={stage.key} style={{flex:"1 0 260px",minWidth:260,maxWidth:300,display:"flex",flexDirection:"column",gap:8}}
+              <div key={stage.key} style={{flex:"1 0 260px",minWidth:260,maxWidth:300,display:"flex",flexDirection:"column",gap:8,...(nbOn()?{background:"#F6F6F6",borderRadius:12,padding:12,minHeight:480,alignSelf:"stretch"}:{})}}
                 onDragOver={e=>{e.preventDefault();dragOverStage.current=stage.key;}}
                 onDrop={e=>{
                   e.preventDefault();
