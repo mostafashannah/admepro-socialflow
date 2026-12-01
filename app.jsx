@@ -16524,6 +16524,8 @@ function TasksPage({posts,projects,team,onPostClick,onAdd,clientTasks=[],onUpdat
     if(search&&!p.title.toLowerCase().includes(search.toLowerCase())) return false;
     return true;
   });
+  const _todayStr = new Date().toISOString().slice(0,10);
+  const isOverduePost = p => !["published","scheduled"].includes(p.stage) && !!p.due_date && String(p.due_date).slice(0,10) < _todayStr;
   const overdueN = filtered.filter(isOverduePost).length;
   if(quickF==="mine") filtered = filtered.filter(p=>p.assigned_to===currentUser?.email);
   if(quickF==="overdue") filtered = filtered.filter(isOverduePost);
