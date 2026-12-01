@@ -25,6 +25,12 @@ if ($all) {
         if ($r) array_unshift($out['website'], ['client' => 'admepro website (our own site)', 'today' => (int)$r['v_today'], 'yesterday' => (int)$r['v_yday'], 'last_7_days' => (int)$r['v_week'], 'last_30_days' => (int)$r['v_month'], 'pageviews_30_days' => (int)$r['pv_month']]);
         $q = $pdo->query("SELECT COALESCE(NULLIF(utm_source,''), NULLIF(ref_host,''), 'direct') src, COUNT(DISTINCT visitor) n FROM site_events WHERE day = CURDATE() AND event = 'pageview' GROUP BY src ORDER BY n DESC LIMIT 5");
         $out['admepro_sources_today'] = $q->fetchAll(PDO::FETCH_ASSOC);
+        $q = $pdo->query("SELECT COALESCE(NULLIF(utm_source,''), NULLIF(ref_host,''), 'direct') src, COUNT(DISTINCT visitor) n FROM site_events WHERE day >= CURDATE() - INTERVAL 29 DAY AND event = 'pageview' GROUP BY src ORDER BY n DESC LIMIT 8");
+        $out['admepro_sources_30d'] = $q->fetchAll(PDO::FETCH_ASSOC);
+        $q = $pdo->query("SELECT path, COUNT(*) n FROM site_events WHERE day >= CURDATE() - INTERVAL 29 DAY AND event = 'pageview' GROUP BY path ORDER BY n DESC LIMIT 8");
+        $out['admepro_top_pages_30d'] = $q->fetchAll(PDO::FETCH_ASSOC);
+        $q = $pdo->query("SELECT COUNT(*) FROM site_events WHERE day >= CURDATE() - INTERVAL 29 DAY AND event = 'lead'");
+        $out['admepro_website_leads_30d'] = (int)$q->fetchColumn();
     } catch (Throwable $e) { $out['admepro_error'] = $e->getMessage(); }
 }
 $hours = [];
