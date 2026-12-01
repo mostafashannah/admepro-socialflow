@@ -3819,6 +3819,8 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
+#main-content :is(h1,h2):is([style*="font-weight: 800"],[style*="font-weight:800"]):is([style*="font-size: 2"],[style*="font-size: 3"],[style*="font-size: 4"],[style*="font-size: clamp"]):not(.nb-client-head h2):not(.nb-keep){display:none!important}
+#main-content :is(h1,h2):is([style*="font-weight: 800"],[style*="font-weight:800"]):is([style*="font-size: 2"],[style*="font-size: 3"],[style*="font-size: 4"],[style*="font-size: clamp"]):not(.nb-client-head h2):not(.nb-keep) + p{display:none!important}
 .nb-client-head{border:none!important;padding:0!important;background:transparent!important}
 .nb-client-head h2{font-size:30px!important;font-weight:700!important;letter-spacing:-0.02em}
 .nb-client-head button[aria-label]{border-radius:8px!important;border:none!important;background:#F3F3F3!important;width:40px!important;height:40px!important}
