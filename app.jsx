@@ -16541,7 +16541,7 @@ function TasksPage({posts,projects,team,onPostClick,onAdd,clientTasks=[],onUpdat
           {[["kanban","Board"],["list","List"],["calendar","Calendar"]].map(([v,l])=><button key={v} onClick={()=>setView(v)} style={pl(view===v)}>{l}</button>)}
           <span style={{width:1,height:22,background:"#E2E2E2",margin:"0 4px",flexShrink:0}}/>
           <button onClick={()=>setShowMoreFilters(v=>!v)} style={pl(showMoreFilters||extraActive>0||stageF!=="all")}>Filters{(extraActive+(stageF!=="all"?1:0))>0?` · ${extraActive+(stageF!=="all"?1:0)}`:""}</button>
-          <NbExpandSearch value={search} onChange={setSearch} placeholder="Search posts…" width={220}/>
+          <NbExpandSearch value={search} onChange={setSearch} placeholder="Search posts…" width={220} pageSearch/>
         </NbHeaderSlot>); })() : <>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
         <div><h2 style={{fontFamily:"'Montserrat',sans-serif",fontSize:24,fontWeight:800}}>All Posts & Tasks</h2>
@@ -31237,7 +31237,7 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
           </div>
           {NBL&&<NbHeaderSlot>
             <button onClick={()=>setNbLeadF(v=>!v)} style={{height:36,padding:"0 14px",borderRadius:99,fontSize:13,fontWeight:600,whiteSpace:"nowrap",flexShrink:0,background:(nbLeadF||[sourceF!=="all",assigneeF!=="all",countryF!=="all",industryF!=="all",qualF!=="all"].filter(Boolean).length)?"#000":"#F3F3F3",color:(nbLeadF||[sourceF!=="all",assigneeF!=="all",countryF!=="all",industryF!=="all",qualF!=="all"].filter(Boolean).length)?"#fff":"#000"}}>Filters{[sourceF!=="all",assigneeF!=="all",countryF!=="all",industryF!=="all",qualF!=="all"].filter(Boolean).length?` · ${[sourceF!=="all",assigneeF!=="all",countryF!=="all",industryF!=="all",qualF!=="all"].filter(Boolean).length}`:""}</button>
-            <NbExpandSearch value={search} onChange={setSearch} placeholder="Search leads…" width={220}/>
+            <NbExpandSearch value={search} onChange={setSearch} placeholder="Search leads…" width={220} pageSearch/>
           </NbHeaderSlot>}
           <div style={{display:NBL&&!nbLeadF?"none":"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
             {!NBL&&<div style={{position:"relative",flex:"0 1 170px",minWidth:130}}>
@@ -38635,8 +38635,9 @@ function NotificationPrefsTab({notifPrefs, onSaveNotifPrefs, currentUser, rolePe
 // ════════════════════════════════════════════════════════════════
 // Top-bar page search (new design beta)
 // Expandable search field: an icon that opens into an input.
-function NbExpandSearch({value, onChange, placeholder="Search…", width=260, onKeyDown, autoOpen=false}){
+function NbExpandSearch({value, onChange, placeholder="Search…", width=260, onKeyDown, autoOpen=false, pageSearch=false}){
   const [open,setOpen]=useState(autoOpen||!!value);
+  useEffect(()=>{ if(!pageSearch) return; window.__nbPageSearch=(window.__nbPageSearch||0)+1; window.dispatchEvent(new Event("nb-page-search")); return ()=>{ window.__nbPageSearch=Math.max(0,(window.__nbPageSearch||1)-1); window.dispatchEvent(new Event("nb-page-search")); }; },[pageSearch]);
   const ref=useRef(null);
   useEffect(()=>{ if(open&&ref.current) ref.current.focus(); },[open]);
   return open ? (
@@ -38658,13 +38659,15 @@ function NbHeaderSlot({children}){
 }
 function NbTopSearch({names, onGo, title}){
   const [q,setQ]=useState(""); const [open,setOpen]=useState(false);
+  const [hasPageSearch,setHasPageSearch]=useState(()=>(window.__nbPageSearch||0)>0);
+  useEffect(()=>{ const f=()=>setHasPageSearch((window.__nbPageSearch||0)>0); window.addEventListener("nb-page-search",f); f(); return ()=>window.removeEventListener("nb-page-search",f); },[]);
   const res = q.trim() ? Object.entries(names).filter(([k,v])=>String(v).toLowerCase().includes(q.trim().toLowerCase())).slice(0,8) : [];
   const go=k=>{ onGo(k); setQ(""); setOpen(false); };
   return (
     <>
       <p style={{fontWeight:700,fontSize:15,whiteSpace:"nowrap",flexShrink:0,marginRight:12}}>{title}</p>
       <div id="nb-hslot" style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:8,overflowX:"auto",scrollbarWidth:"none"}}/>
-      <div style={{position:"relative",flexShrink:0}} onFocus={()=>setOpen(true)} onBlur={()=>setTimeout(()=>setOpen(false),150)}>
+      <div style={{position:"relative",flexShrink:0,display:hasPageSearch?"none":"block"}} onFocus={()=>setOpen(true)} onBlur={()=>setTimeout(()=>setOpen(false),150)}>
         <NbExpandSearch value={q} onChange={v=>{setQ(v);setOpen(true);}} placeholder="Search pages…" width={240} onKeyDown={e=>{ if(e.key==="Enter"&&res[0]) go(res[0][0]); }}/>
         {open&&res.length>0&&(
           <div style={{position:"absolute",top:46,right:0,width:260,background:"#fff",border:"1px solid #E2E2E2",borderRadius:8,padding:6,zIndex:500,boxShadow:"0 8px 24px rgba(0,0,0,0.08)"}}>
