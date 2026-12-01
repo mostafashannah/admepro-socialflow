@@ -3819,6 +3819,7 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
+.nb-search-in,.nb-search-in:focus,.nb-search-in:focus-visible{outline:none!important;box-shadow:none!important;border:none!important}
 [aria-label="New Client"],[aria-label="New Project"],[aria-label="Add Lead"],[aria-label="New Subscription"],[aria-label="New Invoice"],[aria-label="Add Transaction"],[aria-label="New Template"]{position:absolute!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important;overflow:hidden!important}
 img[src="/favicon.svg"]{content:url(/brand/socialflow/socialflow-icon.svg);border-radius:0!important}
 [style*="background: rgb(16, 185, 129)"],[style*="background-color: rgb(16, 185, 129)"],[style*="background: rgb(34, 197, 94)"],[style*="background-color: rgb(34, 197, 94)"],[style*="background: rgb(22, 163, 74)"],[style*="background-color: rgb(22, 163, 74)"],[style*="background: rgb(5, 150, 105)"],[style*="background-color: rgb(5, 150, 105)"]{background-color:#05944F!important}
@@ -38641,7 +38642,7 @@ function NbExpandSearch({value, onChange, placeholder="Search…", width=260, on
   return open ? (
     <div style={{display:"flex",alignItems:"center",gap:8,height:40,width,maxWidth:"100%",borderRadius:8,background:"#F3F3F3",padding:"0 12px",color:"#757575",flexShrink:1}}>
       <Ico d={Icons.search} size={15}/>
-      <input ref={ref} value={value} onChange={e=>onChange(e.target.value)} onKeyDown={e=>{ if(e.key==="Escape"){ onChange(""); setOpen(false);} onKeyDown&&onKeyDown(e); }}
+      <input ref={ref} className="nb-search-in" value={value} onChange={e=>onChange(e.target.value)} onKeyDown={e=>{ if(e.key==="Escape"){ onChange(""); setOpen(false);} onKeyDown&&onKeyDown(e); }}
         onBlur={()=>{ if(!value) setTimeout(()=>setOpen(false),150); }} placeholder={placeholder} style={{flex:1,minWidth:0,fontSize:14,color:"#000",background:"transparent",border:"none",outline:"none"}}/>
       {value&&<button onMouseDown={e=>{e.preventDefault();onChange("");}} style={{color:"#757575",fontSize:16,lineHeight:1}}>×</button>}
     </div>
