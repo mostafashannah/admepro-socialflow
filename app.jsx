@@ -13116,7 +13116,12 @@ function ClientsPage({clients,projects,posts,onAdd,onSelect,currentUser,onToggle
   const hiddenCount = clients.filter(c=>c.status==="hidden").length;
   return (
     <div style={{display:"flex",flexDirection:"column",gap:20}} className="fade-in">
-      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:10}}>
+      {nbOn()&&<NbHeaderSlot>
+        <span style={{color:"#757575",fontSize:13,whiteSpace:"nowrap"}}>{visible.filter(c=>c.status!=="hidden").length} active</span>
+        {isAdmin&&hiddenCount>0&&<button onClick={()=>setShowHidden(v=>!v)} style={{height:36,padding:"0 14px",borderRadius:99,fontSize:13,fontWeight:600,whiteSpace:"nowrap",background:showHidden?"#000":"#F3F3F3",color:showHidden?"#fff":"#000"}}>Archived · {hiddenCount}</button>}
+        <NbExpandSearch value={search} onChange={setSearch} placeholder="Search clients…" width={220} pageSearch/>
+      </NbHeaderSlot>}
+      <div style={{display:nbOn()?"none":"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:10}}>
         <div>
           <h2 style={{fontFamily:"'Montserrat',sans-serif",fontSize:24,fontWeight:800}}>Clients</h2>
           <p style={{fontSize:13,color:"var(--text2)",marginTop:2}}>{visible.filter(c=>c.status!=="hidden").length} active clients{hiddenCount>0&&isAdmin?` · ${hiddenCount} hidden`:""}</p>
@@ -13134,7 +13139,7 @@ function ClientsPage({clients,projects,posts,onAdd,onSelect,currentUser,onToggle
           )}
         </div>
       </div>
-      <div style={{position:"relative",maxWidth:320}}>
+      <div style={{position:"relative",maxWidth:320,display:nbOn()?"none":"block"}}>
         <div style={{position:"absolute",left:12,top:"50%",transform:"translateY(-50%)",color:"var(--text3)"}}><Ico d={Icons.search} size={15}/></div>
         <input value={search} onChange={e=>setSearch(e.target.value)} aria-label="Search clients" placeholder="Search clients…" style={{...inputSt,paddingLeft:36}}/>
       </div>
