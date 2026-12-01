@@ -54280,6 +54280,13 @@ RULES:
           if(ins){
             const w=(ins.website||[]).map(x=>`- ${x.client}: today ${x.today} visitors, yesterday ${x.yesterday}, last 7 days ${x.last_7_days}, last 30 days ${x.last_30_days} (${x.pageviews_30_days} page views)`).join("\n");
             const h=(ins.hours||[]).map(x=>`- ${x.name}: ${x.hours_today}h today, ${x.hours_last_7_days}h last 7 days`).join("\n");
+            const td=new Date().toISOString().slice(0,10), isT=v=>String(v||"").slice(0,10)===td;
+            const canL=(currentUser?.role==="admin")||/account/.test(currentUser?.role||"");
+            const lt=canL?(data?.leads||[]).filter(l=>isT(l.created_at)):[];
+            const byC={}; lt.forEach(l=>{ const c=l.client_name||"admepro"; byC[c]=(byC[c]||0)+1; });
+            const pubT=(data?.posts||[]).filter(p=>p.stage==="published"&&isT(p.published_at||p.updated_at));
+            const apprT=(data?.posts||[]).filter(p=>p.stage==="approved"&&isT(p.updated_at));
+            sysPrompt += `\n\n═══ TODAY AT A GLANCE (${td}) ═══\nNew leads today: ${canL?lt.length+(lt.length?" ("+Object.entries(byC).map(([c,n])=>c+": "+n).join(", ")+")":""):"(no CRM access)"}\nPosts published today: ${pubT.length}${pubT.length?" — "+pubT.slice(0,8).map(p=>p.title+" ("+(p.client_name||"")+")").join("; "):""}\nPosts approved today: ${apprT.length}`;
             sysPrompt += `\n\n═══ WEBSITE TRAFFIC (live, from SocialFlow website tracking) ═══\n${w||"No website traffic data available to this user (no tracked websites, or role has no access)."}\n\n═══ TEAM WORKING HOURS (from time tracking) ═══\n${h||"No time tracked yet in the last 7 days (or this role can only see their own hours)."}`;
           }
         }catch(_){}
