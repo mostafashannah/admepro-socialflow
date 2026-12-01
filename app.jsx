@@ -26444,7 +26444,7 @@ function PortalMobileTabs({items, view, setView}){
         <div style={{width:40,height:4,borderRadius:99,background:"#E2E2E2",margin:"4px auto 12px"}}/>
         {more.map(i=><button key={i.key} onClick={()=>{ setView(i.key); setOpen(false); }} style={{display:"block",width:"100%",textAlign:"left",padding:"14px 12px",borderRadius:10,fontSize:15,fontWeight:view===i.key?600:500,background:view===i.key?"#F3F3F3":"transparent",color:"#000"}}>{i.label}</button>)}
       </div></div>}
-    <div style={{position:"fixed",bottom:0,left:0,right:0,height:"calc(64px + env(safe-area-inset-bottom))",paddingBottom:"env(safe-area-inset-bottom)",background:"#fff",borderTop:"1px solid #EEEEEE",display:"flex",zIndex:170,...(window.navigator.standalone===true?{bottom:"auto",top:`calc(${window.screen.height}px - 64px - env(safe-area-inset-bottom))`}:{})}}>
+    <div style={{position:"fixed",bottom:0,left:0,right:0,height:"calc(64px + env(safe-area-inset-bottom))",paddingBottom:"env(safe-area-inset-bottom)",background:"#fff",borderTop:"1px solid #EEEEEE",display:"flex",zIndex:170,...(window.navigator.standalone===true?{bottom:"auto",top:"calc(var(--app-height, 100dvh) - 64px - env(safe-area-inset-bottom))"}:{})}}>
       {MAIN.map(([k,l])=><button key={k} onClick={()=>{ setView(k); setOpen(false); }} style={tab(view===k)}>{view===k&&<span style={{fontSize:8}}>●</span>}{l}</button>)}
       {more.length>0&&<button onClick={()=>setOpen(o=>!o)} style={tab(inMore||open)}>{(inMore||open)&&<span style={{fontSize:8}}>●</span>}More</button>}
     </div>
@@ -55284,7 +55284,8 @@ function App() {
       const standalone = window.navigator.standalone === true; // iOS home-screen app only (Android's screen.height includes system bars)
       const ae = document.activeElement; const typing = ae && (ae.tagName==="INPUT"||ae.tagName==="TEXTAREA"||ae.isContentEditable);
       let h = vv ? vv.height : window.innerHeight;
-
+      // Home-screen app: the web view IS the screen, so use the real screen height (unless typing).
+      if(standalone && !typing) h = Math.max(h, window.screen.height);
       document.documentElement.style.setProperty("--app-height", h + "px");
     };
     setAppHeight();
@@ -60258,7 +60259,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
           chain entirely. Hidden while the sidebar drawer is open. */}
       {isMobile&&ReactDOM.createPortal(<div aria-hidden="true" style={{position:"fixed",top:0,left:0,right:0,height:"env(safe-area-inset-top)",background:"var(--bg)",zIndex:100001,pointerEvents:"none"}}/>, document.body)}
       {isMobile&&!sidebarOpen&&!keyboardOpen&&ReactDOM.createPortal(
-        nbOn() ? <nav className="nb-mtab" style={{position:"fixed",left:0,right:0,bottom:0,zIndex:200,background:"#fff",borderTop:"1px solid #EEEEEE",paddingBottom:"env(safe-area-inset-bottom)",...(window.navigator.standalone===true?{bottom:"auto",top:`calc(${window.screen.height}px - 62px - env(safe-area-inset-bottom))`}:{})}}>
+        nbOn() ? <nav className="nb-mtab" style={{position:"fixed",left:0,right:0,bottom:0,zIndex:200,background:"#fff",borderTop:"1px solid #EEEEEE",paddingBottom:"env(safe-area-inset-bottom)",...(window.navigator.standalone===true?{bottom:"auto",top:"calc(var(--app-height, 100dvh) - 62px - env(safe-area-inset-bottom))"}:{})}}>
           <div style={{display:"flex",height:62}}>
             {[["dashboard","Home"],["my_tasks","Tasks"],["calendar","Calendar"],["clients","Clients"],["home","Pro"]].map(([key,label])=>{ const active=page===key; return (
               <button key={key} onClick={()=>{setPage(key);setSelectedClientId(null);}} style={{flex:1,display:"flex",alignItems:"center",justifyContent:"center",gap:4,fontSize:12.5,fontWeight:active?700:500,color:active?"#000":"#757575",background:"none",border:"none"}}>{active&&<span style={{fontSize:8}}>●</span>}{label}</button>); })}
