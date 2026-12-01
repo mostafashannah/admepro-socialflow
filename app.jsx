@@ -53094,6 +53094,14 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
     })();
     return ()=>{live=false;}; },[nbList, currentUser?.email, nbRetry]);
   useEffect(()=>{ if(!NBPRO) return; let live=true; fetchProSessionsFromServer(currentUser?.email).then(r=>{ if(!live||!r||!r.length) return; setChatSessions(prev=>{ const m=new Map(prev.map(x=>[x.id,x])); let add=false; r.forEach(x=>{ if(!m.has(x.id)){ m.set(x.id,x); add=true; } }); return add?[...m.values()]:prev; }); }); return ()=>{live=false;}; },[currentUser?.email]);
+  const nbChatMenu = (x) => (
+    <span onClick={e=>e.stopPropagation()} style={{display:"inline-flex",flexShrink:0}}>
+      <ChatSessionMenu
+        onRename={()=>{ const t=window.prompt("Rename chat", cleanSessionTitle(x.title)); if(t&&t.trim()){ const up={...x,title:t.trim()}; setChatSessions(prev=>{ const n=prev.map(y=>y.id===x.id?up:y); saveProSessions(n, currentUser?.email); return n; }); setNbServerChats(prev=>prev?prev.map(y=>y.id===x.id?up:y):prev); persistProSessionToServer(up, currentUser?.email); } }}
+        onDelete={()=>{ if(!window.confirm("Delete this chat?")) return; deleteProSessionFromServer(x.id); setChatSessions(prev=>{ const n=prev.filter(y=>y.id!==x.id); saveProSessions(n, currentUser?.email); return n; }); setNbServerChats(prev=>prev?prev.filter(y=>y.id!==x.id):prev); if(x.id===activeChatId) setActiveChatId(""); }}
+        onShare={isSharedCopy(x)?null:m=>shareSession(x,m)} onUnshare={email=>unshareSession(x,email)} sharedWith={x.shared_with}
+        team={(data?.team||[]).filter(m=>m.email!==currentUser?.email)}/>
+    </span>);
   const nbListChats = (()=>{ const m=new Map(); (nbServerChats||[]).forEach(x=>m.set(x.id,x)); (chatSessions||[]).forEach(x=>{ if(!m.has(x.id)) m.set(x.id,x); }); return [...m.values()]; })();
   useEffect(()=>{ const f=()=>{ setNbList(true); }; window.addEventListener("sf-pro-list",f); return ()=>window.removeEventListener("sf-pro-list",f); },[]);
   const [longPasteCandidate, setLongPasteCandidate] = useState("");
@@ -54167,7 +54175,7 @@ RULES:
                   onMouseEnter={e=>e.currentTarget.style.background="#F6F6F6"} onMouseLeave={e=>e.currentTarget.style.background=""}>
                   <div style={{flex:1,minWidth:0}}><p style={{fontWeight:600,fontSize:14,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{cleanSessionTitle(x.title)}</p></div>
                   <span style={{color:"#757575",fontSize:13,flexShrink:0}}>{new Date(x.updated_at||x.created_at||Date.now()).toLocaleDateString("en-US",{month:"short",day:"numeric"})}</span>
-                  <span style={{color:"#A6A6A6",fontSize:16}}>›</span>
+                  {nbChatMenu(x)}
                 </div>))}
             </div>}
           </div>
@@ -54254,11 +54262,12 @@ RULES:
                 </div>
                 <div style={{border:"1px solid #EEEEEE",borderRadius:12,overflow:"hidden"}}>
                   {[...chatSessions].filter(x=>(x.messages||[]).length>1).sort((a,b)=>new Date(b.updated_at||b.created_at||0)-new Date(a.updated_at||a.created_at||0)).slice(0,4).map((x,i)=>(
-                    <button key={x.id} onClick={()=>loadSession(x)} style={{display:"flex",alignItems:"center",gap:10,width:"100%",textAlign:"left",padding:"11px 14px",borderTop:i?"1px solid #F3F3F3":"none",background:"#fff"}}
+                    <div key={x.id} role="button" onClick={()=>loadSession(x)} style={{display:"flex",alignItems:"center",gap:10,width:"100%",textAlign:"left",padding:"8px 8px 8px 14px",borderTop:i?"1px solid #F3F3F3":"none",background:"#fff",cursor:"pointer"}}
                       onMouseEnter={e=>e.currentTarget.style.background="#F6F6F6"} onMouseLeave={e=>e.currentTarget.style.background="#fff"}>
                       <span style={{flex:1,minWidth:0,fontSize:14,fontWeight:500,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{cleanSessionTitle(x.title)}</span>
                       <span style={{fontSize:12,color:"#A6A6A6",flexShrink:0}}>{new Date(x.updated_at||x.created_at||Date.now()).toLocaleDateString("en-US",{month:"short",day:"numeric"})}</span>
-                    </button>))}
+                      {nbChatMenu(x)}
+                    </div>))}
                 </div>
               </div>
             )}
