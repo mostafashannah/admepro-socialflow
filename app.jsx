@@ -53531,7 +53531,7 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
         onShare={isSharedCopy(x)?null:m=>shareSession(x,m)} onUnshare={email=>unshareSession(x,email)} sharedWith={x.shared_with}
         team={(data?.team||[]).filter(m=>m.email!==currentUser?.email)}/>
     </span>);
-  const nbListChats = (()=>{ const m=new Map(); (nbServerChats||[]).forEach(x=>m.set(x.id,x)); (chatSessions||[]).forEach(x=>{ if(!m.has(x.id)) m.set(x.id,x); }); return [...m.values()]; })();
+  const nbListChats = (()=>{ const m=new Map(); (nbServerChats||[]).forEach(x=>m.set(x.id,x)); (chatSessions||[]).forEach(x=>{ if(!m.has(x.id)) m.set(x.id,x); }); return [...m.values()].filter(x=>(x.messages||[]).some(mm=>mm.role==="user"&&String(mm.content||"").trim())); })();
   useEffect(()=>{ const f=()=>{ setNbList(true); }; window.addEventListener("sf-pro-list",f); return ()=>window.removeEventListener("sf-pro-list",f); },[]);
   const [longPasteCandidate, setLongPasteCandidate] = useState("");
   const [pasteLearnOpen, setPasteLearnOpen] = useState(false);
