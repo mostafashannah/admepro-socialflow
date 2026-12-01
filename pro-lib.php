@@ -2914,3 +2914,36 @@ function sendWhatsAppReply($to, $body) {
     } catch (Throwable $e) { /* logging is best-effort only */ }
     return $ok;
 }
+
+// Pro answers a WhatsApp voice note with a voice note: OpenAI TTS straight to ogg/opus
+// (the format WhatsApp plays as a voice message), uploaded to WhatsApp media, then sent as audio.
+function sendWhatsAppVoiceReply($to, $text) {
+    if (!defined('OPENAI_API_KEY') || !OPENAI_API_KEY || !defined('WA_PHONE_ID') || !defined('WA_ACCESS_TOKEN')) return false;
+    $speak = preg_replace('/https?:\/\/\S+/', '', (string)$text);
+    $speak = preg_replace('/[*_`#>\[\]]+/', '', $speak);
+    $speak = trim(mb_substr($speak, 0, 3500));
+    if ($speak === '') return false;
+    $ch = curl_init('https://api.openai.com/v1/audio/speech');
+    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY],
+        CURLOPT_POSTFIELDS => json_encode(['model' => 'gpt-4o-mini-tts', 'voice' => 'alloy', 'input' => $speak, 'response_format' => 'opus'])]);
+    $audio = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+    if ($code !== 200 || !$audio) { error_log('[wa-voice] tts failed ' . $code); return false; }
+    $tmp = tempnam(sys_get_temp_dir(), 'prov') . '.ogg'; file_put_contents($tmp, $audio);
+    $ch = curl_init('https://graph.facebook.com/v19.0/' . WA_PHONE_ID . '/media');
+    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30,
+        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . WA_ACCESS_TOKEN],
+        CURLOPT_POSTFIELDS => ['messaging_product' => 'whatsapp', 'type' => 'audio/ogg', 'file' => new CURLFile($tmp, 'audio/ogg', 'reply.ogg')]]);
+    $res = json_decode((string)curl_exec($ch), true); curl_close($ch); @unlink($tmp);
+    $mediaId = $res['id'] ?? null;
+    if (!$mediaId) { error_log('[wa-voice] upload failed ' . json_encode($res)); return false; }
+    $digits = preg_replace('/\D/', '', (string)$to);
+    if (str_starts_with($digits, '00')) $digits = substr($digits, 2);
+    elseif (preg_match('/^0\d{10}$/', $digits)) $digits = '20' . substr($digits, 1);
+    $ch = curl_init('https://graph.facebook.com/v19.0/' . WA_PHONE_ID . '/messages');
+    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . WA_ACCESS_TOKEN],
+        CURLOPT_POSTFIELDS => json_encode(['messaging_product' => 'whatsapp', 'to' => '+' . $digits, 'type' => 'audio', 'audio' => ['id' => $mediaId]])]);
+    curl_exec($ch); $ok = curl_getinfo($ch, CURLINFO_HTTP_CODE) === 200; curl_close($ch);
+    return $ok;
+}

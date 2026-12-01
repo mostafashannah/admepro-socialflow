@@ -5342,6 +5342,7 @@ function MentionInput({value, onChange, team, placeholder, rows}) {
   const [openUp, setOpenUp] = useState(true);
   const textareaRef = useRef(null);
   const voiceInputRef = useRef(null);
+  const [voiceMode,setVoiceMode] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const handleVoiceFile = async (file) => {
     if(!file) return;
@@ -53260,6 +53261,71 @@ function sessionTitle(msgs) {
   return t.length>50 ? t.slice(0,50)+"…" : t;
 }
 
+
+// ── Pro voice mode (free: browser speech recognition + browser voices) ──
+function ProVoiceMode({messages, typing, onSend, onClose}){
+  const [phase,setPhase]=useState("listening"); // listening | thinking | speaking | idle
+  const [heard,setHeard]=useState("");
+  const [lang,setLang]=useState(()=>{try{return localStorage.getItem("sf_voice_lang")||"en-US";}catch(e){return "en-US";}});
+  const recRef=useRef(null), lastBotRef=useRef(null), aliveRef=useRef(true), mediaRef=useRef(null);
+  const SR = typeof window!=="undefined" && (window.SpeechRecognition||window.webkitSpeechRecognition);
+  const clean=(t)=>String(t||"").replace(/```[\s\S]*?```/g," ").replace(/https?:\/\/\S+/g," link ").replace(/[*_#`>|\[\]]/g,"").replace(/\s+/g," ").trim().slice(0,1500);
+  const stopAll=()=>{ try{recRef.current&&recRef.current.abort();}catch(e){} try{window.speechSynthesis.cancel();}catch(e){} try{mediaRef.current&&mediaRef.current.state==="recording"&&mediaRef.current.stop();}catch(e){} };
+  const listen=()=>{
+    if(!aliveRef.current) return;
+    setHeard(""); setPhase("listening");
+    if(SR){
+      const r=new SR(); recRef.current=r; r.lang=lang; r.interimResults=true; r.continuous=false;
+      let finalText="";
+      r.onresult=(e)=>{ let t=""; for(let i=0;i<e.results.length;i++){ t+=e.results[i][0].transcript; } finalText=t; setHeard(t); };
+      r.onerror=()=>{ setPhase("idle"); };
+      r.onend=()=>{ const t=finalText.trim(); if(!aliveRef.current) return; if(t){ setPhase("thinking"); onSend(t); } else setPhase("idle"); };
+      try{ r.start(); }catch(e){ setPhase("idle"); }
+    } else {
+      // Fallback: record ~8s and transcribe on the server.
+      navigator.mediaDevices?.getUserMedia({audio:true}).then(stream=>{
+        const mr=new MediaRecorder(stream); mediaRef.current=mr; const chunks=[];
+        mr.ondataavailable=e=>chunks.push(e.data);
+        mr.onstop=async()=>{ stream.getTracks().forEach(t=>t.stop()); if(!aliveRef.current) return; setPhase("thinking");
+          try{ const blob=new Blob(chunks,{type:mr.mimeType||"audio/webm"}); const f=new File([blob],"voice.webm",{type:blob.type});
+            const t=await transcribeAudioFile(f); if(t&&t.trim()){ setHeard(t); onSend(t.trim()); } else setPhase("idle"); }catch(e){ setPhase("idle"); } };
+        mr.start(); setTimeout(()=>{ try{ mr.state==="recording"&&mr.stop(); }catch(e){} }, 8000);
+      }).catch(()=>setPhase("idle"));
+    }
+  };
+  const speak=(text)=>{
+    const t=clean(text); if(!t||!window.speechSynthesis){ listen(); return; }
+    setPhase("speaking");
+    const u=new SpeechSynthesisUtterance(t); const ar=/[؀-ۿ]/.test(t); u.lang=ar?"ar-EG":"en-US";
+    const v=(window.speechSynthesis.getVoices()||[]).find(x=>x.lang&&x.lang.toLowerCase().startsWith(ar?"ar":"en")); if(v) u.voice=v;
+    u.onend=()=>{ if(aliveRef.current) listen(); }; u.onerror=()=>{ if(aliveRef.current) setPhase("idle"); };
+    window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
+  };
+  useEffect(()=>{ const last=[...(messages||[])].reverse().find(m=>m.role!=="user"); lastBotRef.current=last?.id||null; listen(); return ()=>{ aliveRef.current=false; stopAll(); }; },[]);
+  useEffect(()=>{
+    if(typing) return;
+    const last=[...(messages||[])].reverse().find(m=>m.role!=="user");
+    if(last && last.id!==lastBotRef.current){ lastBotRef.current=last.id; if(phase==="thinking") speak(last.content); }
+  },[messages,typing]);
+  const label={listening:(lang.startsWith("ar")?"أنا سامعك…":"Listening…"),thinking:"Thinking…",speaking:"Speaking…",idle:"Tap to talk"}[phase];
+  return ReactDOM.createPortal(
+    <div style={{position:"fixed",inset:0,zIndex:9999,background:"#fff",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:26,padding:24}}>
+      <div style={{position:"absolute",top:"calc(env(safe-area-inset-top) + 18px)",left:20,right:20,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+        <div style={{display:"flex",gap:6}}>
+          {[["en-US","EN"],["ar-EG","عربي"]].map(([k,l])=><button key={k} onClick={()=>{setLang(k);try{localStorage.setItem("sf_voice_lang",k);}catch(e){}}} style={{padding:"6px 12px",borderRadius:99,border:"1px solid #e5e5e5",background:lang===k?"#000":"#fff",color:lang===k?"#fff":"#111",fontSize:12,fontWeight:600,cursor:"pointer"}}>{l}</button>)}
+        </div>
+        <button onClick={()=>{aliveRef.current=false;stopAll();onClose();}} style={{width:38,height:38,borderRadius:"50%",border:"none",background:"#f2f2f2",fontSize:18,cursor:"pointer"}}>✕</button>
+      </div>
+      <button onClick={()=>{ if(phase==="speaking"){ try{window.speechSynthesis.cancel();}catch(e){} listen(); } else if(phase==="idle") listen(); else if(phase==="listening"){ try{recRef.current&&recRef.current.stop();}catch(e){} try{mediaRef.current&&mediaRef.current.state==="recording"&&mediaRef.current.stop();}catch(e){} } }}
+        style={{width:160,height:160,borderRadius:"50%",border:"none",background:phase==="listening"?"#000":"#f4f4f4",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",transition:"all .25s",boxShadow:phase==="listening"?"0 0 0 14px rgba(0,0,0,.06)":"none"}}>
+        {phase==="thinking"||phase==="speaking"?<NbTypingMark size={56}/>:<Ico d={Icons.mic} size={48} stroke={phase==="listening"?"#fff":"#111"}/>}
+      </button>
+      <div style={{fontSize:20,fontWeight:600,color:"#111"}}>{label}</div>
+      <div style={{maxWidth:520,minHeight:48,textAlign:"center",fontSize:15,color:"#666",lineHeight:1.5}} dir="auto">{heard}</div>
+      <div style={{fontSize:12,color:"#999",textAlign:"center",maxWidth:360}}>Tap the circle to stop talking, interrupt Pro, or talk again. Say "yes" or "no" to confirm actions.</div>
+    </div>, document.body);
+}
+
 function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUpsertMemory, onDeleteMemory}) {
   // Mobile: while typing (keyboard up, bottom nav hidden) the pinned composer drops to the bottom edge.
   const [proTyping, setProTyping] = useState(false);
@@ -54375,6 +54441,7 @@ RULES:
             }}>
               {transcribing?<Spinner size={14}/>:<Ico d={Icons.mic} size={16} stroke="currentColor"/>}
             </button>
+            <button onClick={()=>setVoiceMode(true)} title="Voice mode — talk to Pro" style={{width:34,height:34,borderRadius:"50%",flexShrink:0,background:"transparent",border:"none",color:"var(--text2)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><Ico d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" size={16} stroke="currentColor"/></button>
             <button onClick={()=>sendMessage()} disabled={(!input.trim()&&attachments.length===0)||typing} style={{
               width:34,height:34,borderRadius:"50%",flexShrink:0,
               background:(input.trim()||attachments.length)&&!typing?"var(--accent)":"var(--border)",
@@ -54399,6 +54466,7 @@ RULES:
               }}>
                 {transcribing?<Spinner size={13}/>:<Ico d={Icons.mic} size={16} stroke="currentColor"/>}
               </button>
+              <button onClick={()=>setVoiceMode(true)} title="Voice mode — talk to Pro" style={{width:32,height:32,borderRadius:10,flexShrink:0,background:"transparent",border:"none",color:"var(--text2)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><Ico d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" size={16} stroke="currentColor"/></button>
             </div>
             <button onClick={()=>sendMessage()} disabled={(!input.trim()&&attachments.length===0)||typing} style={{
               width:nbOn()?40:34,height:nbOn()?40:34,borderRadius:nbOn()?10:11,flexShrink:0,
@@ -54415,6 +54483,7 @@ RULES:
   );
 
   return (
+    <>{voiceMode&&<ProVoiceMode messages={messages} typing={typing} onSend={(t)=>sendMessage(t)} onClose={()=>setVoiceMode(false)}/>}
     <div style={{display:"flex",flexDirection:"column",height:"100%",background:"var(--bg)",minHeight:0,position:"relative",...(isMobile?{minWidth:0,width:"100%",maxWidth:"100vw",overflowX:"hidden"}:{})}}>
 
       {/* ── Top bar: client selector + mode toggle (pinned, never scrolls with the chat) ── */}
@@ -54721,7 +54790,7 @@ RULES:
         currentUser={currentUser}
         onSave={onUpsertMemory}
       />
-    </div>
+    </div></>
   );
 }
 

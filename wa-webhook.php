@@ -359,7 +359,11 @@ try {
     error_log("[wa-webhook] routing to Pro: senderName=" . var_export($senderName, true) . " senderRole=" . var_export($senderRole, true));
     $reply = askPro($pdo, $senderName, $senderRole, $contextBlock, $text, $senderId, $isVoiceNote ? $text : null, $from, $imageBase64, $imageMime, $voiceRecordingUrl ?? null, $documentBase64, $documentMime);
     error_log("[wa-webhook] askPro returned: " . var_export($reply, true));
-    if ($reply) sendWhatsAppReply($from, $reply);
+    if ($reply) {
+        // Voice note in → voice note back (text kept too, for links and reading later).
+        if (!empty($isVoiceNote)) { try { sendWhatsAppVoiceReply($from, $reply); } catch (Throwable $e) { error_log('[wa-voice] ' . $e->getMessage()); } }
+        sendWhatsAppReply($from, $reply);
+    }
 } catch (Throwable $e) {
     error_log('[wa-webhook] ' . $e->getMessage() . ' | ' . $e->getFile() . ':' . $e->getLine(), 3, '/var/www/socialflow/pro-error.log');
 }
