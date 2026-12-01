@@ -3,17 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Your Brand, In View — admepro × SocialFlow</title>
+<title>Your Brand, In View — socialflow by admepro</title>
 <meta name="description" content="Working with admepro gives your business its own SocialFlow portal: approve content in one tap, see every post before it goes live, track real results and receive every customer your marketing brings in.">
 <link rel="canonical" href="https://socialflow.admepro.com/features.html">
-<link rel="icon" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png?v=3">
+<link rel="icon" href="/favicon.svg?v=3" type="image/svg+xml">
+<link rel="shortcut icon" href="/favicon.ico?v=3">
+<link rel="apple-touch-icon" href="/icon-180.png?v=3">
 <meta property="og:title" content="Your brand, in view — admepro × SocialFlow">
 <meta property="og:description" content="Approve content, see results and receive every lead, in your own portal.">
 <meta property="og:image" content="https://socialflow.admepro.com/features-img/p_dashboard.webp">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-:root{--black:#000;--white:#fff;--g1:#f6f6f6;--g2:#eeeeee;--g3:#d6d6d6;--t2:#545454;--t3:#757575;--r:12px}
+:root{--black:#000;--white:#fff;--g1:#f6f6f6;--g2:#eeeeee;--g3:#e2e2e2;--t2:#545454;--t3:#757575;--r:12px;--blue:#276EF1;--green:#05944F;--amber:#FFC043;--red:#E11900}
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth}
 body{font-family:Inter,system-ui,-apple-system,sans-serif;background:var(--white);color:var(--black);line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:hidden}
@@ -25,8 +28,9 @@ img{display:block;max-width:100%;height:auto}
 /* nav */
 .nav{position:sticky;top:0;z-index:60;background:#000;color:#fff}
 .nav .w{height:64px;display:flex;align-items:center;justify-content:space-between;gap:16px}
-.logo{font-weight:800;font-size:22px;letter-spacing:-.03em}
-.logo small{font-weight:500;font-size:13px;color:#aaa;margin-left:8px;letter-spacing:0}
+.logo{display:flex;align-items:baseline;gap:8px}
+.logo img{height:22px;width:auto;display:inline-block}
+.logo small{font-weight:500;font-size:13px;color:#a6a6a6;letter-spacing:0}
 .nl{display:flex;gap:28px;font-size:14px;font-weight:500}
 .nl a{opacity:.85}.nl a:hover{opacity:1}
 @media(max-width:900px){.nl{display:none}}
@@ -38,7 +42,8 @@ img{display:block;max-width:100%;height:auto}
 /* hero */
 .hero{background:#000;color:#fff;padding:72px 0 0;overflow:hidden}
 .hero .grid{display:grid;grid-template-columns:1fr 1.15fr;gap:48px;align-items:end}
-.eyebrow{font-size:13px;font-weight:600;letter-spacing:.02em;color:#a6a6a6;margin-bottom:18px}
+.eyebrow{font-size:13px;font-weight:600;letter-spacing:.02em;color:#a6a6a6;margin-bottom:18px;display:flex;align-items:center;gap:8px}
+.eyebrow:before{content:"";width:8px;height:8px;border-radius:99px;background:var(--green)}
 h1{font-size:clamp(40px,6vw,76px);font-weight:700;line-height:1.02;letter-spacing:-.035em;margin-bottom:22px}
 .hero p{font-size:19px;color:#cbcbcb;max-width:520px;margin-bottom:32px}
 .row{display:flex;gap:12px;flex-wrap:wrap}
@@ -175,6 +180,12 @@ h2.go .wd>span{transform:none}
 .phones .ph{will-change:transform}
 .mag{transition:transform .2s ease-out}
 @media(prefers-reduced-motion:reduce){.marq .tr{animation:none}h2 .wd>span{transform:none;transition:none}.frame img{clip-path:none;transition:none}.prog,.rail{display:none}}
+.ben>div{position:relative}
+.ben>div:before{content:"";display:block;width:10px;height:10px;border-radius:99px;margin-bottom:14px;background:var(--blue)}
+.ben>div:nth-child(4n+2):before{background:var(--green)}.ben>div:nth-child(4n+3):before{background:var(--amber)}.ben>div:nth-child(4n+4):before{background:#000}
+.step.on h3:before,.step h3:before{content:"";display:inline-block;width:8px;height:8px;border-radius:99px;background:var(--g3);margin-right:10px;vertical-align:middle;transition:background .3s}
+.step.on h3:before{background:var(--blue)}
+.rail i,.rail span{background:var(--blue)!important}
 </style>
 </head>
 <body>
@@ -182,7 +193,7 @@ h2.go .wd>span{transform:none}
 <a class="skip" href="#main">Skip to main content</a>
 <header class="nav">
   <div class="w">
-    <a class="logo" href="/features.html">admepro<small>× SocialFlow</small></a>
+    <a class="logo" href="/features.html" aria-label="socialflow by admepro"><img src="/brand/socialflow/socialflow-wordmark-white.svg" alt="socialflow"><small>by admepro</small></a>
     <nav class="nl" aria-label="Sections"><a href="#benefits">Benefits</a><a href="#tour">How it works</a><a href="#mobile">On your phone</a><a href="#included">What's included</a><a href="#faq">FAQ</a></nav>
     <div class="row"><a class="b sm o" href="https://socialflow.admepro.com" rel="noopener">Client login</a><a class="b sm w1" href="https://admepro.com/contact-us/" rel="noopener">Talk to us</a></div>
   </div>
@@ -194,7 +205,7 @@ h2.go .wd>span{transform:none}
     <div class="copy">
       <p class="eyebrow">For every admepro client</p>
       <h1 id="h1"><span class="ln">Your brand.</span><span class="ln">Always in view.</span></h1>
-      <p>When you work with admepro, you get your own SocialFlow portal. Approve content in one tap, see every post before it goes live, watch real results and receive every customer your marketing brings in.</p>
+      <p>When you work with admepro, you get your own socialflow portal. Approve content in one tap, see every post before it goes live, watch real results and receive every customer your marketing brings in.</p>
       <div class="row"><a class="b w1 mag" href="https://admepro.com/contact-us/" rel="noopener">Start with admepro <span class="ar">→</span></a><a class="b o" href="#tour">See how it works</a></div>
     </div>
     <div class="stage rv" aria-hidden="true" id="stage"><div class="tilt" id="tilt">
@@ -300,7 +311,7 @@ h2.go .wd>span{transform:none}
 </section>
 </main>
 
-<footer><div class="w"><span>© <span id="y"></span> admepro. Powered by SocialFlow. Screens show sample data.</span><span><a href="/privacy.html">Privacy</a> · <a href="/terms.html">Terms</a></span></div></footer>
+<footer><div class="w"><span style="display:flex;align-items:center;gap:10px"><img src="/brand/socialflow/socialflow-wordmark-white.svg" alt="socialflow" style="height:16px;opacity:.9"> <span>by admepro · © <span id="y"></span> · Screens show sample data.</span></span><span><a href="/privacy.html">Privacy</a> · <a href="/terms.html">Terms</a></span></div></footer>
 <div class="lb" id="lb" role="dialog" aria-label="Screenshot preview"><img alt=""></div>
 <script>
 document.getElementById('y').textContent=new Date().getFullYear();
