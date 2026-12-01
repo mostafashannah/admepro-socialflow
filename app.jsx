@@ -26301,6 +26301,24 @@ function PortalMyProfile({isNamedUser, me, client, displayName}){
     </div>
   );
 }
+// Portal tabs (new design): a few main tabs, the rest under "More".
+function PortalTabs({items, view, setView}){
+  const MAIN=["dashboard","posts","tasks","inbox","leads"];
+  const main=items.filter(i=>MAIN.includes(i.key)); const more=items.filter(i=>!MAIN.includes(i.key));
+  const [open,setOpen]=useState(false); const ref=useRef(null);
+  useEffect(()=>{ if(!open) return; const f=e=>{ if(ref.current&&!ref.current.contains(e.target)) setOpen(false); }; document.addEventListener("mousedown",f); return ()=>document.removeEventListener("mousedown",f); },[open]);
+  const tab=(on)=>({height:36,padding:"0 12px",borderRadius:8,fontSize:13.5,fontWeight:on?600:500,whiteSpace:"nowrap",background:on?"#F3F3F3":"transparent",color:on?"#000":"#757575",display:"flex",alignItems:"center",gap:6});
+  const curMore=more.find(i=>i.key===view);
+  return (<>
+    {main.map(({key,label})=><button key={key} onClick={()=>setView(key)} style={tab(view===key)}>{label}</button>)}
+    {more.length>0&&<div ref={ref} style={{position:"relative"}}>
+      <button onClick={()=>setOpen(o=>!o)} style={tab(!!curMore)}>{curMore?curMore.label:"More"} <span style={{fontSize:10}}>▾</span></button>
+      {open&&<div style={{position:"absolute",top:42,left:0,minWidth:200,background:"#fff",border:"1px solid #E2E2E2",borderRadius:10,padding:6,zIndex:300,boxShadow:"0 8px 24px rgba(0,0,0,0.08)"}}>
+        {more.map(({key,label})=><button key={key} onClick={()=>{ setView(key); setOpen(false); }} style={{display:"block",width:"100%",textAlign:"left",padding:"9px 12px",borderRadius:6,fontSize:14,fontWeight:view===key?600:500,background:view===key?"#F3F3F3":"transparent",color:"#000"}}>{label}</button>)}
+      </div>}
+    </div>}
+  </>);
+}
 function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tasks=[],onAddTask,onUpdateTask,onAddPost,contract,wallpaper,onWallpaperChange,monthlyBriefs=[],onSubmitBrief,onSelfCreateBrief,messages=[],integrations=[],onSendReply,onApproveDraft,onDismissDraft,assets=[],onAddAsset,onUpdateAsset,onDeleteAsset,leads=[],comments=[],onAddComment,team=[],contactReports=[],onAddContactReportComment,brandingAssets,portalUser,portalUsers=[],onUpdatePortalUser}) {
   const {isMobile} = useResponsive();
   const [view,setView] = useState(()=>{
@@ -26438,9 +26456,7 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
           {/* Desktop nav */}
           {!isMobile&&(
             <div style={{display:"flex",alignItems:"center",gap:20}}>
-              {nbOn() ? navItems.map(({key,label})=>(
-                <button key={key} onClick={()=>setView(key)} style={{height:36,padding:"0 12px",borderRadius:8,fontSize:13.5,fontWeight:view===key?600:500,whiteSpace:"nowrap",background:view===key?"#F3F3F3":"transparent",color:view===key?"#000":"#757575"}}>{label}</button>
-              )) : navItems.map(({key,label})=>(
+              {nbOn() ? <PortalTabs items={navItems} view={view} setView={setView}/> : navItems.map(({key,label})=>(
                 <button key={key} onClick={()=>setView(key)} style={{fontSize:13,fontWeight:600,color:view===key?"var(--accent)":"var(--text2)",borderBottom:`2px solid ${view===key?"var(--accent)":"transparent"}`,padding:"4px 0",background:"none",border:"none",borderBottom:`2px solid ${view===key?"var(--accent)":"transparent"}`,cursor:"pointer",transition:"color 0.15s"}}>{label}</button>
               ))}
             </div>
