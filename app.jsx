@@ -11639,6 +11639,83 @@ function AdmSlot({id,idx,last,drag,over,setDrag,setOver,onMove,onDrop,children})
   );
 }
 
+// Account team: the health of MY clients, one big card per client.
+// Clients with a connected social platform are judged on publishing; clients without one on their overdue work.
+function MyClientHealthBoard({clients=[], posts=[], integrations=[], currentUser, setPage}) {
+  const {isMobile} = useResponsive();
+  const SOC = ["instagram","facebook","linkedin","tiktok","youtube","twitter","x"];
+  const today = new Date(); const todayStr = today.toISOString().slice(0,10);
+  const in7 = new Date(Date.now()+7*864e5).toISOString().slice(0,10); const thisM = todayStr.slice(0,7);
+  const mine = clients.filter(c=>(c.status==="active"||!c.status) && (c.account_manager_id===currentUser?.id || (c.account_manager_email&&c.account_manager_email===currentUser?.email)));
+  const rows = mine.map(c=>{
+    const cp = posts.filter(p=>!p.is_plan_parent && (p.client_id===c.id||p.client_name===c.name));
+    const ints = integrations.filter(i=>i.client_id===c.id && SOC.includes(i.app_key));
+    const okInts = ints.filter(i=>i.status==="active"&&i.last_run_status!=="error"), badInts = ints.filter(i=>!(i.status==="active"&&i.last_run_status!=="error"));
+    const open = cp.filter(p=>!["published","rejected","done","completed","cancelled"].includes(p.stage||""));
+    const overdue = open.filter(p=>p.due_date && String(p.due_date).slice(0,10)<todayStr);
+    const approval = cp.filter(p=>p.stage==="client_approval").length;
+    const pubM = cp.filter(p=>p.stage==="published" && String(p.published_at||p.scheduled_date||"").slice(0,7)===thisM).length;
+    const next7 = cp.filter(p=>["scheduled","approved"].includes(p.stage) && String(p.scheduled_date||"")>=todayStr && String(p.scheduled_date||"")<=in7).length;
+    const last = cp.filter(p=>p.stage==="published").map(p=>String(p.published_at||p.scheduled_date||"").slice(0,10)).sort().pop()||null;
+    const daysSince = last ? Math.floor((Date.now()-new Date(last+"T12:00:00"))/864e5) : null;
+    const connected = ints.length>0;
+    const issues = [];
+    if(overdue.length) issues.push(`${overdue.length} task${overdue.length!==1?"s":""} overdue`);
+    if(connected && next7===0) issues.push("Nothing scheduled next 7 days");
+    if(connected && daysSince!=null && daysSince>7) issues.push(`No post for ${daysSince} days`);
+    if(badInts.length) issues.push(`${badInts.length} platform${badInts.length!==1?"s":""} failing`);
+    const level = overdue.length>2||badInts.length ? "bad" : issues.length ? "warn" : "good";
+    return {c, ints, okInts, badInts, open:open.length, overdue, approval, pubM, next7, last, connected, issues, level};
+  }).sort((a,b)=>({bad:0,warn:1,good:2}[a.level]-{bad:0,warn:1,good:2}[b.level]) || b.overdue.length-a.overdue.length);
+  if(!mine.length) return null;
+  const COL = {bad:"#ef4444", warn:"#f59e0b", good:"#10b981"}, LBL = {bad:"Needs action", warn:"Watch", good:"On track"};
+  const counts = {bad:rows.filter(r=>r.level==="bad").length, warn:rows.filter(r=>r.level==="warn").length, good:rows.filter(r=>r.level==="good").length};
+  const stat = (n,l,c) => <div style={{flex:1,minWidth:0}}><p style={{fontSize:22,fontWeight:800,color:c||"var(--text)",lineHeight:1}}>{n}</p><p style={{fontSize:10.5,color:"var(--text3)",fontWeight:600,marginTop:4,textTransform:"uppercase",letterSpacing:".04em"}}>{l}</p></div>;
+  return (
+    <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:18,padding:isMobile?16:22}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap",marginBottom:18}}>
+        <div>
+          <h3 style={{fontFamily:"'Montserrat',sans-serif",fontWeight:800,fontSize:20}}>My clients' health</h3>
+          <p style={{fontSize:13,color:"var(--text3)",marginTop:2}}>{mine.length} client{mine.length!==1?"s":""} you manage · worst first</p>
+        </div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+          {["bad","warn","good"].map(k=><span key={k} style={{display:"inline-flex",alignItems:"center",gap:6,padding:"6px 12px",borderRadius:99,background:COL[k]+"18",color:COL[k],fontSize:12,fontWeight:800}}><span style={{width:8,height:8,borderRadius:"50%",background:COL[k]}}/>{counts[k]} {LBL[k]}</span>)}
+        </div>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:isMobile?"1fr":"repeat(auto-fill,minmax(310px,1fr))",gap:14}}>
+        {rows.map(r=>(
+          <div key={r.c.id} onClick={()=>setPage&&setPage("clients")} data-clickable style={{cursor:"pointer",borderRadius:16,border:"1px solid var(--border)",borderTop:`4px solid ${COL[r.level]}`,background:"var(--surface2)",padding:16,display:"flex",flexDirection:"column",gap:12}}>
+            <div style={{display:"flex",alignItems:"center",gap:12}}>
+              <div style={{width:44,height:44,borderRadius:12,background:COL[r.level]+"22",color:COL[r.level],display:"flex",alignItems:"center",justifyContent:"center",fontWeight:800,fontSize:15,flexShrink:0,overflow:"hidden"}}>
+                {r.c.logo_url?<img src={r.c.logo_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:(r.c.name||"?").split(/\s+/).map(w=>w[0]).slice(0,2).join("").toUpperCase()}
+              </div>
+              <div style={{flex:1,minWidth:0}}>
+                <p style={{fontWeight:800,fontSize:16,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{r.c.name}</p>
+                <div style={{display:"flex",gap:4,marginTop:4,flexWrap:"wrap"}}>
+                  {r.connected ? r.ints.map(i=>{ const ok = r.okInts.includes(i); return <span key={i.id} title={ok?"Connected":"Connection failing"} style={{fontSize:9,fontWeight:800,padding:"2px 6px",borderRadius:6,background:ok?"#10b98118":"#f59e0b22",color:ok?"#10b981":"#b45309"}}>{(PLT_ABBR&&PLT_ABBR[i.app_key])||i.app_key.toUpperCase()}</span>; })
+                    : <span style={{fontSize:10,fontWeight:700,color:"var(--text3)"}}>No platforms connected · tracked by tasks</span>}
+                </div>
+              </div>
+              <span style={{fontSize:10,fontWeight:800,padding:"4px 9px",borderRadius:99,background:COL[r.level],color:"#fff",flexShrink:0}}>{LBL[r.level]}</span>
+            </div>
+            <div style={{display:"flex",gap:10,padding:"12px 0",borderTop:"1px solid var(--border)",borderBottom:"1px solid var(--border)"}}>
+              {r.connected ? <>{stat(r.pubM,"Published (month)")}{stat(r.next7,"Next 7 days",r.next7?undefined:"#ef4444")}</> : <>{stat(r.open,"Open tasks")}</>}
+              {stat(r.overdue.length,"Overdue",r.overdue.length?"#ef4444":undefined)}
+              {stat(r.approval,"With client",r.approval?"#ec4899":undefined)}
+            </div>
+            {r.issues.length ? (
+              <div style={{display:"flex",flexDirection:"column",gap:5}}>
+                {r.issues.map((t,k)=><p key={k} style={{fontSize:12.5,fontWeight:700,color:COL[r.level]}}>● {t}</p>)}
+                {r.overdue.slice(0,3).map(p=><p key={p.id} style={{fontSize:12,color:"var(--text2)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>↳ {p.title} <span style={{color:"var(--text3)"}}>· due {String(p.due_date).slice(5,10)}</span></p>)}
+              </div>
+            ) : <p style={{fontSize:12.5,fontWeight:700,color:COL.good}}>✓ All good{r.last?` · last post ${r.last.slice(5)}`:""}</p>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function AdminControlCenter({data, setPage, onDecideLeaveRequest, onOpenPost, onlineEmails, onlineClients=[], viewer=null}) {
   const isDirector = viewer?.role==="account_director"; // same centre, no finance, only her own approvals
   // Sections can be rearranged (drag the ⠿ handle, or use ▲▼ on touch screens); the order is remembered on this device.
@@ -12279,9 +12356,11 @@ No markdown, no explanation.`;
       </div>
 
       {/* ════ OVERVIEW TAB ════ */}
+      {tab==="overview"&&currentUser?.role==="account_director"&&<div style={{marginBottom:16}}><MyClientHealthBoard clients={clients} posts={posts} integrations={data.integrations||[]} currentUser={currentUser} setPage={setPage}/></div>}
       {tab==="overview"&&(isAdmin||currentUser?.role==="account_director")&&<AdminControlCenter viewer={currentUser} data={{...data, appSettings}} setPage={setPage} onDecideLeaveRequest={onDecideLeaveRequest} onOpenPost={onOpenPost} onlineEmails={liveMemberEmails} onlineClients={liveClients}/>}
       {!isAdmin&&currentUser?.role!=="account_director"&&(
         <div style={{display:"flex",flexDirection:"column",gap:16}}>
+          {["account_manager","account_executive"].includes(currentUser?.role)&&<MyClientHealthBoard clients={clients} posts={posts} integrations={data.integrations||[]} currentUser={currentUser} setPage={setPage}/>}
           <LeaderApprovals posts={data.posts} team={team} currentUser={currentUser} onOpen={onOpenPost}/>
           <TeamLeaderInsights data={data} team={team} currentUser={currentUser} onOpen={onOpenPost} setPage={setPage}/>
           {/* A vacation/WFH/personal-leave request used to only ever surface
