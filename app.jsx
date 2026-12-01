@@ -54856,7 +54856,7 @@ RULES:
                 onExecuteAction={handleActionBtnHome}/>
             ))}
             {typing&&<ChatMessage isTyping/>}
-            <div ref={messagesEndRef}/>
+            <div style={{height:isMobile?150:24,flexShrink:0}}/><div ref={messagesEndRef}/>
           </>
         )}
       </div>
