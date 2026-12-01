@@ -74,7 +74,7 @@ if ($indexHtml && preg_match('/\/app\.js\?v=\d+/', $indexHtml, $m)) $appJsTag = 
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover"/>
-<meta name="theme-color" content="#d90b2c"/>
+<meta name="theme-color" content="#000000"/>
 <title><?= htmlspecialchars($pageTitle) ?></title>
 <meta name="description" content="<?= htmlspecialchars($pageDescription) ?>"/>
 <meta name="robots" content="index, follow"/>
@@ -90,14 +90,15 @@ if ($indexHtml && preg_match('/\/app\.js\?v=\d+/', $indexHtml, $m)) $appJsTag = 
 <meta name="twitter:title" content="<?= htmlspecialchars($pageTitle) ?>"/>
 <meta name="twitter:description" content="<?= htmlspecialchars($pageDescription) ?>"/>
 
-<link rel="icon" href="/careers-icons/favicon-32.png?v=2" sizes="32x32" type="image/png"/>
-<link rel="icon" href="/careers-icons/icon-192.png?v=2" sizes="192x192" type="image/png"/>
-<link rel="apple-touch-icon" href="/careers-icons/apple-touch-icon.png?v=2"/>
+<link rel="icon" href="/sf-favicon-32.png?v=4" sizes="32x32" type="image/png"/>
+<link rel="icon" href="/sf-favicon.svg?v=4" type="image/svg+xml"/>
+<link rel="icon" href="/icon-192.png?v=3" sizes="192x192" type="image/png"/>
+<link rel="apple-touch-icon" href="/sf-touch-180.png?v=4"/>
 <link rel="manifest" href="/manifest.json"/>
 <link rel="preconnect" href="https://unpkg.com" crossorigin>
 <link rel="preload" as="script" href="<?= htmlspecialchars($appJsTag) ?>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800&family=DM+Sans:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
 <!-- JSON-LD — one JobPosting per open role, the format Google for Jobs
      and AI answer engines/agents parse directly, without needing to
@@ -156,7 +157,7 @@ img{max-width:100%;display:block}
 <div id="root">
   <!-- Real, crawlable content — replaced by the React app once app.js
        mounts, for visitors with JavaScript. -->
-  <div id="seo-loader" aria-hidden="true"><img src="/careers-icons/icon-192.png?v=2" alt=""/><div class="bar"></div></div>
+  <div id="seo-loader" aria-hidden="true"><img src="/sf-favicon.svg?v=4" alt=""/><div class="bar"></div></div>
   <noscript><style>#seo-loader{display:none}</style></noscript>
   <script>setTimeout(function(){var l=document.getElementById("seo-loader");if(l)l.style.display="none";},10000);</script>
   <div id="seo-content">

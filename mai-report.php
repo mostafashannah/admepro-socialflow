@@ -79,14 +79,14 @@ function mrPage(): string {
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#d90b2c">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#000000"><link rel="icon" type="image/png" sizes="32x32" href="/sf-favicon-32.png?v=4"><link rel="icon" href="/sf-favicon.svg?v=4" type="image/svg+xml"><link rel="apple-touch-icon" href="/sf-touch-180.png?v=4"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <title>Your report · Mai</title>
 <style>
-:root{--bg:#f6f5f3;--card:#fff;--text:#1c1b1a;--muted:#78746e;--line:#e7e4df;--accent:#d90b2c;--ok:#12a150;--okbg:#e6f6ec;--no:#d97706;--nobg:#fdf1de}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1117;--card:#181b23;--text:#f1efec;--muted:#9a968f;--line:#2a2e38;--okbg:#10301f;--nobg:#3a2a0e}}
-*{box-sizing:border-box}html,body{margin:0}body{background:var(--bg);color:var(--text);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+:root{--bg:#F6F6F6;--card:#fff;--text:#1c1b1a;--muted:#78746e;--line:#EEEEEE;--accent:#000;--ok:#05944F;--okbg:#E6F2EC;--no:#8A5A00;--nobg:#FFF3D9}
+
+*{box-sizing:border-box}html,body{margin:0}body{background:var(--bg);color:var(--text);font:16px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;min-height:100vh}
 .wrap{max-width:560px;margin:0 auto;padding:16px 16px 40px}
-.top{display:flex;align-items:center;gap:10px;padding:6px 0 14px}.logo{width:34px;height:34px;border-radius:10px;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:800}
+.top{display:flex;align-items:center;gap:10px;padding:6px 0 14px}.logo{width:34px;height:34px;border-radius:10px;background:#000 url(/sf-favicon.svg) center/100% no-repeat;color:transparent;display:grid;place-items:center;font-weight:800}
 .top b{font-size:15px}.top small{display:block;color:var(--muted);font-size:12px}
 .bar{height:6px;background:var(--line);border-radius:99px;overflow:hidden;margin:2px 0 6px}.bar i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .3s}
 .count{font-size:12px;color:var(--muted);margin-bottom:12px}

@@ -26,14 +26,14 @@ $T = $ar ? [
 ];
 $SERVICES = ["Social Media Management","Paid Advertising","Branding & Design","Content Creation","Video Production","Website Development","Influencer Marketing","Email Marketing","Consulting / Strategy"];
 function page($T, $body, $e) {
-    echo '<!doctype html><html lang="' . ($T['dir'] === 'rtl' ? 'ar' : 'en') . '" dir="' . $T['dir'] . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>' . $e($T['title']) . ' · admepro</title>'
-       . '<style>*{box-sizing:border-box}body{margin:0;background:#f6f6f7;font-family:"Montserrat",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#17171a;line-height:1.5}.w{max-width:620px;margin:0 auto;padding:20px 16px 50px}'
-       . '.logo{font-weight:800;font-size:22px;letter-spacing:-.02em;margin:6px 0 18px}.logo i{color:#d90b2c;font-style:normal}.card{background:#fff;border:1px solid #e8e8ec;border-radius:18px;padding:22px}'
+    echo '<!doctype html><html lang="' . ($T['dir'] === 'rtl' ? 'ar' : 'en') . '" dir="' . $T['dir'] . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="icon" type="image/png" sizes="32x32" href="/sf-favicon-32.png?v=4"><link rel="icon" href="/sf-favicon.svg?v=4" type="image/svg+xml"><link rel="apple-touch-icon" href="/sf-touch-180.png?v=4"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"><title>' . $e($T['title']) . ' · admepro</title>'
+       . '<style>*{box-sizing:border-box}body{margin:0;background:#fff;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#17171a;line-height:1.5}.w{max-width:620px;margin:0 auto;padding:20px 16px 50px}'
+       . '.logo{font-weight:800;font-size:22px;letter-spacing:-.02em;margin:6px 0 18px}.logo i{color:#000;font-style:normal}.card{background:#fff;border:1px solid #e8e8ec;border-radius:14px;padding:22px}'
        . 'h1{font-size:21px;margin:0 0 6px}p.i{color:#5b5b66;margin:0 0 18px;font-size:14px}label{display:block;font-weight:700;font-size:13px;margin:16px 0 6px}'
        . 'input[type=text],select,textarea{width:100%;font:inherit;font-size:15px;padding:11px 12px;border:1px solid #d9d9df;border-radius:12px;background:#fff;color:inherit}textarea{min-height:84px;resize:vertical}'
        . '.chips{display:flex;flex-wrap:wrap;gap:8px}.chips label{display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:600;font-size:13px;border:1px solid #d9d9df;border-radius:99px;padding:7px 12px;cursor:pointer}'
-       . 'button{margin-top:22px;width:100%;font:inherit;font-weight:800;font-size:16px;padding:13px;border:0;border-radius:12px;background:#d90b2c;color:#fff;cursor:pointer}a.sw{font-size:13px;color:#5b5b66}.hp{position:absolute;left:-9999px}</style></head><body><div class="w">'
-       . '<div class="logo">admepro<i>.</i></div>' . $body . '</div></body></html>';
+       . 'button{margin-top:22px;width:100%;font:inherit;font-weight:800;font-size:16px;padding:13px;border:0;border-radius:8px;background:#000;color:#fff;cursor:pointer}a.sw{font-size:13px;color:#5b5b66}.hp{position:absolute;left:-9999px}</style></head><body><div class="w">'
+       . '<div class="logo"><img src="/brand/socialflow/socialflow-wordmark-black.svg" alt="socialflow" style="height:22px;vertical-align:middle"> <span style="font-weight:500;font-size:13px;color:#757575">by admepro</span></div>' . $body . '</div></body></html>';
 }
 if (!$leadId) { http_response_code(404); page($T, '<div class="card"><p>' . $e($T['bad']) . '</p></div>', $e); exit; }
 $pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
