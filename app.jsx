@@ -16540,7 +16540,11 @@ function TasksPage({posts,projects,team,onPostClick,onAdd,clientTasks=[],onUpdat
           <span style={{width:1,height:22,background:"#E2E2E2",margin:"0 4px",flexShrink:0}}/>
           {[["kanban","Board"],["list","List"],["calendar","Calendar"]].map(([v,l])=><button key={v} onClick={()=>setView(v)} style={pl(view===v)}>{l}</button>)}
           <span style={{width:1,height:22,background:"#E2E2E2",margin:"0 4px",flexShrink:0}}/>
-          <button onClick={()=>setShowMoreFilters(v=>!v)} style={pl(showMoreFilters||extraActive>0||stageF!=="all")}>Filters{(extraActive+(stageF!=="all"?1:0))>0?` · ${extraActive+(stageF!=="all"?1:0)}`:""}</button>
+          <NbFilterButton filters={[
+            {key:"stage",label:"Stage",value:stageF,onChange:setStageF,options:[["all","All stages"],["__review","Waiting internal review"],...STAGES.map(x=>[x.key,x.label])]},
+            {key:"client",label:"Client",value:clientF,onChange:setClientF,options:[["all","All clients"],...allClients.map(c=>[c,c])]},
+            {key:"assignee",label:"Assignee",value:assigneeF,onChange:setAssigneeF,options:[["all","Everyone"],...team.map(t=>[t.email,t.name])]},
+            {key:"platform",label:"Platform",value:platF,onChange:setPlatF,options:[["all","All platforms"],...PLATFORMS.map(x=>[x,x])]}]}/>
           <NbExpandSearch value={search} onChange={setSearch} placeholder="Search posts…" width={220} pageSearch/>
         </NbHeaderSlot>); })() : <>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
@@ -31236,7 +31240,12 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
               </button>; })}
           </div>
           {NBL&&<NbHeaderSlot>
-            <button onClick={()=>setNbLeadF(v=>!v)} style={{height:36,padding:"0 14px",borderRadius:99,fontSize:13,fontWeight:600,whiteSpace:"nowrap",flexShrink:0,background:(nbLeadF||[sourceF!=="all",assigneeF!=="all",countryF!=="all",industryF!=="all",qualF!=="all"].filter(Boolean).length)?"#000":"#F3F3F3",color:(nbLeadF||[sourceF!=="all",assigneeF!=="all",countryF!=="all",industryF!=="all",qualF!=="all"].filter(Boolean).length)?"#fff":"#000"}}>Filters{[sourceF!=="all",assigneeF!=="all",countryF!=="all",industryF!=="all",qualF!=="all"].filter(Boolean).length?` · ${[sourceF!=="all",assigneeF!=="all",countryF!=="all",industryF!=="all",qualF!=="all"].filter(Boolean).length}`:""}</button>
+            <NbFilterButton filters={[
+              {key:"assignee",label:"Assignee",value:assigneeF,onChange:setAssigneeF,options:[["all","Everyone"],...(team||[]).filter(t=>["account_manager","account_director","account_executive","business_development"].includes(t.role)).map(t=>[t.email,t.name])]},
+              {key:"country",label:"Country",value:countryF,onChange:setCountryF,options:[["all","All countries"],...LEAD_COUNTRIES.map(c=>[c,c])]},
+              {key:"qual",label:"Qualification",value:qualF,onChange:setQualF,options:[["all","Any"],["qualified","Qualified"],["maybe","Needs info"],["not_qualified","Not qualified"],["unrated","Not checked yet"]]},
+              {key:"industry",label:"Industry",value:industryF,onChange:setIndustryF,options:[["all","All industries"],...industryOptions.map(x=>[x,x])]},
+              {key:"source",label:"Source",value:sourceF,onChange:setSourceF,options:[["all","All sources"],...LEAD_GROUPS.map(g=>["group:"+g.key,g.label]),...chRows.map(([k])=>[k,k])]}]}/>
             <NbExpandSearch value={search} onChange={setSearch} placeholder="Search leads…" width={220} pageSearch/>
           </NbHeaderSlot>}
           <div style={{display:NBL&&!nbLeadF?"none":"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
@@ -38650,6 +38659,40 @@ function NbExpandSearch({value, onChange, placeholder="Search…", width=260, on
   ) : (
     <button onClick={()=>setOpen(true)} title={placeholder} style={{width:40,height:40,borderRadius:8,background:"#F3F3F3",display:"flex",alignItems:"center",justifyContent:"center",color:"#000",flexShrink:0}}><Ico d={Icons.search} size={16}/></button>
   );
+}
+// Advanced filter (new design): one button opens a panel with every filter;
+// active filters show as removable chips beside it in the header.
+// filters: [{key,label,value,allValue:"all",options:[[value,label],...],onChange}]
+function NbFilterButton({filters, onClear}){
+  const [open,setOpen]=useState(false); const [pos,setPos]=useState(null); const btn=useRef(null);
+  const active=filters.filter(f=>f.value!==(f.allValue??"all"));
+  const toggle=()=>{ if(!open&&btn.current){ const r=btn.current.getBoundingClientRect(); setPos({top:r.bottom+8,left:Math.min(r.left,window.innerWidth-340)}); } setOpen(o=>!o); };
+  useEffect(()=>{ if(!open) return; const f=e=>{ if(!e.target.closest||(!e.target.closest(".nb-fpanel")&&!btn.current?.contains(e.target))) setOpen(false); }; document.addEventListener("mousedown",f); return ()=>document.removeEventListener("mousedown",f); },[open]);
+  const lab=f=>{ const o=(f.options||[]).find(o=>String(o[0])===String(f.value)); return o?o[1]:f.value; };
+  return (<>
+    <button ref={btn} onClick={toggle} style={{height:36,padding:"0 14px",borderRadius:99,fontSize:13,fontWeight:600,whiteSpace:"nowrap",flexShrink:0,display:"flex",alignItems:"center",gap:6,background:open||active.length?"#000":"#F3F3F3",color:open||active.length?"#fff":"#000"}}>
+      <Ico d={Icons.funnel} size={13} stroke="currentColor"/>Filters{active.length?` · ${active.length}`:""}
+    </button>
+    {active.map(f=>(
+      <span key={f.key} style={{height:32,display:"inline-flex",alignItems:"center",gap:6,padding:"0 6px 0 12px",borderRadius:99,background:"#F3F3F3",fontSize:12.5,fontWeight:500,whiteSpace:"nowrap",flexShrink:0}}>
+        <span style={{color:"#757575"}}>{f.label}:</span><b style={{fontWeight:600}}>{lab(f)}</b>
+        <button onClick={()=>f.onChange(f.allValue??"all")} title="Remove" style={{width:20,height:20,borderRadius:99,display:"flex",alignItems:"center",justifyContent:"center",color:"#545454",fontSize:14}}>×</button>
+      </span>))}
+    {open&&pos&&ReactDOM.createPortal(
+      <div className="nb-fpanel" style={{position:"fixed",top:pos.top,left:pos.left,width:320,background:"#fff",border:"1px solid #E2E2E2",borderRadius:12,padding:16,zIndex:2000,boxShadow:"0 12px 32px rgba(0,0,0,0.10)",fontFamily:"Inter,sans-serif"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}><b style={{fontSize:15}}>Filters</b>{active.length>0&&<button onClick={()=>{onClear?onClear():filters.forEach(f=>f.onChange(f.allValue??"all"));}} style={{fontSize:13,fontWeight:600,color:"#276EF1"}}>Clear all</button>}</div>
+        <div style={{display:"flex",flexDirection:"column",gap:12}}>
+          {filters.map(f=>(
+            <label key={f.key} style={{display:"flex",flexDirection:"column",gap:5}}>
+              <span style={{fontSize:12,fontWeight:600,color:"#545454"}}>{f.label}</span>
+              <select value={f.value} onChange={e=>f.onChange(e.target.value)} style={{height:40,borderRadius:8,background:"#F3F3F3",border:"none",padding:"0 10px",fontSize:14,color:"#000",outline:"none"}}>
+                {(f.options||[]).map(o=><option key={o[0]} value={o[0]}>{o[1]}</option>)}
+              </select>
+            </label>))}
+        </div>
+        <button onClick={()=>setOpen(false)} style={{marginTop:16,width:"100%",height:40,borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14}}>Done</button>
+      </div>, document.body)}
+  </>);
 }
 // Pages put their filters into the top bar with this (new design only).
 function NbHeaderSlot({children}){
