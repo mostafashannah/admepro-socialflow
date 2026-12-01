@@ -3886,8 +3886,31 @@ img[src="/favicon.svg"]{content:url(/brand/socialflow/socialflow-icon.svg);borde
 .sidebar-nav-btn:not(.is-active):hover{background:#F3F3F3!important}
 .stat-card-label{text-transform:none!important;letter-spacing:0!important;font-size:13px!important;font-weight:500!important}
 `;
+const NB_DARK_CSS = `
+:root{--bg:#0B0B0B;--surface:#141414;--surface2:#1F1F1F;--border:#2A2A2A;--border2:#333333;--text:#FFFFFF;--text2:#B3B3B3;--text3:#8A8A8A;--accent:#3A3A3A;--accent2:#3A3A3Add;--accentbg:#262626}
+html,body{background:#0B0B0B!important;color:#fff}
+[style*="background: rgb(255, 255, 255)"]{background:#141414!important}
+[style*="background-color: rgb(255, 255, 255)"]{background-color:#141414!important}
+[style*="background: rgb(243, 243, 243)"],[style*="background: rgb(246, 246, 246)"],[style*="background: rgb(238, 238, 238)"],[style*="background: rgb(234, 234, 234)"],[style*="background: rgb(250, 250, 250)"],[style*="background: rgb(226, 226, 226)"]{background:#232323!important}
+[style*="background-color: rgb(243, 243, 243)"],[style*="background-color: rgb(246, 246, 246)"],[style*="background-color: rgb(238, 238, 238)"],[style*="background-color: rgb(234, 234, 234)"],[style*="background-color: rgb(250, 250, 250)"],[style*="background-color: rgb(226, 226, 226)"]{background-color:#232323!important}
+[style^="color: rgb(0, 0, 0)"],[style*="; color: rgb(0, 0, 0)"]{color:#fff!important}
+[style*="color: rgb(84, 84, 84)"]{color:#B3B3B3!important}[style*="color: rgb(117, 117, 117)"]{color:#8A8A8A!important}
+[style*="background: rgb(0, 0, 0)"],[style*="background-color: rgb(0, 0, 0)"]{background:#fff!important;color:#000!important}
+[style*="background: rgb(0, 0, 0)"] *,[style*="background-color: rgb(0, 0, 0)"] *{color:#000!important;stroke:#000}
+[style*="border: 1px solid rgb(238, 238, 238)"],[style*="border: 1px solid rgb(226, 226, 226)"],[style*="solid rgb(243, 243, 243)"]{border-color:#2A2A2A!important}
+[style*="border-top: 1px solid rgb(238, 238, 238)"],[style*="border-top: 1px solid rgb(243, 243, 243)"],[style*="border-left: 1px solid rgb(238, 238, 238)"],[style*="border-bottom: 1px solid rgb(238, 238, 238)"]{border-color:#2A2A2A!important}
+.sidebar-nav-btn.is-active,.sidebar-nav-btn.is-active:hover{background:#fff!important;color:#000!important}
+.sidebar-nav-btn.is-active svg{stroke:#000!important}
+.sidebar-nav-btn:not(.is-active):hover{background:#1F1F1F!important}
+img[src*="wordmark-black"],img[src*="socialflow-by-admepro-black"]{filter:invert(1)}
+.card,.card-flat,.stat-card,.sf-card{background:#141414!important;border-color:#2A2A2A!important}
+input,select,textarea{color:#fff}
+.nb-tlb,.nb-tlb *{color:#000!important}
+.nb-strip>div+div{border-left-color:#2A2A2A}
+`;
 const GStyle = ({wallpaper="dark", accentColor="#d90b2c", photoIsDark=true}) => {
-  const NB = nbOn(); if(NB){ wallpaper="light"; accentColor="#000000";  }
+  const NB = nbOn(); const NBD = NB && wallpaper!=="light" && wallpaper!=="soft"; if(NB){ wallpaper="light"; accentColor="#000000";  }
+  try{ document.documentElement.classList.toggle("nb-dark", !!NBD); }catch(_){}
   const wp = getWallpaperVars(wallpaper, photoIsDark);
   const bg = getWallpaperBg(wallpaper, photoIsDark);
   const cssVars = Object.entries(wp).map(([k,v])=>`${k}:${v}`).join(";");
@@ -4209,6 +4232,7 @@ const GStyle = ({wallpaper="dark", accentColor="#d90b2c", photoIsDark=true}) => 
     .sidebar-nav-btn .sf-pin{opacity:0;transition:opacity .12s}
     .sidebar-nav-btn:hover .sf-pin,.sidebar-nav-btn .sf-pin.on{opacity:1}
   ${NB?NB_CSS:""}
+  ${NBD?NB_DARK_CSS:""}
 `}</style>
 );};
 
