@@ -186,6 +186,22 @@ h2.go .wd>span{transform:none}
 .step.on h3:before,.step h3:before{content:"";display:inline-block;width:8px;height:8px;border-radius:99px;background:var(--g3);margin-right:10px;vertical-align:middle;transition:background .3s}
 .step.on h3:before{background:var(--blue)}
 .rail i,.rail span{background:var(--blue)!important}
+/* Everything included — bento grid */
+#included .cards{display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:auto;gap:16px}
+#included .card{border:1px solid var(--g2);border-radius:16px;background:#fff;display:flex;flex-direction:column}
+#included .card:nth-child(1){grid-column:span 2;grid-row:span 2}
+#included .card:nth-child(4),#included .card:nth-child(7){grid-column:span 2}
+#included .card .tx{padding:20px 22px 0;order:-1}
+#included .card h3{font-size:17px;display:flex;align-items:center;gap:8px}
+#included .card h3:before{content:"";width:8px;height:8px;border-radius:99px;background:var(--blue);flex-shrink:0}
+#included .card:nth-child(4n+2) h3:before{background:var(--green)}#included .card:nth-child(4n+3) h3:before{background:var(--amber)}#included .card:nth-child(4n+4) h3:before{background:#000}
+#included .card p{font-size:14px;margin-top:2px}
+#included .card .pv{margin:16px 0 0 22px;border:1px solid var(--g2);border-right:0;border-bottom:0;border-radius:12px 0 0 0;aspect-ratio:auto;height:200px;flex:1}
+#included .card:nth-child(1) .pv{height:auto;min-height:420px}
+#included .card .pv img{filter:none!important;object-fit:cover;object-position:top left;height:100%}
+#included .card:hover .pv img{transform:scale(1.02)}
+@media(max-width:1000px){#included .cards{grid-template-columns:1fr 1fr}#included .card:nth-child(1){grid-row:auto}#included .card:nth-child(1) .pv{min-height:260px}}
+@media(max-width:640px){#included .cards{grid-template-columns:1fr}#included .card:nth-child(n){grid-column:auto}}
 </style>
 </head>
 <body>
@@ -258,7 +274,7 @@ h2.go .wd>span{transform:none}
 
 <section id="included" class="gray">
   <div class="w">
-    <div class="sh rv"><h2>Everything included</h2><p class="lead">Part of every admepro package. Hover a card to see it in colour, click to see it full size.</p></div>
+    <div class="sh rv"><h2>Everything included</h2><p class="lead">Part of every admepro package. Click any screen to see it full size.</p></div>
     <div class="cards rv">
       <article class="card"><div class="pv"><img src="/features-img/p_approve.webp?v=4" alt="Approvals" loading="lazy"></div><div class="tx"><h3>Content approvals</h3><p>Approve or comment on every post before it's published.</p></div></article>
       <article class="card"><div class="pv"><img src="/features-img/calendar.webp?v=4" alt="Content calendar" loading="lazy"></div><div class="tx"><h3>Content calendar</h3><p>See what goes out, when and where, weeks ahead.</p></div></article>
