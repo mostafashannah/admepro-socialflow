@@ -3806,7 +3806,8 @@ const getWallpaperBg = (key, isDark=true) => {
 // GLOBAL STYLES (wallpaper-aware)
 // ════════════════════════════════════════════════════════════════
 // New brand (beta): on only for the account that switched it on, in this browser.
-function nbOn(){ try{ const e=localStorage.getItem("sf_nb"); if(!e) return false; const imp=JSON.parse(localStorage.getItem("sf_impersonator")||"null"); if(imp&&imp.email===e) return true; const u=JSON.parse(localStorage.getItem("sf_user")||"null"); return !(u&&u.email) || u.email===e; }catch(_){ return false; } }
+// New design is live for everyone. An admin can still switch back to the old look in this browser (sf_nb_off).
+function nbOn(){ try{ return localStorage.getItem("sf_nb_off")!=="1"; }catch(_){ return true; } }
 const NB_CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
 :root{--accent:#000000;--accent2:#000000dd;--accentbg:#F3F3F3;--bg:#FFFFFF;--surface:#FFFFFF;--surface2:#F6F6F6;--border:#EEEEEE;--border2:#E2E2E2;--text:#000000;--text2:#545454;--text3:#757575;
@@ -39066,7 +39067,7 @@ function UserMenu({currentUser, userProfile, dark, setDark, onNavigate, onLogout
     ...(isAdmin?[{label:"Settings", ico:Icons.settings, action:()=>{ setOpen(false); onNavigate("settings"); }}]:[]),
     {divider:true},
     ...(nbOn()?[]:[{label:isDarkMode?" Light Mode":" Dark Mode", ico:isDarkMode?Icons.sun:Icons.moon, action:handleToggleDark}]),
-    ...(isAdmin?[{label:nbOn()?"New design (beta): ON":"New design (beta): off", ico:Icons.sparkle||Icons.star||Icons.settings, action:()=>{ setOpen(false); try{ if(nbOn()) localStorage.removeItem("sf_nb"); else localStorage.setItem("sf_nb", currentUser?.email||""); }catch(_){} window.location.reload(); }}]:[]),
+    ...(isAdmin?[{label:nbOn()?"Switch to old design":"Switch to new design", ico:Icons.sparkle||Icons.star||Icons.settings, action:()=>{ setOpen(false); try{ if(nbOn()) localStorage.setItem("sf_nb_off","1"); else localStorage.removeItem("sf_nb_off"); }catch(_){} window.location.reload(); }}]:[]),
     {divider:true},
     {label:"Logout", ico:Icons.logout, color:"#ef4444", action:()=>{ setOpen(false); onLogout(); }},
   ];
