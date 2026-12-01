@@ -53839,7 +53839,7 @@ RULES:
           <div style={{display:"flex",alignItems:"center",gap:7,flex:1}}>
             {!nbOn()&&<img src="/favicon.svg" width={20} height={20} style={{borderRadius:6,flexShrink:0}} alt="Pro"/>}
             <span style={{fontFamily:nbOn()?"inherit":"'Montserrat',sans-serif",fontWeight:nbOn()?700:800,fontSize:nbOn()?15:14,color:"var(--text)"}}>Pro</span>
-            {nbOn()&&<span style={{fontSize:13,color:"#757575",marginLeft:4}}>Your agency assistant · also on WhatsApp</span>}
+            {nbOn()&&<span style={{fontSize:11.5,color:"#A6A6A6",marginLeft:4}}>Your agency assistant · also on WhatsApp</span>}
           </div>
         )}
         {isMobile && <div style={{flex:1}}/>}
@@ -53901,7 +53901,7 @@ RULES:
       {NBPRO&&nbList&&(
         <div style={{position:"absolute",inset:0,background:"#fff",zIndex:150,overflowY:"auto"}}>
           <div style={{position:"sticky",top:0,zIndex:2,height:57,borderBottom:"1px solid #EEEEEE",background:"#fff",display:"flex",alignItems:"center",gap:12,padding:"0 32px"}}>
-            <b style={{fontSize:15}}>Pro chats</b><span style={{color:"#757575",fontSize:13}}>Your agency assistant · also on WhatsApp</span>
+            <b style={{fontSize:15}}>Pro chats</b><span style={{color:"#A6A6A6",fontSize:11.5}}>Your agency assistant · also on WhatsApp</span>
             <span style={{flex:1}}/>
             <button onClick={()=>{ startNewChat(); setNbList(false); }} style={{height:40,padding:"0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14}}>+ New chat</button>
           </div>
