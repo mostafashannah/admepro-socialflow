@@ -3819,6 +3819,7 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
+img[src="/favicon.svg"]{content:url(/brand/socialflow/socialflow-icon.svg);border-radius:0!important}
 [style*="background: rgb(16, 185, 129)"],[style*="background-color: rgb(16, 185, 129)"],[style*="background: rgb(34, 197, 94)"],[style*="background-color: rgb(34, 197, 94)"],[style*="background: rgb(22, 163, 74)"],[style*="background-color: rgb(22, 163, 74)"],[style*="background: rgb(5, 150, 105)"],[style*="background-color: rgb(5, 150, 105)"]{background-color:#05944F!important}
 [style^="color: rgb(16, 185, 129)"],[style*="; color: rgb(16, 185, 129)"],[style^="color: rgb(34, 197, 94)"],[style*="; color: rgb(34, 197, 94)"],[style^="color: rgb(22, 163, 74)"],[style*="; color: rgb(22, 163, 74)"],[style^="color: rgb(5, 150, 105)"],[style*="; color: rgb(5, 150, 105)"]{color:#05944F!important}
 [style*="border-color: rgb(16, 185, 129)"],[style*="solid rgb(16, 185, 129)"],[style*="border-color: rgb(34, 197, 94)"],[style*="solid rgb(34, 197, 94)"],[style*="border-color: rgb(22, 163, 74)"],[style*="solid rgb(22, 163, 74)"],[style*="border-color: rgb(5, 150, 105)"],[style*="solid rgb(5, 150, 105)"]{border-color:#05944F!important}
@@ -53759,7 +53760,7 @@ RULES:
     <div style={{display:"flex",flexDirection:"column",height:"100%",background:"var(--bg)",minHeight:0,...(isMobile?{minWidth:0,width:"100%",maxWidth:"100vw",overflowX:"hidden"}:{})}}>
 
       {/* ── Top bar: client selector + mode toggle (pinned, never scrolls with the chat) ── */}
-      <div style={{padding:isMobile?"6px 14px":"10px 18px",borderBottom:isMobile?"none":"1px solid var(--border)",display:"flex",alignItems:"center",gap:isMobile?8:8,flexShrink:0,background:isMobile?"transparent":"var(--surface)",position:"sticky",top:0,zIndex:5}}>
+      <div style={{padding:isMobile?"6px 14px":"10px 18px",borderBottom:isMobile?"none":"1px solid var(--border)",display:"flex",...(nbOn()&&!isMobile?{height:57,padding:"0 18px"}:{}),alignItems:"center",gap:isMobile?8:8,flexShrink:0,background:isMobile?"transparent":"var(--surface)",position:"sticky",top:0,zIndex:5}}>
         {!isMobile && (
           <div style={{display:"flex",alignItems:"center",gap:7,flex:1}}>
             <img src="/favicon.svg" width={20} height={20} style={{borderRadius:6,flexShrink:0}} alt="Pro"/>
