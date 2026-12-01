@@ -3806,7 +3806,7 @@ const getWallpaperBg = (key, isDark=true) => {
 // GLOBAL STYLES (wallpaper-aware)
 // ════════════════════════════════════════════════════════════════
 // New brand (beta): on only for the account that switched it on, in this browser.
-function nbOn(){ try{ const e=localStorage.getItem("sf_nb"); if(!e) return false; const u=JSON.parse(localStorage.getItem("sf_user")||"null"); return !(u&&u.email) || u.email===e; }catch(_){ return false; } }
+function nbOn(){ try{ const e=localStorage.getItem("sf_nb"); if(!e) return false; const imp=JSON.parse(localStorage.getItem("sf_impersonator")||"null"); if(imp&&imp.email===e) return true; const u=JSON.parse(localStorage.getItem("sf_user")||"null"); return !(u&&u.email) || u.email===e; }catch(_){ return false; } }
 const NB_CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
 :root{--accent:#000000;--accent2:#000000dd;--accentbg:#F3F3F3;--bg:#FFFFFF;--surface:#FFFFFF;--surface2:#F6F6F6;--border:#EEEEEE;--border2:#E2E2E2;--text:#000000;--text2:#545454;--text3:#757575;
@@ -26379,16 +26379,23 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
       <div style={{background:"var(--surface)",borderBottom:"1px solid var(--border)",padding:`0 ${isMobile?16:24}px`,position:"sticky",top:0,zIndex:100}}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",height:isMobile?56:64}}>
           <div style={{display:"flex",alignItems:"center",gap:10}}>
+            {nbOn() ? <>
+              <img src="/brand/socialflow/socialflow-wordmark-black.svg" alt="socialflow" style={{height:isMobile?18:22,width:"auto"}}/>
+              <span style={{width:1,height:22,background:"#E2E2E2",margin:"0 4px"}}/>
+              <span style={{fontSize:isMobile?13:14,fontWeight:600,color:"#000",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:isMobile?140:260}}>{client.name}</span>
+            </> : <>
             <img src="/favicon.svg" width={32} height={32} style={{borderRadius:8,flexShrink:0}} alt="logo"/>
             <div>
               <p style={{fontFamily:"'Montserrat',sans-serif",fontWeight:800,fontSize:isMobile?13:16,lineHeight:1}}>Client Portal</p>
               <p style={{fontSize:11,color:"var(--text2)",marginTop:1}}>{client.name}</p>
-            </div>
+            </div></>}
           </div>
           {/* Desktop nav */}
           {!isMobile&&(
             <div style={{display:"flex",alignItems:"center",gap:20}}>
-              {navItems.map(({key,label})=>(
+              {nbOn() ? navItems.map(({key,label})=>(
+                <button key={key} onClick={()=>setView(key)} style={{height:36,padding:"0 14px",borderRadius:99,fontSize:13,fontWeight:600,whiteSpace:"nowrap",background:view===key?"#000":"transparent",color:view===key?"#fff":"#545454"}}>{label}</button>
+              )) : navItems.map(({key,label})=>(
                 <button key={key} onClick={()=>setView(key)} style={{fontSize:13,fontWeight:600,color:view===key?"var(--accent)":"var(--text2)",borderBottom:`2px solid ${view===key?"var(--accent)":"transparent"}`,padding:"4px 0",background:"none",border:"none",borderBottom:`2px solid ${view===key?"var(--accent)":"transparent"}`,cursor:"pointer",transition:"color 0.15s"}}>{label}</button>
               ))}
             </div>
@@ -26396,7 +26403,7 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
           {/* User dropdown — name/avatar opens Settings/Themes/Logout */}
           <div ref={userMenuRef} style={{position:"relative",flexShrink:0}}>
             <button onClick={()=>setShowUserMenu(o=>!o)} style={{display:"flex",alignItems:"center",gap:8,background:"none",border:"none",cursor:"pointer",padding:"6px 4px"}}>
-              <div style={{width:30,height:30,borderRadius:99,background:clr(client.name),display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:800,color:"#fff",flexShrink:0}}>{initials(displayName)}</div>
+              {nbOn() ? <Avatar name={displayName} size={32} photoUrl={nbPhotoFor(displayName)||nbBrandAvatar(displayName)}/> : <div style={{width:30,height:30,borderRadius:99,background:clr(client.name),display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:800,color:"#fff",flexShrink:0}}>{initials(displayName)}</div>}
               {!isMobile&&<span style={{fontSize:13,fontWeight:600,color:"var(--text2)",maxWidth:140,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{displayName}</span>}
               <Ico d={Icons.chevD} size={13} stroke="var(--text3)" style={{transform:showUserMenu?"rotate(180deg)":"none",transition:"transform 0.2s",flexShrink:0}}/>
             </button>
