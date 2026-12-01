@@ -53308,6 +53308,22 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     if(last && last.id!==lastBotRef.current){ lastBotRef.current=last.id; if(phaseRef.current==="thinking") speak(last.content); }
   },[messages,typing]);
   useEffect(()=>{ if(phase!=="thinking") return; const t=setTimeout(()=>{ if(phaseRef.current==="thinking") setPhase("idle"); },45000); return ()=>clearTimeout(t); },[phase]);
+  // Live mic level → voice-wave bars that move only while you speak.
+  const [level,setLevel]=useState(0);
+  useEffect(()=>{
+    let stream=null, ctx=null, raf=0, dead=false;
+    navigator.mediaDevices?.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}}).then(st=>{
+      if(dead){ st.getTracks().forEach(t=>t.stop()); return; }
+      stream=st; ctx=new (window.AudioContext||window.webkitAudioContext)();
+      const an=ctx.createAnalyser(); an.fftSize=512; ctx.createMediaStreamSource(st).connect(an);
+      const buf=new Uint8Array(an.fftSize); let smooth=0;
+      const tick=()=>{ an.getByteTimeDomainData(buf); let sum=0; for(let k=0;k<buf.length;k++){ const v=(buf[k]-128)/128; sum+=v*v; }
+        const rms=Math.sqrt(sum/buf.length); const lv=Math.max(0,Math.min(1,(rms-0.015)*9));
+        smooth=smooth*0.6+lv*0.4; setLevel(smooth); raf=requestAnimationFrame(tick); };
+      tick();
+    }).catch(()=>{});
+    return ()=>{ dead=true; cancelAnimationFrame(raf); try{stream&&stream.getTracks().forEach(t=>t.stop());}catch(e){} try{ctx&&ctx.close();}catch(e){} };
+  },[]);
   const label={listening:(lang.startsWith("ar")?"أنا سامعك…":"Listening…"),thinking:"Thinking…",speaking:"Speaking…",idle:"Tap to talk"}[phase];
   return ReactDOM.createPortal(
     <div style={{position:"fixed",inset:0,zIndex:9999,background:"var(--bg)",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:26,padding:24}}>
@@ -53318,8 +53334,8 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
         <button onClick={()=>{aliveRef.current=false;stopAll();onClose();}} style={{width:38,height:38,borderRadius:"50%",border:"none",background:"var(--border)",color:"var(--text)",fontSize:18,cursor:"pointer"}}>✕</button>
       </div>
       <button onClick={()=>{ if(phase==="speaking"){ try{window.speechSynthesis.cancel();}catch(e){} listen(); } else if(phase==="idle") listen(); else if(phase==="listening"){ try{recRef.current&&recRef.current.stop();}catch(e){} try{mediaRef.current&&mediaRef.current.state==="recording"&&mediaRef.current.stop();}catch(e){} } }}
-        style={{width:160,height:160,borderRadius:"50%",border:"none",background:phase==="listening"?"var(--text)":"var(--border)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",transition:"all .25s",boxShadow:phase==="listening"?"0 0 0 14px rgba(0,0,0,.06)":"none"}}>
-        {phase==="thinking"||phase==="speaking"?<NbTypingMark size={56}/>:<Ico d={Icons.mic} size={48} stroke={phase==="listening"?"var(--bg)":"var(--text)"}/>}
+        style={{width:160,height:160,borderRadius:"50%",border:"none",background:phase==="listening"?"var(--text)":"var(--border)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",transition:"all .25s",boxShadow:phase==="listening"?`0 0 0 ${8+Math.round(level*28)}px rgba(127,127,127,.12)`:"none"}}>
+        {phase==="thinking"||phase==="speaking"?<NbTypingMark size={56}/>:(phase==="listening"?<div style={{display:"flex",alignItems:"center",gap:7,height:80}}>{[0.55,0.8,1,0.8,0.55].map((w,k)=><span key={k} style={{width:9,borderRadius:9,background:"var(--bg)",height:Math.max(9,Math.round(9+level*w*70*(0.85+0.3*Math.abs(Math.sin(Date.now()/140+k*1.3)))))+"px",transition:"height .08s linear"}}/>)}</div>:<Ico d={Icons.mic} size={48} stroke="var(--text)"/>)}
       </button>
       <div style={{fontSize:20,fontWeight:600,color:"var(--text)"}}>{label}</div>
       <div style={{maxWidth:520,minHeight:48,textAlign:"center",fontSize:15,color:"var(--text2)",lineHeight:1.5}} dir="auto">{heard}</div>
