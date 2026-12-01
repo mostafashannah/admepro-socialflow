@@ -3819,6 +3819,9 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
+[style*="rgba(236, 72, 153"]:is([style*="background: rgba(236, 72, 153"],[style*="background-color: rgba(236, 72, 153"]){background-color:#F6F6F6!important}
+[style*="solid rgba(236, 72, 153"]{border-color:#EEEEEE!important}
+[style^="color: rgb(236, 72, 153)"],[style*="; color: rgb(236, 72, 153)"]{color:#000!important}
 #main-content .page-title,#main-content .page-subtitle{display:none!important}
 #main-content :is(h1,h2):is([style*="font-weight: 800"],[style*="font-weight:800"]):is([style*="font-size: 2"],[style*="font-size: 3"],[style*="font-size: 4"],[style*="font-size: clamp"]):not(.nb-client-head h2):not(.nb-keep){display:none!important}
 #main-content :is(h1,h2):is([style*="font-weight: 800"],[style*="font-weight:800"]):is([style*="font-size: 2"],[style*="font-size: 3"],[style*="font-size: 4"],[style*="font-size: clamp"]):not(.nb-client-head h2):not(.nb-keep) + p{display:none!important}
@@ -26882,8 +26885,8 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
             </div>
 
             {cPosts.filter(p=>p.stage==="client_approval").length>0&&(
-              <div style={{padding:14,background:"#ec489922",border:"1px solid #ec489966",borderRadius:"var(--r)"}}>
-                <p style={{fontSize:13,fontWeight:700,color:"#ec4899",marginBottom:10}}> Awaiting Your Approval ({cPosts.filter(p=>p.stage==="client_approval").length})</p>
+              <div style={nbOn()?{padding:16,background:"#F6F6F6",borderRadius:14}:{padding:14,background:"#ec489922",border:"1px solid #ec489966",borderRadius:"var(--r)"}}>
+                <p style={nbOn()?{fontSize:15,fontWeight:700,color:"#000",marginBottom:12,display:"flex",alignItems:"center",gap:8}:{fontSize:13,fontWeight:700,color:"#ec4899",marginBottom:10}}>{nbOn()&&<span style={{width:8,height:8,borderRadius:99,background:"#FFC043"}}/>} Awaiting Your Approval ({cPosts.filter(p=>p.stage==="client_approval").length})</p>
                 <div style={{display:"flex",flexDirection:"column",gap:8}}>
                   {cPosts.filter(p=>p.stage==="client_approval").map(p=>{
                     const pUrls = Array.isArray(p.design_urls)?p.design_urls:parseJ(p.design_urls||"[]");
@@ -26891,7 +26894,7 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
                     const pThumb = pUrls[0]||pAssets[0]?.url||"";
                     const pThumbIsVideo = (pAssets[0]?.type||"").startsWith("video") || (pThumb||"").match(/\.(mp4|mov|webm|m4v)/i);
                     return (
-                    <div key={p.id} onClick={()=>setSel(p)} style={{background:"var(--surface)",borderRadius:"var(--rs)",padding:"10px 14px",cursor:"pointer",border:"1px solid #ec489944",display:"flex",alignItems:"center",gap:10}}
+                    <div key={p.id} onClick={()=>setSel(p)} style={{background:"var(--surface)",borderRadius:nbOn()?10:"var(--rs)",padding:"10px 14px",cursor:"pointer",border:nbOn()?"1px solid #EEEEEE":"1px solid #ec489944",display:"flex",alignItems:"center",gap:10}}
                     onMouseEnter={e=>e.currentTarget.style.borderColor="#ec4899"}
                     onMouseLeave={e=>e.currentTarget.style.borderColor="#ec489944"}>
                       {pThumb?(
