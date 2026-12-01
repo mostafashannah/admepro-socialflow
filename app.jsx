@@ -4182,6 +4182,8 @@ const GStyle = ({wallpaper="dark", accentColor="#d90b2c", photoIsDark=true}) => 
     .sidebar-nav-btn:hover{
       background:var(--surface2)!important;
     }
+    .sidebar-nav-btn .sf-pin{opacity:0;transition:opacity .12s}
+    .sidebar-nav-btn:hover .sf-pin,.sidebar-nav-btn .sf-pin.on{opacity:1}
   ${NB?NB_CSS:""}
 `}</style>
 );};
@@ -49513,6 +49515,10 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
   // ── Render helpers ────────────────────────────────────────────
   const NB_ON = nbOn();
   const [sideFly, setSideFly] = useState(null);
+  // Shortcuts: pages each person pins to the top half of the menu.
+  const pinKey = "sf_pins_"+(currentUser?.email||"");
+  const [pins, setPins] = useState(()=>{ try{ return JSON.parse(localStorage.getItem(pinKey)||"[]"); }catch(_){ return []; } });
+  const togglePin = (k) => setPins(prev=>{ const n = prev.includes(k) ? prev.filter(x=>x!==k) : [...prev, k]; try{ localStorage.setItem(pinKey, JSON.stringify(n)); }catch(_){} return n; });
   useEffect(()=>{ if(!sideFly) return; const f=e=>{ if(!e.target.closest||!e.target.closest(".sf-side-fly")) setSideFly(null); }; setTimeout(()=>document.addEventListener("mousedown",f),0); return ()=>document.removeEventListener("mousedown",f); },[sideFly]);
   const SideFly = () => sideFly ? ReactDOM.createPortal(
     <div className="sf-side-fly" style={{position:"fixed",top:Math.min(sideFly.top, window.innerHeight-48*sideFly.items.length-60),left:sideFly.left,minWidth:210,background:"var(--surface)",border:"1px solid var(--border2)",borderRadius:12,padding:6,zIndex:2000,boxShadow:"0 12px 32px rgba(0,0,0,0.12)"}}>
@@ -49546,7 +49552,9 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
         }}>
         {active && !compact && !NB_ON && <span style={{position:"absolute",left:0,top:"20%",bottom:"20%",width:2.5,borderRadius:2,background:"var(--accent)"}}/>}
         <Ico d={ico} size={compact ? 18 : 15} stroke={active ? (NB_ON ? "#fff" : "var(--accent)") : "var(--text3)"}/>
-        {!compact && <span>{label}</span>}
+        {!compact && <span style={{flex:1,textAlign:"left"}}>{label}</span>}
+        {!compact && key!=="home" && <span className={"sf-pin"+(pins.includes(key)?" on":"")} role="button" title={pins.includes(key)?"Remove from shortcuts":"Add to shortcuts"} onClick={e=>{ e.stopPropagation(); togglePin(key); }}
+          style={{width:22,height:22,borderRadius:6,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,lineHeight:1,color:active?(NB_ON?"#fff":"var(--accent)"):"var(--text3)"}}>{pins.includes(key)?"★":"☆"}</span>}
       </button>
     );
   };
@@ -49588,6 +49596,13 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
   // ── Sidebar inner content (shared by desktop + mobile drawer) ──
   const SidebarContent = ({compact=false}) => (
     <nav style={{flex:1, padding: compact ? "8px 4px" : "6px 8px", display:"flex", flexDirection:"column", gap:1, overflowY:"auto"}}>
+      {(()=>{ const all = rawGroups.flatMap(g=>g.items||[]); const list = pins.map(k=>all.find(i=>i.key===k)).filter(Boolean);
+        if(!list.length) return compact ? null : <p style={{fontSize:11,color:"var(--text3)",padding:"6px 10px 8px",lineHeight:1.4}}>Tip: click ☆ next to any page to pin it here.</p>;
+        return <>
+          {!compact && <p style={{fontSize:10.5,fontWeight:700,letterSpacing:"0.1em",textTransform:"uppercase",color:"var(--text3)",padding:"6px 10px 4px"}}>Shortcuts</p>}
+          {list.map(item=><NavItem key={"pin-"+item.key} item={item} compact={compact} indented={false}/>)}
+          <div style={{height:1,background:"var(--border)",margin:"8px 6px"}}/>
+        </>; })()}
       {rawGroups.map((grp, gi) => {
         if(!grp.group) {
           // Flat items (Pro Home, Dashboard) — Pro Home gets an expand
