@@ -53266,6 +53266,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   const [phase,setPhase]=useState("listening"); // listening | thinking | speaking | idle
   const [heard,setHeard]=useState("");
   const [lang,setLang]=useState(()=>{try{return localStorage.getItem("sf_voice_lang")||"en-US";}catch(e){return "en-US";}});
+  const sendRef=useRef(onSend); sendRef.current=onSend; const phaseRef=useRef("listening"); phaseRef.current=phase;
   const recRef=useRef(null), lastBotRef=useRef(null), aliveRef=useRef(true), mediaRef=useRef(null);
   const SR = typeof window!=="undefined" && (window.SpeechRecognition||window.webkitSpeechRecognition);
   const clean=(t)=>String(t||"").replace(/```[\s\S]*?```/g," ").replace(/https?:\/\/\S+/g," link ").replace(/[*_#`>|\[\]]/g,"").replace(/\s+/g," ").trim().slice(0,1500);
@@ -53278,7 +53279,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
       let finalText="";
       r.onresult=(e)=>{ let t=""; for(let i=0;i<e.results.length;i++){ t+=e.results[i][0].transcript; } finalText=t; setHeard(t); };
       r.onerror=()=>{ setPhase("idle"); };
-      r.onend=()=>{ const t=finalText.trim(); if(!aliveRef.current) return; if(t){ setPhase("thinking"); onSend(t); } else setPhase("idle"); };
+      r.onend=()=>{ const t=finalText.trim(); if(!aliveRef.current) return; if(t){ setPhase("thinking"); sendRef.current(t); } else setPhase("idle"); };
       try{ r.start(); }catch(e){ setPhase("idle"); }
     } else {
       // Fallback: record ~8s and transcribe on the server.
@@ -53287,7 +53288,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
         mr.ondataavailable=e=>chunks.push(e.data);
         mr.onstop=async()=>{ stream.getTracks().forEach(t=>t.stop()); if(!aliveRef.current) return; setPhase("thinking");
           try{ const blob=new Blob(chunks,{type:mr.mimeType||"audio/webm"}); const f=new File([blob],"voice.webm",{type:blob.type});
-            const t=await transcribeAudioFile(f); if(t&&t.trim()){ setHeard(t); onSend(t.trim()); } else setPhase("idle"); }catch(e){ setPhase("idle"); } };
+            const t=await transcribeAudioFile(f); if(t&&t.trim()){ setHeard(t); sendRef.current(t.trim()); } else setPhase("idle"); }catch(e){ setPhase("idle"); } };
         mr.start(); setTimeout(()=>{ try{ mr.state==="recording"&&mr.stop(); }catch(e){} }, 8000);
       }).catch(()=>setPhase("idle"));
     }
@@ -53304,24 +53305,25 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   useEffect(()=>{
     if(typing) return;
     const last=[...(messages||[])].reverse().find(m=>m.role!=="user");
-    if(last && last.id!==lastBotRef.current){ lastBotRef.current=last.id; if(phase==="thinking") speak(last.content); }
+    if(last && last.id!==lastBotRef.current){ lastBotRef.current=last.id; if(phaseRef.current==="thinking") speak(last.content); }
   },[messages,typing]);
+  useEffect(()=>{ if(phase!=="thinking") return; const t=setTimeout(()=>{ if(phaseRef.current==="thinking") setPhase("idle"); },45000); return ()=>clearTimeout(t); },[phase]);
   const label={listening:(lang.startsWith("ar")?"أنا سامعك…":"Listening…"),thinking:"Thinking…",speaking:"Speaking…",idle:"Tap to talk"}[phase];
   return ReactDOM.createPortal(
-    <div style={{position:"fixed",inset:0,zIndex:9999,background:"#fff",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:26,padding:24}}>
+    <div style={{position:"fixed",inset:0,zIndex:9999,background:"var(--bg)",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:26,padding:24}}>
       <div style={{position:"absolute",top:"calc(env(safe-area-inset-top) + 18px)",left:20,right:20,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
         <div style={{display:"flex",gap:6}}>
-          {[["en-US","EN"],["ar-EG","عربي"]].map(([k,l])=><button key={k} onClick={()=>{setLang(k);try{localStorage.setItem("sf_voice_lang",k);}catch(e){}}} style={{padding:"6px 12px",borderRadius:99,border:"1px solid #e5e5e5",background:lang===k?"#000":"#fff",color:lang===k?"#fff":"#111",fontSize:12,fontWeight:600,cursor:"pointer"}}>{l}</button>)}
+          {[["en-US","EN"],["ar-EG","عربي"]].map(([k,l])=><button key={k} onClick={()=>{setLang(k);try{localStorage.setItem("sf_voice_lang",k);}catch(e){}}} style={{padding:"6px 12px",borderRadius:99,border:"1px solid var(--border)",background:lang===k?"var(--text)":"transparent",color:lang===k?"var(--bg)":"var(--text)",fontSize:12,fontWeight:600,cursor:"pointer"}}>{l}</button>)}
         </div>
-        <button onClick={()=>{aliveRef.current=false;stopAll();onClose();}} style={{width:38,height:38,borderRadius:"50%",border:"none",background:"#f2f2f2",fontSize:18,cursor:"pointer"}}>✕</button>
+        <button onClick={()=>{aliveRef.current=false;stopAll();onClose();}} style={{width:38,height:38,borderRadius:"50%",border:"none",background:"var(--border)",color:"var(--text)",fontSize:18,cursor:"pointer"}}>✕</button>
       </div>
       <button onClick={()=>{ if(phase==="speaking"){ try{window.speechSynthesis.cancel();}catch(e){} listen(); } else if(phase==="idle") listen(); else if(phase==="listening"){ try{recRef.current&&recRef.current.stop();}catch(e){} try{mediaRef.current&&mediaRef.current.state==="recording"&&mediaRef.current.stop();}catch(e){} } }}
-        style={{width:160,height:160,borderRadius:"50%",border:"none",background:phase==="listening"?"#000":"#f4f4f4",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",transition:"all .25s",boxShadow:phase==="listening"?"0 0 0 14px rgba(0,0,0,.06)":"none"}}>
-        {phase==="thinking"||phase==="speaking"?<NbTypingMark size={56}/>:<Ico d={Icons.mic} size={48} stroke={phase==="listening"?"#fff":"#111"}/>}
+        style={{width:160,height:160,borderRadius:"50%",border:"none",background:phase==="listening"?"var(--text)":"var(--border)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",transition:"all .25s",boxShadow:phase==="listening"?"0 0 0 14px rgba(0,0,0,.06)":"none"}}>
+        {phase==="thinking"||phase==="speaking"?<NbTypingMark size={56}/>:<Ico d={Icons.mic} size={48} stroke={phase==="listening"?"var(--bg)":"var(--text)"}/>}
       </button>
-      <div style={{fontSize:20,fontWeight:600,color:"#111"}}>{label}</div>
-      <div style={{maxWidth:520,minHeight:48,textAlign:"center",fontSize:15,color:"#666",lineHeight:1.5}} dir="auto">{heard}</div>
-      <div style={{fontSize:12,color:"#999",textAlign:"center",maxWidth:360}}>Tap the circle to stop talking, interrupt Pro, or talk again. Say "yes" or "no" to confirm actions.</div>
+      <div style={{fontSize:20,fontWeight:600,color:"var(--text)"}}>{label}</div>
+      <div style={{maxWidth:520,minHeight:48,textAlign:"center",fontSize:15,color:"var(--text2)",lineHeight:1.5}} dir="auto">{heard}</div>
+      <div style={{fontSize:12,color:"var(--text3)",textAlign:"center",maxWidth:360}}>Tap the circle to stop talking, interrupt Pro, or talk again. Say "yes" or "no" to confirm actions.</div>
     </div>, document.body);
 }
 
