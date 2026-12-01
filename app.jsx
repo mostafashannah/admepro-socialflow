@@ -50381,7 +50381,7 @@ Top candidates by AI score: ${apps.filter(a=>a.ai_score!=null).sort((a,b)=>(b.ai
     const leaves = (data?.leaveRequests||[]);
     const pendingLeaves = leaves.filter(l=>l.status==="pending");
     hrBlock = `═══ HR ═══
-Pending leave/WFH requests: ${pendingLeaves.length} (${pendingLeaves.slice(0,10).map(l=>`${l.member_name||l.member_email}: ${l.type||"leave"} ${l.start_date||"?"}→${l.end_date||"?"}`).join(" ; ")||"none"})`;
+Pending leave/WFH requests: ${pendingLeaves.length} (${pendingLeaves.slice(0,10).map(l=>`[id:${l.id}] ${l.member_name||l.member_email}: ${l.type||"leave"} ${l.start_date||"?"}→${l.end_date||"?"}${l.reason?` — ${String(l.reason).slice(0,80)}`:""}`).join(" ; ")||"none"})${can("hr.approve_leave")?`\nYou CAN approve or reject these. When the user asks, emit: [ACTION:{"action":"decide_leave_request","request_id":"<id>","member_name":"<name>","decision":"approve or reject","note":"(optional)"}] (add "all":true to decide every matching request). Never say you cannot approve requests.`:""}`;
   }
   if(can("hr.view_salary")) {
     hrBlock += `\nSalaries (confidential — only share with users who can see salaries): ${allTeam.filter(m=>m.salary).map(m=>`${m.name}: ${m.salary}`).join(" ; ")||"none recorded"}`;
@@ -53390,7 +53390,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     </div>, document.body);
 }
 
-function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUpsertMemory, onDeleteMemory}) {
+function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUpsertMemory, onDeleteMemory, onDecideLeaveRequest}) {
   // Mobile: while typing (keyboard up, bottom nav hidden) the pinned composer drops to the bottom edge.
   const [proTyping, setProTyping] = useState(false);
   useEffect(()=>{ const tf=t=>t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.isContentEditable); const i=e=>{ if(tf(e.target)) setProTyping(true); }; const o=e=>{ if(tf(e.target)) setProTyping(false); }; document.addEventListener("focusin",i); document.addEventListener("focusout",o); return ()=>{ document.removeEventListener("focusin",i); document.removeEventListener("focusout",o); }; },[]);
@@ -53940,6 +53940,19 @@ RULES:
         if(count===0){addBotMsg(" There are no leads to delete.","success");return;}
         if(onDirectAction) await onDirectAction("delete_all_leads",{});
         addBotMsg(` Deleted all ${count} lead${count>1?"s":""}.`,"success",{label:"View Leads →", fn:"nav_leads"});
+      } else if(act==="decide_leave_request") {
+        const allowed = hasPerm(currentUser, buildRolePermsMap(data?.rolePermissions), "hr.approve_leave");
+        if(!allowed){ addBotMsg(" You don't have permission to approve or reject requests.","error"); return; }
+        const pend=(data.leaveRequests||[]).filter(r=>r.status==="pending");
+        const nm=String(payload.member_name||"").toLowerCase().trim();
+        let list = payload.request_id ? pend.filter(r=>r.id===payload.request_id) : pend.filter(r=>!nm || (r.member_name||r.member_email||"").toLowerCase().includes(nm));
+        if(payload.type){ const t=String(payload.type).toLowerCase(); const f=list.filter(r=>String(r.type||"").toLowerCase().includes(t)); if(f.length) list=f; }
+        if(!payload.all && list.length>1 && !payload.request_id) list=[list[0]];
+        if(!list.length){ addBotMsg(` No pending request found${nm?` for ${payload.member_name}`:""}.`,"error"); return; }
+        const decision = /reject|refuse|decline|رفض/.test(String(payload.decision||"").toLowerCase()) ? "reject" : "approve";
+        for(const r of list){ await onDecideLeaveRequest?.(r, decision, payload.note||""); }
+        addBotMsg(` ${decision==="approve"?"Approved":"Rejected"} ${list.map(r=>`**${r.member_name||r.member_email}** — ${String(r.type||"leave").replace(/_/g," ")} ${r.start_date||""}`).join(", ")}.`,"success");
+        window.__sfLastProReply = window.__sfVoiceLang==="ar" ? (decision==="approve"?"تمام، وافقت على الطلب.":"تمام، رفضت الطلب.") : (decision==="approve"?"Done, approved.":"Done, rejected.");
       } else if(act==="delegate_to_agent") {
         const ag=String(payload.agent||"").toLowerCase(), task=String(payload.task||"").trim();
         const cl=payload.client_name?resolveEntity(payload.client_name, data.clients||[]):null;
@@ -60074,6 +60087,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
           style={{flex:1,padding:page==="home"?0:isMobile?"16px":"28px 32px",overflowY:page==="home"?"hidden":"auto",paddingBottom:page==="home"?0:isMobile?"calc(110px + env(safe-area-inset-bottom))":28,display:"flex",flexDirection:"column",minHeight:0}}>
           {page==="home"&&<ProHomePage
               currentUser={currentUser} data={{...data, appSettings}}
+              onDecideLeaveRequest={decideLeaveRequest}
               setPage={setPage}
               onUpsertMemory={upsertClientMemory}
               onDeleteMemory={deleteClientMemory}
