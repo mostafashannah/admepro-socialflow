@@ -43842,8 +43842,12 @@ function MyTasksPage({posts,team,projects,currentUser,comments=[],onStageChange,
 
   return (
     <div style={{display:"flex",flexDirection:"column",gap:24}} className="fade-in">
+      {nbOn()&&<NbHeaderSlot>
+        {[["kanban","Board"],["list","List"],["calendar","Calendar"]].map(([v,l])=><button key={v} onClick={()=>setMyView(v)} style={{height:36,padding:"0 14px",borderRadius:99,fontSize:13,fontWeight:600,whiteSpace:"nowrap",flexShrink:0,background:myView===v?"#000":"#F3F3F3",color:myView===v?"#fff":"#000"}}>{l}</button>)}
+        {myView==="list"&&<button onClick={()=>setGroupByClient(g=>!g)} style={{height:36,padding:"0 14px",borderRadius:99,fontSize:13,fontWeight:600,whiteSpace:"nowrap",flexShrink:0,background:groupByClient?"#000":"#F3F3F3",color:groupByClient?"#fff":"#000"}}>Group by client</button>}
+      </NbHeaderSlot>}
       {/* Header */}
-      <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
+      <div style={{display:nbOn()?"none":"flex",alignItems:"flex-start",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
         <div>
           <h1 style={{fontFamily:"'Montserrat',sans-serif",fontSize:32,fontWeight:800,marginBottom:6}}>My Tasks</h1>
           <p style={{fontSize:13,color:"var(--text2)"}}>All posts assigned to you across the workflow</p>
@@ -43865,16 +43869,16 @@ function MyTasksPage({posts,team,projects,currentUser,comments=[],onStageChange,
       </div>
 
       {/* Stats Row */}
-      <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:12}}>
+      <div style={nbOn()?{display:"grid",gridTemplateColumns:"repeat(4,1fr)",border:"1px solid #EEEEEE",borderRadius:12,overflow:"hidden"}:{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:12}}>
         {[
           {label:"Total", count:myPosts.length, color:"#6366f1"},
           {label:"In Progress", count:myPosts.filter(p=>p.stage!=="rejected" && !isCompletedForRole(p, currentUser?.role)).length, color:"#3b82f6"},
           {label:"Completed", count:myPosts.filter(p=>isCompletedForRole(p, currentUser?.role)).length, color:"#10b981"},
           {label:"Rejected", count:myPosts.filter(p=>p.stage==="rejected").length, color:"#ef4444"},
         ].map((stat,i)=>(
-          <div key={i} style={{background:"var(--surface)",border:`1px solid ${stat.color}44`,borderRadius:"var(--r)",padding:16,display:"flex",flexDirection:"column",gap:6}}>
-            <p style={{fontSize:12,color:"var(--text3)",fontWeight:700}}>{stat.label}</p>
-            <p style={{fontSize:28,fontWeight:800,color:stat.color}}>{stat.count}</p>
+          <div key={i} style={nbOn()?{padding:"16px 22px",borderLeft:i?"1px solid #EEEEEE":"none",display:"flex",flexDirection:"column",gap:6}:{background:"var(--surface)",border:`1px solid ${stat.color}44`,borderRadius:"var(--r)",padding:16,display:"flex",flexDirection:"column",gap:6}}>
+            <p style={nbOn()?{fontSize:13,color:"#757575",fontWeight:500}:{fontSize:12,color:"var(--text3)",fontWeight:700}}>{stat.label}</p>
+            <p style={nbOn()?{fontSize:30,fontWeight:700,letterSpacing:"-0.03em",color:stat.label==="Rejected"&&stat.count>0?"#E11900":"#000"}:{fontSize:28,fontWeight:800,color:stat.color}}>{stat.count}</p>
           </div>
         ))}
       </div>
