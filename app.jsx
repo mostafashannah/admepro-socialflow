@@ -53108,7 +53108,14 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
 
   const loadSession = (session) => {
     if(pendingSession) setPendingSession(null);
-    setChatSessions(prev=>prev.map(s=>s.id===session.id?{...s,updated_at:new Date().toISOString()}:s));
+    // The chat may have come straight from the server (All chats list) and not be
+    // in the local list yet: add it and write it to storage right away, otherwise
+    // the storage poll swaps it back out and the screen falls to a blank new chat.
+    const email = currentUser?.email;
+    const stored = loadProSessions(email);
+    const next = stored.some(x=>x.id===session.id) ? stored.map(x=>x.id===session.id?{...x,...session,updated_at:new Date().toISOString()}:x) : [{...session,updated_at:new Date().toISOString()}, ...stored];
+    saveProSessions(next, email); saveActiveChatId(session.id, email);
+    setChatSessions(next);
     setActiveChatId(session.id);
     setShowHistory(false);
   };
