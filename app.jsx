@@ -38601,12 +38601,12 @@ function NotificationPrefsTab({notifPrefs, onSaveNotifPrefs, currentUser, rolePe
 // USER MENU DROPDOWN (bottom of sidebar)
 // ════════════════════════════════════════════════════════════════
 // Top-bar page search (new design beta)
-function NbTopSearch({names, onGo}){
+function NbTopSearch({names, onGo, title}){
   const [q,setQ]=useState(""); const [open,setOpen]=useState(false);
   const res = q.trim() ? Object.entries(names).filter(([k,v])=>String(v).toLowerCase().includes(q.trim().toLowerCase())).slice(0,8) : [];
   const go=k=>{ onGo(k); setQ(""); setOpen(false); };
   return (
-    <div style={{flex:1,minWidth:0}}><div style={{position:"relative",maxWidth:440}}>
+    <><div style={{flex:1,minWidth:0}}><p style={{fontWeight:700,fontSize:15,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{title}</p></div><div style={{flex:"0 1 440px",minWidth:200}}><div style={{position:"relative"}}>
       <div style={{display:"flex",alignItems:"center",gap:8,height:40,borderRadius:8,background:"#F3F3F3",padding:"0 14px",color:"#757575"}}>
         <Ico d={Icons.search} size={15}/>
         <input value={q} onChange={e=>{setQ(e.target.value);setOpen(true);}} onFocus={()=>setOpen(true)} onBlur={()=>setTimeout(()=>setOpen(false),150)}
@@ -38618,7 +38618,7 @@ function NbTopSearch({names, onGo}){
           {res.map(([k,v])=><button key={k} onMouseDown={()=>go(k)} style={{display:"block",width:"100%",textAlign:"left",padding:"8px 10px",borderRadius:6,fontSize:14}}>{v}</button>)}
         </div>
       )}
-    </div></div>
+    </div></div><div style={{flex:1}}/></>
   );
 }
 
@@ -59077,7 +59077,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
               {isMobile&&page==="home"&&<div style={{flex:1}}/>}
 
               {/* Page title (desktop/tablet) */}
-              {!isMobile&&nbOn()&&<NbTopSearch names={PAGE_NAMES} onGo={k=>{setPage(k);setSelectedClientId(null);}}/>}
+              {!isMobile&&nbOn()&&<NbTopSearch names={PAGE_NAMES} title={PAGE_NAMES[page]||""} onGo={k=>{setPage(k);setSelectedClientId(null);}}/>}
               {!isMobile&&!nbOn()&&(
                 <div style={{flex:1,minWidth:0}}>
                   <p style={{fontFamily:"'Montserrat',sans-serif",fontWeight:700,fontSize:15,color:"var(--text)"}}>
