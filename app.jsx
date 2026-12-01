@@ -53338,8 +53338,9 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   const [level,setLevel]=useState(0);
   useEffect(()=>{
     let stream=null, ctx=null, raf=0, dead=false;
-    navigator.mediaDevices?.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}}).then(st=>{
-      if(dead){ st.getTracks().forEach(t=>t.stop()); return; }
+    const live=window.__sfMicStream&&window.__sfMicStream.getTracks().some(t=>t.readyState==="live");
+    (live?Promise.resolve(window.__sfMicStream):navigator.mediaDevices?.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})).then(st=>{
+      window.__sfMicStream=st; if(dead) return;
       stream=st; ctx=new (window.AudioContext||window.webkitAudioContext)();
       const an=ctx.createAnalyser(); an.fftSize=512; ctx.createMediaStreamSource(st).connect(an);
       const buf=new Uint8Array(an.fftSize); let smooth=0;
@@ -53348,7 +53349,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
         smooth=smooth*0.6+lv*0.4; setLevel(smooth); raf=requestAnimationFrame(tick); };
       tick();
     }).catch(()=>{});
-    return ()=>{ dead=true; cancelAnimationFrame(raf); try{stream&&stream.getTracks().forEach(t=>t.stop());}catch(e){} try{ctx&&ctx.close();}catch(e){} };
+    return ()=>{ dead=true; cancelAnimationFrame(raf); try{ctx&&ctx.close();}catch(e){} };
   },[]);
   const label={listening:(lang.startsWith("ar")?"أنا سامعك…":"Listening…"),thinking:"Thinking…",speaking:"Speaking…",idle:"Tap to talk"}[phase];
   return ReactDOM.createPortal(
