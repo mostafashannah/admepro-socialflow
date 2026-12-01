@@ -38001,6 +38001,7 @@ function ProfilePhoto({photoUrl, name, role, size=56, onClick}) {
 // ════════════════════════════════════════════════════════════════
 function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange, wallpaper, notifPrefs, onSaveNotifPrefs, rolePermsMap, teamMember, attendanceRecords=[], leaveRequests=[], onSubmitLeaveRequest, appSettings, onSaveSettings}) {
   const [tab, setTab] = usePersistentState("sf_tab_account","profile");
+  const [avatarPick, setAvatarPick] = useState(false);
   // Bio/Title falls back to the title set on this person's Team Management
   // record (member.title) when they haven't overridden it here themselves —
   // so it shows up automatically instead of needing to be typed twice.
@@ -38108,7 +38109,7 @@ function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange
           <div style={{padding:20,background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",display:"flex",alignItems:"center",gap:20}}>
             <div style={{position:"relative"}}>
               <ProfilePhoto photoUrl={photo} name={currentUser?.name} role={currentUser?.role} size={80}/>
-              <button onClick={()=>fileRef.current?.click()} style={{
+              <button onClick={()=>setAvatarPick(true)} style={{
                 position:"absolute",bottom:0,right:0,
                 width:26,height:26,borderRadius:"50%",
                 background:"var(--accent)",color:"#fff",
@@ -38120,10 +38121,22 @@ function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange
               </button>
               <input ref={fileRef} type="file" accept="image/*" style={{display:"none"}} onChange={handlePhotoUpload}/>
             </div>
+            {avatarPick&&ReactDOM.createPortal(
+              <div onClick={()=>setAvatarPick(false)} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",zIndex:3000,display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
+                <div onClick={e=>e.stopPropagation()} style={{background:"#fff",borderRadius:16,padding:24,width:"min(520px,100%)",fontFamily:"inherit"}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}><b style={{fontSize:18}}>Choose your photo</b><button onClick={()=>setAvatarPick(false)} style={{fontSize:20,color:"#757575"}}>×</button></div>
+                  <p style={{fontSize:13,color:"#757575",marginBottom:12}}>Pick an avatar</p>
+                  <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:12}}>
+                    {[1,2,3,4,5,6,7,8].map(n=>{ const url=`${window.location.origin}/brand/illustrations/v2/avatar-${n}.svg`; const on=photo===url;
+                      return <button key={n} onClick={()=>{ setPhoto(url); setAvatarPick(false); }} style={{borderRadius:"50%",padding:0,border:on?"3px solid #000":"3px solid transparent",overflow:"hidden",aspectRatio:"1"}}><img src={url} alt={`Avatar ${n}`} style={{width:"100%",height:"100%",display:"block"}}/></button>; })}
+                  </div>
+                  <button onClick={()=>{ setAvatarPick(false); fileRef.current?.click(); }} style={{marginTop:20,width:"100%",height:44,borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14}}>Upload a photo instead</button>
+                </div>
+              </div>, document.body)}
             <div>
               <p style={{fontWeight:700,fontSize:14}}>Profile Photo</p>
               <p style={{fontSize:12,color:"var(--text2)",marginTop:3}}>JPG, PNG or GIF. Max 5MB.</p>
-              <button onClick={()=>fileRef.current?.click()} style={{marginTop:8,padding:"5px 12px",borderRadius:"var(--rxs)",background:"var(--surface2)",border:"1px solid var(--border2)",fontSize:12,fontWeight:600,color:"var(--text2)"}}>
+              <button onClick={()=>setAvatarPick(true)} style={{marginTop:8,padding:"5px 12px",borderRadius:"var(--rxs)",background:"var(--surface2)",border:"1px solid var(--border2)",fontSize:12,fontWeight:600,color:"var(--text2)"}}>
                 Change Photo
               </button>
               {photo&&<button onClick={()=>setPhoto(null)} style={{marginLeft:6,padding:"5px 12px",borderRadius:"var(--rxs)",background:"#ef444411",border:"1px solid #ef444433",fontSize:12,fontWeight:600,color:"#ef4444"}}>
