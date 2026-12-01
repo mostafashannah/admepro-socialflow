@@ -465,7 +465,7 @@ img[src="/favicon.svg"]{content:url(/brand/socialflow/socialflow-icon.svg);borde
       --sidebar-w:220px;
       --top-bar-h:56px;
     }
-    html,body,#root{height:100vh;height:100dvh;min-height:100vh;min-height:100dvh;overflow-x:hidden}
+    html,body,#root{height:100vh;height:100dvh;height:var(--app-height,100dvh);min-height:100vh;min-height:100dvh;min-height:var(--app-height,100dvh);overflow-x:hidden}
     .app-shell{height:100vh;height:100dvh;min-height:100vh;min-height:100dvh;height:var(--app-height,100dvh)}
     /* iOS paints the safe-area strips (home-indicator inset, notch) using
        the <html> element's background, not <body>'s \u2014 without this the
