@@ -4299,7 +4299,7 @@ const Icons = {
   shopifyBrand: "M7.5 9.2l.3-2.1c.3-1.9 1.8-4 4.3-4 1 0 1.7.3 2.2.7l1.1-.4 2 18.6-9.4 1.7-3.4-2.6.1-1.1zm1.3-.2h1.5c.1-1.1.5-2.6 1.1-3.5-1.3.2-2.3 1.8-2.6 3.5zm2.7 0h2c-.1-1.4-.5-2.7-1-3.3-.5.6-.9 1.9-1 3.3zm1-4.6c.2.6.5 1.9.6 4.6h1.5c-.2-1.8-.8-3.4-1.6-4.2-.2-.2-.3-.3-.5-.4z",
 };
 
-const Spinner = ({size=24}) => (
+const Spinner = ({size=24}) => (nbOn() && size>=22) ? <NbTypingMark size={Math.round(size*1.3)}/> : (
   <div style={{width:size,height:size,border:`2.5px solid var(--border2)`,borderTopColor:"var(--accent)",borderRadius:"50%",animation:"spin 0.7s linear infinite"}}/>
 );
 
