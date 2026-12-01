@@ -3819,6 +3819,8 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
+.sidebar-nav-btn.is-active,.sidebar-nav-btn.is-active:hover{background:#000!important;color:#fff!important}
+.sidebar-nav-btn:not(.is-active):hover{background:#F3F3F3!important}
 .stat-card-label{text-transform:none!important;letter-spacing:0!important;font-size:13px!important;font-weight:500!important}
 `;
 const GStyle = ({wallpaper="dark", accentColor="#d90b2c", photoIsDark=true}) => {
@@ -49207,7 +49209,7 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
         key={key}
         onClick={() => handleNav(key)}
         title={compact ? label : ""}
-        className="sidebar-nav-btn"
+        className={"sidebar-nav-btn"+(active?" is-active":"")}
         style={{
           display:"flex", alignItems:"center",
           gap: compact ? 0 : 9,
