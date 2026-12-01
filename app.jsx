@@ -50394,7 +50394,7 @@ LANGUAGE: Auto-detect language from user's message. Respond in the same language
 
 ═══ LIVE WORKSPACE DATA ═══
 User: ${user?.name||"User"} | Role: ${user?.role||"user"} | Email: ${user?.email||""}
-Today: ${new Date().toISOString().slice(0,10)}
+Now (Cairo time, live at the moment of this message — always use it for "today", "now", what time it is): ${new Date().toLocaleString("en-GB",{timeZone:"Africa/Cairo",weekday:"long",year:"numeric",month:"long",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:true})}
 My assigned tasks: ${myTasks.length} active | Overdue posts: ${overdue.length} | Pending client approval: ${pendAppr.length}
 Active projects: ${activeProj.length} | Total clients: ${allClients.length}
 
@@ -54352,7 +54352,7 @@ Never say you can't contact an agent — delegate instead.`;
             const w=(ins.website||[]).map(x=>`- ${x.client}: today ${x.today} visitors, yesterday ${x.yesterday}, last 7 days ${x.last_7_days}, last 30 days ${x.last_30_days} (${x.pageviews_30_days} page views)`).join("\n");
             const srcs=(ins.admepro_sources_today||[]).map(x=>`${x.src}: ${x.n}`).join(", ");
             const h=(ins.hours||[]).map(x=>`- ${x.name}: ${x.hours_today}h today, ${x.hours_last_7_days}h last 7 days`).join("\n");
-            const td=new Date().toISOString().slice(0,10), isT=v=>String(v||"").slice(0,10)===td;
+            const td=new Date().toLocaleDateString("en-CA",{timeZone:"Africa/Cairo"}), isT=v=>String(v||"").slice(0,10)===td;
             const canL=(currentUser?.role==="admin")||/account/.test(currentUser?.role||"");
             const lt=canL?(data?.leads||[]).filter(l=>isT(l.created_at)):[];
             const byC={}; lt.forEach(l=>{ const c=l.client_name||"admepro"; byC[c]=(byC[c]||0)+1; });
