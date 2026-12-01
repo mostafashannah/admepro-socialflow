@@ -26391,7 +26391,7 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
   // If staff disabled the feature the client currently has open (or had it
   // open before this session started), bounce back to Dashboard rather
   // than showing a page with no nav item pointing at it.
-  useEffect(()=>{ if(!navItems.some(n=>n.key===view)) setView("dashboard"); },[view, navItems.map(n=>n.key).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{ if(view!=="settings" && !navItems.some(n=>n.key===view)) setView("dashboard"); },[view, navItems.map(n=>n.key).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Dashboard stats — client-scoped summary, no internal team/perf data
   const allCPosts = posts.filter(p=>cProjects.some(pr=>pr.id===p.project_id));
@@ -26462,7 +26462,7 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
                   onMouseEnter={e=>e.currentTarget.style.background="var(--surface2)"} onMouseLeave={e=>e.currentTarget.style.background=""}>
                   <Ico d={Icons.settings} size={15} stroke="var(--text3)"/> Settings
                 </button>
-                <div style={{padding:"8px 14px 4px",fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em"}}>Theme</div>
+                {!nbOn()&&<><div style={{padding:"8px 14px 4px",fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em"}}>Theme</div>
                 <div style={{display:"flex",gap:6,padding:"4px 14px 11px",flexWrap:"wrap"}}>
                   {WALLPAPERS.map(w=>(
                     <button key={w.key} onClick={()=>{if(onWallpaperChange)onWallpaperChange(w.key);}} title={w.label} style={{
@@ -26471,7 +26471,7 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
                       background:`linear-gradient(135deg,${w.preview[0]},${w.preview[1]})`,
                     }}/>
                   ))}
-                </div>
+                </div></>}
                 <div style={{height:1,background:"var(--border)"}}/>
                 <button onClick={()=>{setShowUserMenu(false);onLogout();}} style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"11px 14px",fontSize:13,fontWeight:600,color:"#ef4444",background:"none",border:"none",cursor:"pointer"}}
                   onMouseEnter={e=>e.currentTarget.style.background="var(--surface2)"} onMouseLeave={e=>e.currentTarget.style.background=""}>
