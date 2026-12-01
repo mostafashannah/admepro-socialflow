@@ -11778,8 +11778,13 @@ function AdminControlCenter({data, setPage, onDecideLeaveRequest, onOpenPost, on
     const ok = ints.filter(i=>i.status==="active"&&i.last_run_status!=="error").length, bad = ints.length-ok;
     const daysSince = last ? Math.floor((Date.now()-new Date(last+"T12:00:00"))/864e5) : null;
     const flag = next7===0 ? "Nothing scheduled next 7 days" : daysSince!=null && daysSince>7 ? `No post for ${daysSince} days` : bad ? "Platform connection failing" : null;
-    return {c, pubM, next7, last, ok, bad, flag, connected: ints.length>0};
-  }).filter(h=>h.connected).sort((a,b)=>(b.flag?1:0)-(a.flag?1:0)||b.pubM-a.pubM);
+    const connected = ints.length>0;
+    // no social platform connected: watch its work instead (tasks past their due date, still open)
+    const openT = cp.filter(p=>!["published","rejected","done","completed","cancelled"].includes(p.stage||""));
+    const overdue = openT.filter(p=>p.due_date && String(p.due_date).slice(0,10)<todayStr).length;
+    if(!connected) return {c, connected, openT:openT.length, overdue, flag: overdue ? `${overdue} task${overdue!==1?"s":""} overdue` : null};
+    return {c, pubM, next7, last, ok, bad, flag, connected};
+  }).filter(h=>h.connected||h.overdue>0).sort((a,b)=>(b.flag?1:0)-(a.flag?1:0)||b.pubM-a.pubM);
   // ── UI helpers
   const card = {background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,padding:18,minWidth:0};
   const head = (t, sub, icon, grad, right) => (
@@ -11986,7 +11991,9 @@ function AdminControlCenter({data, setPage, onDecideLeaveRequest, onOpenPost, on
                   <p style={{fontSize:13,fontWeight:700,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{h.c.name}</p>
                   <p style={{fontSize:11,color:h.flag?"#ef4444":"var(--text3)",fontWeight:h.flag?700:500}}>{h.flag||`Last post ${h.last||"—"}`}</p>
                 </div>
-                <div style={{textAlign:"right",fontSize:11,color:"var(--text3)",flexShrink:0}}><b style={{color:"var(--text)",fontSize:13}}>{h.pubM}</b> pub this month<br/><b style={{color:"var(--text)"}}>{h.next7}</b> next 7d</div>
+                {h.connected
+                  ? <div style={{textAlign:"right",fontSize:11,color:"var(--text3)",flexShrink:0}}><b style={{color:"var(--text)",fontSize:13}}>{h.pubM}</b> pub this month<br/><b style={{color:"var(--text)"}}>{h.next7}</b> next 7d</div>
+                  : <div style={{textAlign:"right",fontSize:11,color:"var(--text3)",flexShrink:0}}><b style={{color:"#ef4444",fontSize:13}}>{h.overdue}</b> overdue<br/><b style={{color:"var(--text)"}}>{h.openT}</b> open tasks</div>}
                 <div style={{display:"flex",gap:3,flexShrink:0}} title={`${h.ok} working · ${h.bad} failing`}>
                   {Array.from({length:h.ok}).map((_,i)=><span key={"o"+i} style={{width:7,height:7,borderRadius:"50%",background:"#10b981"}}/>)}
                   {Array.from({length:h.bad}).map((_,i)=><span key={"b"+i} style={{width:7,height:7,borderRadius:"50%",background:"#f59e0b"}}/>)}
