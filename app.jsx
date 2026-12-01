@@ -52996,6 +52996,10 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
   // loads, so the request stays valid for a few seconds instead of being used up
   // by the first mount (that made the list flash and vanish).
   const [nbList, setNbList] = useState(()=>NBPRO && !!window.__sfProList && Date.now()-window.__sfProList < 4000);
+  // Ask Pro always lands on a fresh chat; older chats are picked from All chats or the shortcuts.
+  useEffect(()=>{ const go=()=>{ window.__sfProNew=0; setNbList(false); try{ startNewChat(); }catch(_){} };
+    if(NBPRO && window.__sfProNew && Date.now()-window.__sfProNew<4000) setTimeout(go,0);
+    window.addEventListener("sf-pro-new",go); return ()=>window.removeEventListener("sf-pro-new",go); },[]);
   useEffect(()=>{ if(nbList) { const t=setTimeout(()=>{ window.__sfProList=false; },4000); return ()=>clearTimeout(t); } },[]);
   // The list reads straight from the server (plus any not-yet-synced local chats)
   // so local sync churn can't blank it.
@@ -54163,6 +54167,22 @@ RULES:
                 </button>
               ))}
             </div>
+            {NBPRO&&chatSessions.length>0&&(
+              <div style={{marginTop:28,textAlign:"left"}}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+                  <span style={{fontSize:12,fontWeight:600,color:"#757575"}}>Recent chats</span>
+                  <button onClick={()=>setNbList(true)} style={{fontSize:12,fontWeight:600,color:"#000"}}>All chats →</button>
+                </div>
+                <div style={{border:"1px solid #EEEEEE",borderRadius:12,overflow:"hidden"}}>
+                  {[...chatSessions].filter(x=>(x.messages||[]).length>1).sort((a,b)=>new Date(b.updated_at||b.created_at||0)-new Date(a.updated_at||a.created_at||0)).slice(0,4).map((x,i)=>(
+                    <button key={x.id} onClick={()=>loadSession(x)} style={{display:"flex",alignItems:"center",gap:10,width:"100%",textAlign:"left",padding:"11px 14px",borderTop:i?"1px solid #F3F3F3":"none",background:"#fff"}}
+                      onMouseEnter={e=>e.currentTarget.style.background="#F6F6F6"} onMouseLeave={e=>e.currentTarget.style.background="#fff"}>
+                      <span style={{flex:1,minWidth:0,fontSize:14,fontWeight:500,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{cleanSessionTitle(x.title)}</span>
+                      <span style={{fontSize:12,color:"#A6A6A6",flexShrink:0}}>{new Date(x.updated_at||x.created_at||Date.now()).toLocaleDateString("en-US",{month:"short",day:"numeric"})}</span>
+                    </button>))}
+                </div>
+              </div>
+            )}
             <p style={{fontSize:11,color:"var(--text3)",marginTop:20,textAlign:"center"}}>Pro can make mistakes. Double-check important info.</p>
           </div>
         ) : (
@@ -59366,7 +59386,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
                   </button>}
 
                 {nbOn()&&!isMobile&&<>
-                  <button onClick={()=>{ window.__sfProList=Date.now(); if(page==="home") window.dispatchEvent(new Event("sf-pro-list")); else {setPage("home");setSelectedClientId(null);} }} style={{height:40,padding:"0 16px",borderRadius:8,background:"#EEEEEE",color:"#000",fontWeight:600,fontSize:14,whiteSpace:"nowrap"}}>Ask Pro</button>
+                  <button onClick={()=>{ window.__sfProNew=Date.now(); if(page==="home") window.dispatchEvent(new Event("sf-pro-new")); else {setPage("home");setSelectedClientId(null);} }} style={{height:40,padding:"0 16px",borderRadius:8,background:"#EEEEEE",color:"#000",fontWeight:600,fontSize:14,whiteSpace:"nowrap"}}>Ask Pro</button>
                   {(()=>{ const NBADD={clients:["+ New client","New Client"],projects:["+ New project","New Project"],leads:["+ Add lead","Add Lead"],growth:["+ Add lead","Add Lead"],subscriptions:["+ New subscription","New Subscription"],invoices:["+ New invoice","New Invoice"],finance:["+ Add transaction","Add Transaction"],templates:["+ New template","New Template"],users:[document.querySelector('[aria-label="Add Client User"]')?"+ Add client user":"+ Invite member",document.querySelector('[aria-label="Add Client User"]')?"Add Client User":"Invite User"]};
                     const cfg=NBADD[page];
                     const click=()=>{ if(cfg){ const el=document.querySelector(`[aria-label="${cfg[1]}"]`); if(el){ el.click(); return; } } window.__sfNewPost=true; if(page==="tasks") window.dispatchEvent(new Event("sf-new-post")); else {setPage("tasks");setSelectedClientId(null);} };
