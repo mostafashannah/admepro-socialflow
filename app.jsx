@@ -53797,7 +53797,7 @@ RULES:
               color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",
               transition:"all 0.15s",border:"none",cursor:(input.trim()||attachments.length)&&!typing?"pointer":"default",marginBottom:2,
             }}>
-              {typing?<Spinner size={14}/>:<Ico d={Icons.send} size={15} stroke="#fff"/>}
+              {typing?<Spinner size={14}/>:nbOn()?<Ico d="M12 19V5M5 12l7-7 7 7" size={16} stroke="#fff"/>:<Ico d={Icons.send} size={15} stroke="#fff"/>}
             </button>
           </>
         ) : (
@@ -53822,7 +53822,7 @@ RULES:
               color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",
               transition:"all 0.15s",border:"none",cursor:(input.trim()||attachments.length)&&!typing?"pointer":"default",
             }}>
-              {typing?<Spinner size={14}/>:<Ico d={Icons.send} size={15} stroke="#fff"/>}
+              {typing?<Spinner size={14}/>:nbOn()?<Ico d="M12 19V5M5 12l7-7 7 7" size={16} stroke="#fff"/>:<Ico d={Icons.send} size={15} stroke="#fff"/>}
             </button>
           </div>
         )}
