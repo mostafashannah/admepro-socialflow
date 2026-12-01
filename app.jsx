@@ -38675,6 +38675,23 @@ function NbTopSearch({names, onGo, title}){
   );
 }
 
+// Dashboard: one "+ New" button with every add shortcut (new design).
+function NbAddMenu({go}){
+  const [open,setOpen]=useState(false);
+  const items=[["New post","tasks",null],["New client","clients","New Client"],["New project","projects","New Project"],["Add lead","leads","Add Lead"],["New invoice","invoices","New Invoice"],["New subscription","subscriptions","New Subscription"],["Add transaction","finance","Add Transaction"]];
+  const run=([,pg,aria])=>{ setOpen(false);
+    if(!aria){ window.__sfNewPost=true; go(pg); return; }
+    go(pg); let n=0; const t=setInterval(()=>{ const el=document.querySelector(`[aria-label="${aria}"]`); if(el){ clearInterval(t); el.click(); } else if(++n>40) clearInterval(t); },100); };
+  return (
+    <div style={{position:"relative",margin:"0 6px"}} onBlur={e=>{ if(!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
+      <button onClick={()=>setOpen(o=>!o)} style={{height:40,padding:"0 14px 0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14,whiteSpace:"nowrap",display:"flex",alignItems:"center",gap:8}}>+ New <span style={{fontSize:10,opacity:.8}}>▾</span></button>
+      {open&&<div style={{position:"absolute",top:46,right:0,width:220,background:"#fff",border:"1px solid #E2E2E2",borderRadius:10,padding:6,zIndex:600,boxShadow:"0 8px 24px rgba(0,0,0,0.08)"}}>
+        {items.map(it=><button key={it[0]} onClick={()=>run(it)} style={{display:"block",width:"100%",textAlign:"left",padding:"10px 12px",borderRadius:6,fontSize:14,fontWeight:500,color:"#000"}}
+          onMouseEnter={e=>e.currentTarget.style.background="#F6F6F6"} onMouseLeave={e=>e.currentTarget.style.background=""}>{it[0]}</button>)}
+      </div>}
+    </div>
+  );
+}
 function UserMenu({currentUser, userProfile, dark, setDark, onNavigate, onLogout, wallpaper, onWallpaperChange}) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -59203,6 +59220,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
                   {(()=>{ const NBADD={clients:["+ New client","New Client"],projects:["+ New project","New Project"],leads:["+ Add lead","Add Lead"],growth:["+ Add lead","Add Lead"],subscriptions:["+ New subscription","New Subscription"],invoices:["+ New invoice","New Invoice"],finance:["+ Add transaction","Add Transaction"],templates:["+ New template","New Template"]};
                     const cfg=NBADD[page];
                     const click=()=>{ if(cfg){ const el=document.querySelector(`[aria-label="${cfg[1]}"]`); if(el){ el.click(); return; } } window.__sfNewPost=true; if(page==="tasks") window.dispatchEvent(new Event("sf-new-post")); else {setPage("tasks");setSelectedClientId(null);} };
+                    if(page==="dashboard") return <NbAddMenu go={k=>{setPage(k);setSelectedClientId(null);}}/>;
                     return <button onClick={click} style={{height:40,padding:"0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14,whiteSpace:"nowrap",margin:"0 6px"}}>{cfg?cfg[0]:"+ New post"}</button>; })()}
                 </>}
                 {/* Notifications dropdown */}
@@ -59979,6 +59997,22 @@ class ErrorBoundary extends React.Component {
   }
   render(){
     if(!this.state.hasError) return this.props.children;
+    if(nbOn()) return React.createElement("div",{style:{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",background:"#fff",padding:24,fontFamily:"Inter,-apple-system,sans-serif"}},
+      React.createElement("div",{style:{width:"100%",maxWidth:560}},
+        React.createElement("img",{src:"/brand/socialflow/socialflow-wordmark-black.svg",alt:"socialflow",style:{height:20,marginBottom:28}}),
+        React.createElement("img",{src:"/brand/illustrations/banners/banner-error.svg",alt:"",style:{width:"100%",height:"auto",borderRadius:14,display:"block"}}),
+        React.createElement("h1",{style:{fontSize:28,fontWeight:700,letterSpacing:"-0.02em",margin:"28px 0 8px",color:"#000"}},"This page hit a problem"),
+        React.createElement("p",{style:{fontSize:15,color:"#545454",lineHeight:1.6,margin:0}},"Usually a quick reload fixes it, especially right after an update. Your work is saved."),
+        React.createElement("div",{style:{display:"flex",gap:10,marginTop:24,flexWrap:"wrap"}},
+          React.createElement("button",{onClick:()=>window.location.reload(),style:{height:44,padding:"0 20px",borderRadius:8,background:"#000",color:"#fff",border:"none",fontSize:15,fontWeight:600,cursor:"pointer"}},"Reload page"),
+          React.createElement("button",{onClick:()=>this.handleReset(),style:{height:44,padding:"0 20px",borderRadius:8,background:"#EEEEEE",color:"#000",border:"none",fontSize:15,fontWeight:600,cursor:"pointer"}},"Go to home")
+        ),
+        this.state.error && React.createElement("details",{style:{marginTop:28,fontSize:12,color:"#757575"}},
+          React.createElement("summary",{style:{cursor:"pointer"}},"Technical details"),
+          React.createElement("pre",{style:{background:"#F6F6F6",padding:12,borderRadius:8,overflow:"auto",maxHeight:200,fontSize:11,marginTop:8,whiteSpace:"pre-wrap"}},String(this.state.error?.message||this.state.error))
+        )
+      )
+    );
     return React.createElement("div",{style:{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",flexDirection:"column",gap:16,background:"#f8fafc",padding:24}},
       React.createElement("div",{style:{width:56,height:56,borderRadius:16,background:"#fee2e2",display:"flex",alignItems:"center",justifyContent:"center",fontSize:28}},""),
       React.createElement("h2",{style:{fontWeight:800,fontSize:20,color:"#1a1a2e",fontFamily:"sans-serif"}},"Something went wrong"),
