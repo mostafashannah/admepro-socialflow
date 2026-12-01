@@ -53267,7 +53267,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   const [heard,setHeard]=useState("");
   const [lang,setLang]=useState(()=>{try{return localStorage.getItem("sf_voice_lang")||"en-US";}catch(e){return "en-US";}});
   const missRef=useRef(0); const messagesRef=useRef(messages); messagesRef.current=messages; const sendRef=useRef(onSend); sendRef.current=onSend; const phaseRef=useRef("listening"); phaseRef.current=phase;
-  const [gender,setGender]=useState(()=>{try{return localStorage.getItem("sf_voice_gender")||"female";}catch(e){return "female";}}); const genderRef=useRef(gender); genderRef.current=gender;
+  const genderRef=useRef("male");
   const [rate,setRate]=useState(()=>{try{return parseFloat(localStorage.getItem("sf_voice_rate"))||1.5;}catch(e){return 1.5;}}); const rateRef=useRef(rate); rateRef.current=rate;
   const langRef=useRef(lang); langRef.current=lang; window.__sfVoiceLang=lang.startsWith("ar")?"ar":"en";
   const audioRef=useRef(null); const recRef=useRef(null), lastBotRef=useRef(null), aliveRef=useRef(true), mediaRef=useRef(null);
@@ -53360,7 +53360,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     <div style={{position:"fixed",inset:0,zIndex:9999,background:"var(--bg)",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:26,padding:24}}>
       <div style={{position:"absolute",top:"calc(env(safe-area-inset-top) + 18px)",left:20,right:20,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
         <div style={{display:"flex",gap:6}}>
-          {[["female","♀"],["male","♂"]].map(([k,l])=><button key={k} title={k==="male"?"Male voice":"Female voice"} onClick={()=>{setGender(k);try{localStorage.setItem("sf_voice_gender",k);}catch(e){}}} style={{padding:"6px 12px",borderRadius:99,border:"1px solid var(--border)",background:gender===k?"var(--text)":"transparent",color:gender===k?"var(--bg)":"var(--text)",fontSize:13,fontWeight:600,cursor:"pointer"}}>{l} {k==="male"?"Male":"Female"}</button>)}
+          
           <span style={{width:8}}/>
           <button title="Speaking speed" onClick={()=>{ const steps=[1,1.25,1.5,1.75,2]; const n=steps[(steps.indexOf(rate)+1)%steps.length]; setRate(n); try{localStorage.setItem("sf_voice_rate",String(n));}catch(e){} try{ if(audioRef.current) audioRef.current.playbackRate=n; }catch(e){} }} style={{padding:"6px 12px",borderRadius:99,border:"1px solid var(--border)",background:"transparent",color:"var(--text)",fontSize:13,fontWeight:600,cursor:"pointer"}}>{rate}×</button>
           <span style={{width:8}}/>
