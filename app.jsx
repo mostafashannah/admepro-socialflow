@@ -53940,6 +53940,38 @@ RULES:
         if(count===0){addBotMsg(" There are no leads to delete.","success");return;}
         if(onDirectAction) await onDirectAction("delete_all_leads",{});
         addBotMsg(` Deleted all ${count} lead${count>1?"s":""}.`,"success",{label:"View Leads →", fn:"nav_leads"});
+      } else if(act==="delegate_to_agent") {
+        const ag=String(payload.agent||"").toLowerCase(), task=String(payload.task||"").trim();
+        const cl=payload.client_name?resolveEntity(payload.client_name, data.clients||[]):null;
+        if(!task){ addBotMsg(" No task given for the agent.","error"); return; }
+        const pollJob=async(api,job,label)=>{ for(let n=0;n<120;n++){ await new Promise(r=>setTimeout(r,8000)); let j; try{ j=await api.get("job_status",{job}); }catch(e){ continue; }
+          if(j.status==="done"){ addBotMsg(`**${label}** finished. Open its page to review the results.`,"success"); return; }
+          if(j.status==="error"){ addBotMsg(`**${label}** failed: ${j.error||"unknown error"}`,"error"); return; } } };
+        if(/nour|seo/.test(ag)){
+          const r=await gApiFor("seo-agent.php").post("run",{note:task});
+          addBotMsg(`**Nour (SEO)** started a run${task?` — focus: ${task}`:""}. I'll tell you when it's done; new suggestions will wait for your approval in SEO.`,"success",{label:"Open Agents →", fn:"nav_agents"});
+          if(r.job) pollJob(gApiFor("seo-agent.php"), r.job, "Nour's SEO run");
+        } else if(/karim|sales/.test(ag)){
+          const r=await gApiFor("sales-agent.php").post("research",{brief:task, country:payload.country||"Egypt", count:payload.count||8});
+          addBotMsg(`**Karim (Sales)** is researching prospects: "${task}". I'll tell you when the list is ready.`,"success");
+          if(r.job) pollJob(gApiFor("sales-agent.php"), r.job, "Karim's prospect research");
+        } else {
+          // Sara / Yahia / Mai: the agent does the work now and delivers it here.
+          const who=/yahia|design/.test(ag)?"yahia":/mai|account/.test(ag)?"mai":"sara";
+          const persona = who==="yahia" ? (typeof YAHIA_PERSONA!=="undefined"?YAHIA_PERSONA:"You are Yahia, the agency's AI Senior Graphic Designer.")
+            : who==="mai" ? "You are Mai, the agency's AI Account Executive. You check client progress, posting pace, approvals and follow-ups, and write clear client-facing or internal updates."
+            : (typeof SARA_PERSONA!=="undefined"?SARA_PERSONA:"You are Sara, the agency's AI Senior Content Creator.");
+          const name = who==="yahia"?"Yahia (Design)":who==="mai"?"Mai (Account Executive)":"Sara (Content)";
+          addBotMsg(`Handing this to **${name}**…`);
+          const ck = cl ? (data?.clientKnowledge||[]).find(x=>x.client_id===cl.id) : null;
+          const ctx = cl ? `Client: ${cl.name}\nIndustry: ${cl.industry||"-"}\nBrand notes: ${JSON.stringify(ck||{}).slice(0,4000)}\nRecent posts: ${(data.posts||[]).filter(p=>p.client_id===cl.id).slice(0,15).map(p=>`${p.title} [${p.stage}]`).join("; ")}` : "";
+          const sys = persona.split("\n\nKeep it tight")[0] + `\n\nYou were given this task by Pro (the supervisor) on behalf of ${currentUser?.name||"the team"}. Do the work fully and deliver the finished result now (not a plan or questions): ready-to-use copy, captions, design brief with exact layout/colors/text, client update, etc. Use markdown. Match the language the task is written in.${who==="yahia"?" Deliver a detailed design brief plus a ready image-generation prompt in English.":""}\n\n${ctx}`;
+          const aiPrefs=getAIPrefs();
+          const {d}=await callProModel(m=>({model:m, max_tokens:4000, system:sys, messages:[{role:"user",content:task}]}), aiPrefs);
+          const out=(d.content?.map(b=>b.text||"").join("")||"").trim();
+          addBotMsg(`**${name}** delivered:\n\n${out||"(no output)"}`,"success");
+          window.__sfLastProReply = `${name} finished: ${out.slice(0,300)}`;
+        }
       } else if(act==="nav") {
         setPage(payload.page);
         addBotMsg(`Navigating to ${payload.page}…`);
@@ -54025,6 +54057,7 @@ RULES:
   const buildConfirmDataHome = (parsed) => {
     const cd = {};
     if(parsed.title||parsed.name) cd.name = parsed.title||parsed.name;
+    if(parsed.action==="delegate_to_agent"){ cd.agent=parsed.agent; cd.task=String(parsed.task||"").slice(0,140); }
     if(parsed.client_name) cd.client = parsed.client_name;
     if(parsed.platform) cd.platform = parsed.platform;
     if(parsed.post_type) cd.type = parsed.post_type;
@@ -54123,6 +54156,25 @@ RULES:
   const sendMessage = async (text) => {
     window.__sfLastProReply = null;
     const userMsg = text || input.trim();
+    // Voice "yes"/"no" confirms or cancels the action Pro just proposed (the confirm button is hidden behind voice mode).
+    if(window.__sfVoiceModeOn && userMsg){
+      const ids=Object.keys(pendingActions||{});
+      if(ids.length){
+        const lastId=ids[ids.length-1], t=userMsg.trim().toLowerCase();
+        if(/^(yes|yeah|ok|okay|sure|go|do it|confirm|أيوه|ايوه|اه|آه|تمام|ماشي|اعمل|اعمله|نفذ|موافق|يلا)/.test(t)){
+          setMessages(m=>[...m,{role:"user",content:userMsg,id:uid(),ts:new Date().toISOString()}]);
+          await executeAction(lastId);
+          window.__sfLastProReply = window.__sfLastProReply || (window.__sfVoiceLang==="ar"?"تمام، اتنفذ.":"Done.");
+          return;
+        }
+        if(/^(no|cancel|stop|لا|لأ|بلاش|الغي|ألغي)/.test(t)){
+          setPendingActions(p=>{ const n={...p}; delete n[lastId]; return n; });
+          setMessages(m=>m.map(x=>x.id===lastId?{...x,pendingAction:false,confirmData:null}:x));
+          window.__sfLastProReply = window.__sfVoiceLang==="ar"?"تمام، لغيته.":"Okay, cancelled.";
+          return;
+        }
+      }
+    }
     const pendingAttachments = attachments;
     if(!userMsg && pendingAttachments.length===0) return;
     setInput("");
@@ -54277,6 +54329,15 @@ You are the agency's operations manager, not a dashboard. Every time you give nu
 3. Suggest 1-3 concrete next steps with names and dates (who should do what, by when), and offer to do it yourself (create the task, reassign, remind the person, draft the message).
 REPORTS: when asked for a report (تقرير / report / summary), build a real report from the data: headline, key numbers with comparison, what's going well, what's off-track, and recommended actions. In voice mode give the 2-3 most important points and the top recommendation, then offer to write the full report in the chat.
 Only use data this user's role can see (sections above are already filtered).`;
+        sysPrompt += `\n\n═══ YOUR AI TEAM — DELEGATE WORK ═══
+You supervise the AI agents and can hand any of them a task. When the user asks you to get an agent to do something (or the best way to help is an agent doing it), emit this action block exactly (the user confirms it, then the agent works and delivers the result in this chat):
+[ACTION:{"action":"delegate_to_agent","agent":"sara|yahia|mai|nour|karim","task":"clear, complete instruction with all details","client_name":"(optional)","country":"(karim only, optional)","count":"(karim only, optional)"}]
+- sara: captions, posts, calendars, articles, scripts, any writing.
+- yahia: design briefs and image-generation prompts.
+- mai: client status checks, follow-ups, client update messages, account reports.
+- nour: an SEO run on the website (titles, descriptions, articles, technical fixes) — results wait for admin approval.
+- karim: research new prospect companies for sales (give who to look for).
+Never say you can't contact an agent — delegate instead.`;
         // Live website visits + team working hours (server filters by role).
         try{
           const now=Date.now();
