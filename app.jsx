@@ -3806,7 +3806,7 @@ const getWallpaperBg = (key, isDark=true) => {
 // GLOBAL STYLES (wallpaper-aware)
 // ════════════════════════════════════════════════════════════════
 // New brand (beta): on only for the account that switched it on, in this browser.
-function nbOn(){ try{ const e=localStorage.getItem("sf_nb"); if(!e) return false; const u=JSON.parse(localStorage.getItem("sf_user")||"null"); return !!(u&&u.email&&u.email===e); }catch(_){ return false; } }
+function nbOn(){ try{ const e=localStorage.getItem("sf_nb"); if(!e) return false; const u=JSON.parse(localStorage.getItem("sf_user")||"null"); return !(u&&u.email) || u.email===e; }catch(_){ return false; } }
 const NB_CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
 :root{--accent:#000000;--accent2:#000000dd;--accentbg:#F3F3F3;--bg:#FFFFFF;--surface:#FFFFFF;--surface2:#F6F6F6;--border:#EEEEEE;--border2:#E2E2E2;--text:#000000;--text2:#545454;--text3:#757575;
