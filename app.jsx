@@ -54236,6 +54236,15 @@ RULES:
       .slice(-38);
     const firstIdx = history.findIndex(m=>m.role==="user");
     const apiHistory = firstIdx>0 ? history.slice(firstIdx) : history;
+    // Voice mode: put the language/length rule right on the latest user turn — the model follows it far more reliably there.
+    if(window.__sfVoiceModeOn && apiHistory.length){
+      const li=apiHistory.length-1, lm=apiHistory[li];
+      const note = window.__sfVoiceLang==="ar" ? "\n\n[رد بالعامية المصرية فقط، جملة أو جملتين قصيرين، واسألني عايز أعرف إيه بالظبط]" : "\n\n[Voice reply: 1-2 short spoken sentences, then ask what I want next]";
+      if(lm && lm.role==="user"){
+        const nc = typeof lm.content==="string" ? lm.content+note : (Array.isArray(lm.content)?[...lm.content,{type:"text",text:note}]:lm.content);
+        apiHistory[li]={...lm,content:nc};
+      }
+    }
 
     try {
       let sysPrompt="";
