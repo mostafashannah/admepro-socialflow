@@ -38570,6 +38570,28 @@ function NotificationPrefsTab({notifPrefs, onSaveNotifPrefs, currentUser, rolePe
 // ════════════════════════════════════════════════════════════════
 // USER MENU DROPDOWN (bottom of sidebar)
 // ════════════════════════════════════════════════════════════════
+// Top-bar page search (new design beta)
+function NbTopSearch({names, onGo}){
+  const [q,setQ]=useState(""); const [open,setOpen]=useState(false);
+  const res = q.trim() ? Object.entries(names).filter(([k,v])=>String(v).toLowerCase().includes(q.trim().toLowerCase())).slice(0,8) : [];
+  const go=k=>{ onGo(k); setQ(""); setOpen(false); };
+  return (
+    <div style={{flex:1,minWidth:0,position:"relative",maxWidth:440}}>
+      <div style={{display:"flex",alignItems:"center",gap:8,height:40,borderRadius:8,background:"#F3F3F3",padding:"0 14px",color:"#757575"}}>
+        <Ico d={Icons.search} size={15}/>
+        <input value={q} onChange={e=>{setQ(e.target.value);setOpen(true);}} onFocus={()=>setOpen(true)} onBlur={()=>setTimeout(()=>setOpen(false),150)}
+          onKeyDown={e=>{ if(e.key==="Enter"&&res[0]) go(res[0][0]); if(e.key==="Escape"){setQ("");setOpen(false);} }}
+          placeholder="Search pages…" style={{flex:1,fontSize:14,color:"#000",background:"transparent",border:"none",outline:"none"}}/>
+      </div>
+      {open&&res.length>0&&(
+        <div style={{position:"absolute",top:46,left:0,right:0,background:"#fff",border:"1px solid #E2E2E2",borderRadius:8,padding:6,zIndex:500,boxShadow:"0 8px 24px rgba(0,0,0,0.08)"}}>
+          {res.map(([k,v])=><button key={k} onMouseDown={()=>go(k)} style={{display:"block",width:"100%",textAlign:"left",padding:"8px 10px",borderRadius:6,fontSize:14}}>{v}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function UserMenu({currentUser, userProfile, dark, setDark, onNavigate, onLogout, wallpaper, onWallpaperChange}) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -49348,8 +49370,8 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
       gap: compact ? 0 : 10, flexShrink:0,
     }}>
       {NB_ON ? (compact
-        ? <img src="/brand/socialflow/socialflow-icon.svg" width={28} height={28} style={{flexShrink:0}} alt="socialflow"/>
-        : <img src="/brand/socialflow/socialflow-wordmark-black.svg" style={{height:22,width:"auto",marginLeft:6}} alt="socialflow"/>) :
+        ? <img src="/brand/socialflow/socialflow-icon.svg" width={28} height={28} style={{flexShrink:0,cursor:isTablet?"default":"pointer"}} title="Expand menu" onClick={()=>{ if(!isTablet) setManualCollapsed(false); }} alt="socialflow"/>
+        : <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",flex:1}}><img src="/brand/socialflow/socialflow-wordmark-black.svg" style={{height:22,width:"auto",marginLeft:6}} alt="socialflow"/>{!showClose&&!isTablet&&<button onClick={()=>setManualCollapsed(c=>!c)} title="Collapse menu" style={{width:32,height:32,display:"flex",alignItems:"center",justifyContent:"center",borderRadius:8,color:"var(--text3)"}}><Ico d={Icons.panelLeft} size={16}/></button>}</div>) :
       <div style={{display:"flex",alignItems:"center",gap:compact?0:10}}>
         <img src="/favicon.svg" width={32} height={32} style={{borderRadius:8,flexShrink:0}} alt="logo"/>
         {!compact && <div>
@@ -49389,7 +49411,7 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
       transition:"width 0.22s cubic-bezier(0.4,0,0.2,1)", overflow:"visible",
     }}>
       <LogoBlock compact={collapsed}/>
-      <div style={{padding: collapsed ? "8px 8px 4px" : "10px 12px 4px", display:"flex", flexDirection: collapsed ? "column" : "row", gap:6, position:"relative", flexShrink:0}}>
+      <div style={{padding: collapsed ? "8px 8px 4px" : "10px 12px 4px", display:NB_ON?"none":"flex", flexDirection: collapsed ? "column" : "row", gap:6, position:"relative", flexShrink:0}}>
         {!isTablet && (
           <button onClick={()=>setManualCollapsed(c=>!c)} title={collapsed?"Expand menu":"Collapse menu"} style={{display:"flex",alignItems:"center",justifyContent:"center",width:32,height:32,borderRadius:"var(--rs)",background:"transparent",border:"none",color:"var(--text3)",cursor:"pointer",flexShrink:0}}>
             <Ico d={Icons.panelLeft} size={16}/>
@@ -59024,7 +59046,8 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
               {isMobile&&page==="home"&&<div style={{flex:1}}/>}
 
               {/* Page title (desktop/tablet) */}
-              {!isMobile&&(
+              {!isMobile&&nbOn()&&<NbTopSearch names={PAGE_NAMES} onGo={k=>{setPage(k);setSelectedClientId(null);}}/>}
+              {!isMobile&&!nbOn()&&(
                 <div style={{flex:1,minWidth:0}}>
                   <p style={{fontFamily:"'Montserrat',sans-serif",fontWeight:700,fontSize:15,color:"var(--text)"}}>
                     {PAGE_NAMES[page]||"SocialFlow"}
@@ -59035,11 +59058,11 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
               {/* Right actions */}
               <div style={{display:"flex",alignItems:"center",gap:isMobile?8:4,flexShrink:0}}>
                 {/* Theme toggle */}
-                <button onClick={()=>handleWallpaperChange(["light","soft"].includes(wallpaper)?"dark":"light")} aria-label="Toggle theme" style={isMobile
+                {!nbOn()&&<button onClick={()=>handleWallpaperChange(["light","soft"].includes(wallpaper)?"dark":"light")} aria-label="Toggle theme" style={isMobile
                   ?{padding:0,borderRadius:"50%",width:38,height:38,background:"var(--surface2)",color:"var(--text2)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}
                   :{padding:8,borderRadius:8,color:"var(--text3)",minHeight:44,minWidth:44,display:"flex",alignItems:"center",justifyContent:"center"}}>
                     <Ico d={["light","soft"].includes(wallpaper)?Icons.moon:Icons.sun} size={isMobile?16:17}/>
-                  </button>
+                  </button>}
 
                 {/* Notifications dropdown */}
                 <NotifBell notifications={data.notifications} currentUser={currentUser} onNavigate={setPage} circle={isMobile}/>
