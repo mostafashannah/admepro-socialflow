@@ -26330,7 +26330,8 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
   // Client Requests have no project yet (that's picked when the account
   // manager moves it to Brief) — match those by client_id/client_name
   // directly instead of requiring a project_id that doesn't exist yet.
-  const cPosts = posts.filter(p=>(cProjects.some(pr=>pr.id===p.project_id)||p.client_id===client.id||p.client_name===client.name)&&["client_request","planning","content_creation","internal_review","design","design_review","client_approval","scheduled","published","rejected","on_hold"].includes(p.stage));
+  const [portalQ,setPortalQ] = useState("");
+  const cPosts = (()=>{ const _l = posts.filter(p=>(cProjects.some(pr=>pr.id===p.project_id)||p.client_id===client.id||p.client_name===client.name)&&["client_request","planning","content_creation","internal_review","design","design_review","client_approval","scheduled","published","rejected","on_hold"].includes(p.stage)); const _q=portalQ.trim().toLowerCase(); return _q?_l.filter(p=>String(p.title||"").toLowerCase().includes(_q)||String(p.caption||"").toLowerCase().includes(_q)):_l; })();
   // Brief/Content/Review/Design/Review are internal pipeline detail the
   // client shouldn't see broken out stage-by-stage — collapse all of them
   // into one "In Progress" bucket for anything client-facing.
@@ -26438,12 +26439,16 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
           {!isMobile&&(
             <div style={{display:"flex",alignItems:"center",gap:20}}>
               {nbOn() ? navItems.map(({key,label})=>(
-                <button key={key} onClick={()=>setView(key)} style={{height:36,padding:"0 14px",borderRadius:99,fontSize:13,fontWeight:600,whiteSpace:"nowrap",background:view===key?"#000":"transparent",color:view===key?"#fff":"#545454"}}>{label}</button>
+                <button key={key} onClick={()=>setView(key)} style={{height:36,padding:"0 12px",borderRadius:8,fontSize:13.5,fontWeight:view===key?600:500,whiteSpace:"nowrap",background:view===key?"#F3F3F3":"transparent",color:view===key?"#000":"#757575"}}>{label}</button>
               )) : navItems.map(({key,label})=>(
                 <button key={key} onClick={()=>setView(key)} style={{fontSize:13,fontWeight:600,color:view===key?"var(--accent)":"var(--text2)",borderBottom:`2px solid ${view===key?"var(--accent)":"transparent"}`,padding:"4px 0",background:"none",border:"none",borderBottom:`2px solid ${view===key?"var(--accent)":"transparent"}`,cursor:"pointer",transition:"color 0.15s"}}>{label}</button>
               ))}
             </div>
           )}
+          {nbOn()&&!isMobile&&<div style={{display:"flex",alignItems:"center",gap:8,marginLeft:"auto",marginRight:8}}>
+            <NbExpandSearch value={portalQ} onChange={v=>{ setPortalQ(v); if(v&&view!=="posts") setView("posts"); }} placeholder="Search your content…" width={220}/>
+            <button onClick={()=>setShowNewRequest(true)} style={{height:40,padding:"0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14,whiteSpace:"nowrap"}}>+ New request</button>
+          </div>}
           {/* User dropdown — name/avatar opens Settings/Themes/Logout */}
           <div ref={userMenuRef} style={{position:"relative",flexShrink:0}}>
             <button onClick={()=>setShowUserMenu(o=>!o)} style={{display:"flex",alignItems:"center",gap:8,background:"none",border:"none",cursor:"pointer",padding:"6px 4px"}}>
