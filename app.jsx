@@ -26327,6 +26327,8 @@ function PortalHome({client, displayName, allCPosts, dashStats, integrations, up
   const [order,setOrder]=useState(()=>{ try{ const v=JSON.parse(localStorage.getItem(key)||"null"); return Array.isArray(v)&&v.length?v.filter(k=>PORTAL_WIDGETS[k]):DEF; }catch(_){ return DEF; } });
   const save=n=>{ setOrder(n); try{ localStorage.setItem(key, JSON.stringify(n)); }catch(_){} };
   const [drag,setDrag]=useState(null); const [over,setOver]=useState(null); const [addOpen,setAddOpen]=useState(false);
+  const addRef=useRef(null);
+  useEffect(()=>{ if(!addOpen) return; const f=e=>{ if(addRef.current&&!addRef.current.contains(e.target)) setAddOpen(false); }; document.addEventListener("mousedown",f); document.addEventListener("touchstart",f); return ()=>{ document.removeEventListener("mousedown",f); document.removeEventListener("touchstart",f); }; },[addOpen]);
   const first=String(displayName||"").split(" ")[0];
   const waiting=allCPosts.filter(p=>p.stage==="client_approval").sort((a,b)=>new Date(a.scheduled_date||a.due_date||0)-new Date(b.scheduled_date||b.due_date||0));
   const thumb=p=>{ const u=Array.isArray(p.design_urls)?p.design_urls:parseJ(p.design_urls||"[]"); const a=Array.isArray(p.design_assets)?p.design_assets:parseJ(p.design_assets||"[]"); const x=(a[a.length-1]&&(a[a.length-1].url||a[a.length-1].file_url))||u[u.length-1]; return typeof x==="string"?x:null; };
@@ -26378,7 +26380,7 @@ function PortalHome({client, displayName, allCPosts, dashStats, integrations, up
           <p className="nb-keep" style={{fontSize:isMobile?28:36,fontWeight:700,letterSpacing:"-0.025em",lineHeight:1.1}}>Hi {first}</p>
           <p style={{fontSize:15,color:"#757575",marginTop:6}}>{waiting.length?`${waiting.length} post${waiting.length!==1?"s":""} need${waiting.length===1?"s":""} your approval`:"You're all caught up. Nothing waiting for you."}</p>
         </div>
-        <div style={{position:"relative"}}>
+        <div ref={addRef} style={{position:"relative"}}>
           <button onClick={()=>setAddOpen(o=>!o)} disabled={!hidden.length} style={{height:40,padding:"0 14px",borderRadius:8,background:"#F3F3F3",fontWeight:600,fontSize:13,opacity:hidden.length?1:0.5}}>+ Add widget</button>
           {addOpen&&hidden.length>0&&<div style={{position:"absolute",right:0,top:46,minWidth:220,background:"#fff",border:"1px solid #E2E2E2",borderRadius:10,padding:6,zIndex:50,boxShadow:"0 8px 24px rgba(0,0,0,0.08)"}}>
             {hidden.map(k=><button key={k} onClick={()=>{ save([...order,k]); setAddOpen(false); }} style={{display:"block",width:"100%",textAlign:"left",padding:"9px 12px",borderRadius:6,fontSize:14}}>{PORTAL_WIDGETS[k]}</button>)}
