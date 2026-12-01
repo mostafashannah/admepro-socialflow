@@ -59709,14 +59709,14 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
           return (
             <div style={{
               position:"sticky",top:0,zIndex:100,
-              height:(page==="home"&&!isMobile)?0:(isMobile&&nbOn()?46:56),
+              height:(page==="home"&&!isMobile)?0:(isMobile&&nbOn()?52:56),
               boxSizing:"content-box",
               overflow:nbOn()&&!isMobile?"visible":"hidden",
               background:isMobile?"var(--bg)":"var(--surface)",
               borderBottom:(page==="home"||isMobile)?"none":"1px solid var(--border)",
               display:(page==="home"&&!isMobile)?"none":"flex",alignItems:"center",
               paddingLeft:16,paddingRight:16,
-              paddingTop:isMobile?(nbOn()?"max(4px,env(safe-area-inset-top))":"max(10px,env(safe-area-inset-top))"):0,
+              paddingTop:isMobile?(nbOn()?"calc(env(safe-area-inset-top) + 14px)":"max(10px,env(safe-area-inset-top))"):0,
               gap:10,flexShrink:0,
             }}>
               {/* Hamburger (mobile only) */}
