@@ -16487,6 +16487,7 @@ function TasksPage({posts,projects,team,onPostClick,onAdd,clientTasks=[],onUpdat
   const [assigneeF,setAssigneeF] = useState("all");
   const [search,setSearch] = useState("");
   const [showAdd,setShowAdd] = useState(false);
+  useEffect(()=>{ if(window.__sfNewPost){ window.__sfNewPost=false; setShowAdd(true); } const f=()=>{ window.__sfNewPost=false; setShowAdd(true); }; window.addEventListener("sf-new-post",f); return ()=>window.removeEventListener("sf-new-post",f); },[]);
   const [showMoreFilters,setShowMoreFilters] = useState(false);
 
   // Derived filter options
@@ -59095,6 +59096,10 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
                     <Ico d={["light","soft"].includes(wallpaper)?Icons.moon:Icons.sun} size={isMobile?16:17}/>
                   </button>}
 
+                {nbOn()&&!isMobile&&<>
+                  <button onClick={()=>{setPage("home");setSelectedClientId(null);}} style={{height:40,padding:"0 16px",borderRadius:8,background:"#EEEEEE",color:"#000",fontWeight:600,fontSize:14,whiteSpace:"nowrap"}}>Ask Pro</button>
+                  <button onClick={()=>{ window.__sfNewPost=true; if(page==="tasks") window.dispatchEvent(new Event("sf-new-post")); else {setPage("tasks");setSelectedClientId(null);} }} style={{height:40,padding:"0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14,whiteSpace:"nowrap",margin:"0 6px"}}>+ New post</button>
+                </>}
                 {/* Notifications dropdown */}
                 <NotifBell notifications={data.notifications} currentUser={currentUser} onNavigate={setPage} circle={isMobile}/>
               </div>
