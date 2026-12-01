@@ -55074,10 +55074,10 @@ function App() {
       const hash = window.location.hash.replace("#","");
       // Only use hash/localStorage if it's a top-level list page (not a detail context)
       const SAFE_PAGES = ["home","growth","dashboard","clients","tasks","calendar","projects","assets","templates","quotes","leads","agents","invoices","payments","subscriptions","finance","team","performance","integrations","settings","users","mai_reports","rewards","notifications","my_tasks","my_calendar","my_timeline","my_performance","reports","account","recruitment","website","marketing","sales"];
-      if(hash && SAFE_PAGES.includes(hash)) return hash;
-      const stored = localStorage.getItem("sf_page");
-      return (stored && SAFE_PAGES.includes(stored)) ? stored : "home";
-    }catch(e){return "home";}
+      // Every fresh open of the app lands on the Dashboard.
+      void hash; void SAFE_PAGES;
+      return "dashboard";
+    }catch(e){return "dashboard";}
   });
   // Set when a My Calendar day is clicked, so My Timeline opens showing that
   // specific date (and whichever member/combined mode the calendar was on)
@@ -60220,6 +60220,12 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
           chain entirely. Hidden while the sidebar drawer is open. */}
       {isMobile&&ReactDOM.createPortal(<div aria-hidden="true" style={{position:"fixed",top:0,left:0,right:0,height:"env(safe-area-inset-top)",background:"var(--bg)",zIndex:100001,pointerEvents:"none"}}/>, document.body)}
       {isMobile&&!sidebarOpen&&!keyboardOpen&&ReactDOM.createPortal(
+        nbOn() ? <nav style={{position:"fixed",left:0,right:0,bottom:0,zIndex:200,background:"#fff",borderTop:"1px solid #EEEEEE",paddingBottom:"env(safe-area-inset-bottom)"}}>
+          <div style={{display:"flex",height:62}}>
+            {[["dashboard","Home"],["my_tasks","Tasks"],["calendar","Calendar"],["clients","Clients"],["home","Pro"]].map(([key,label])=>{ const active=page===key; return (
+              <button key={key} onClick={()=>{setPage(key);setSelectedClientId(null);}} style={{flex:1,display:"flex",alignItems:"center",justifyContent:"center",gap:4,fontSize:12.5,fontWeight:active?700:500,color:active?"#000":"#757575",background:"none",border:"none"}}>{active&&<span style={{fontSize:8}}>●</span>}{label}</button>); })}
+          </div>
+        </nav> :
         <nav className="bottom-nav-float">
           <div className="bottom-nav-pill">
             {mobileNavItems.map(({key,label,ico})=>{
