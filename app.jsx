@@ -53093,6 +53093,7 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
       if(r.length) setChatSessions(prev=>{ const m=new Map(prev.map(x=>[x.id,x])); r.forEach(x=>{ if(!m.has(x.id)) m.set(x.id,x); }); return [...m.values()]; });
     })();
     return ()=>{live=false;}; },[nbList, currentUser?.email, nbRetry]);
+  useEffect(()=>{ if(!NBPRO) return; let live=true; fetchProSessionsFromServer(currentUser?.email).then(r=>{ if(!live||!r||!r.length) return; setChatSessions(prev=>{ const m=new Map(prev.map(x=>[x.id,x])); let add=false; r.forEach(x=>{ if(!m.has(x.id)){ m.set(x.id,x); add=true; } }); return add?[...m.values()]:prev; }); }); return ()=>{live=false;}; },[currentUser?.email]);
   const nbListChats = (()=>{ const m=new Map(); (nbServerChats||[]).forEach(x=>m.set(x.id,x)); (chatSessions||[]).forEach(x=>{ if(!m.has(x.id)) m.set(x.id,x); }); return [...m.values()]; })();
   useEffect(()=>{ const f=()=>{ setNbList(true); }; window.addEventListener("sf-pro-list",f); return ()=>window.removeEventListener("sf-pro-list",f); },[]);
   const [longPasteCandidate, setLongPasteCandidate] = useState("");
@@ -54222,8 +54223,8 @@ RULES:
         {isEmpty ? (
           <div style={{textAlign:"center",maxWidth:640,width:"100%",margin:"0 auto"}}>
             <h2 style={{display:"flex",alignItems:"center",justifyContent:"center",gap:12,fontFamily:"'Montserrat',sans-serif",fontWeight:600,fontSize:isMobile?22:32,color:"var(--text)",marginBottom:28}}>
-              <Ico d={Icons.sparkle} size={isMobile?22:28} stroke="var(--accent)"/>
-              {greetWord}, {currentUser?.name||name}
+              {!NBPRO&&<Ico d={Icons.sparkle} size={isMobile?22:28} stroke="var(--accent)"/>}
+              {NBPRO?`${greetWord==="Working late"?"Working late":"Good "+String(greetWord).toLowerCase()}, ${String(currentUser?.name||name).split(" ")[0]}`:<>{greetWord}, {currentUser?.name||name}</>}
             </h2>
 
             {Composer}
