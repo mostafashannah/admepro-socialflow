@@ -26668,7 +26668,54 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
       <div style={{padding:isMobile?"16px 16px 80px":"32px 24px"}}>
 
         {/* DASHBOARD VIEW */}
-        {view==="dashboard"&&(
+        {view==="dashboard"&&nbOn()&&(()=>{
+          const first=String(displayName||"").split(" ")[0];
+          const waiting=allCPosts.filter(p=>p.stage==="client_approval").sort((a,b)=>new Date(a.scheduled_date||a.due_date||0)-new Date(b.scheduled_date||b.due_date||0));
+          const thumb=p=>{ const u=Array.isArray(p.design_urls)?p.design_urls:parseJ(p.design_urls||"[]"); const a=Array.isArray(p.design_assets)?p.design_assets:parseJ(p.design_assets||"[]"); const x=(a[a.length-1]&&(a[a.length-1].url||a[a.length-1].file_url))||u[u.length-1]; return typeof x==="string"?x:null; };
+          const plats=p=>{ const l=Array.isArray(p.platforms)?p.platforms:parseJ(p.platforms||"[]"); return (l.length?l:[p.platform]).filter(Boolean).map(x=>String(x).replace(/^./,c=>c.toUpperCase())).join(" · "); };
+          const fmt=d=>d?new Date(d).toLocaleDateString("en-US",{day:"numeric",month:"short"}):"";
+          return (
+          <div style={{display:"flex",flexDirection:"column",gap:28,maxWidth:1200,margin:"0 auto"}}>
+            <div>
+              <p className="nb-keep" style={{fontSize:isMobile?28:36,fontWeight:700,letterSpacing:"-0.025em",lineHeight:1.1}}>Hi {first}</p>
+              <p style={{fontSize:15,color:"#757575",marginTop:6}}>{waiting.length?`${waiting.length} post${waiting.length!==1?"s":""} need${waiting.length===1?"s":""} your approval`:"You're all caught up. Nothing waiting for you."}</p>
+            </div>
+            {waiting.length>0&&<div>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}><b style={{fontSize:17}}>Waiting for you</b>{waiting.length>3&&<button onClick={()=>setView("posts")} style={{fontSize:13,fontWeight:600}}>See all {waiting.length} →</button>}</div>
+              <div style={{display:"grid",gridTemplateColumns:isMobile?"1fr":"repeat(3,minmax(0,1fr))",gap:16}}>
+                {waiting.slice(0,3).map(p=>{ const t=thumb(p); return (
+                  <div key={p.id} style={{border:"1px solid #EEEEEE",borderRadius:14,overflow:"hidden",background:"#fff",display:"flex",flexDirection:"column"}}>
+                    <div onClick={()=>setSel(p)} style={{height:200,background:t?`#F6F6F6 url("${t}") center/cover no-repeat`:"#F6F6F6",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>{!t&&<img src="/brand/illustrations/v2/empty-posts.svg" alt="" style={{height:120,opacity:.9}}/>}</div>
+                    <div style={{padding:16,display:"flex",flexDirection:"column",gap:6,flex:1}}>
+                      <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"flex-start"}}><b style={{fontSize:15,lineHeight:1.3}}>{p.title}</b>{(p.scheduled_date||p.due_date)&&<span style={{fontSize:12,fontWeight:600,padding:"3px 9px",borderRadius:99,background:"#FFF3D9",color:"#8A5A00",whiteSpace:"nowrap"}}>{fmt(p.scheduled_date||p.due_date)}</span>}</div>
+                      {p.caption&&<p style={{fontSize:13,color:"#545454",lineHeight:1.5,display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical",overflow:"hidden"}}>{p.caption}</p>}
+                      <p style={{fontSize:12,color:"#757575"}}>{plats(p)}</p>
+                      <button onClick={()=>setSel(p)} style={{marginTop:"auto",height:42,borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14}}>Review &amp; approve</button>
+                    </div>
+                  </div>); })}
+              </div>
+            </div>}
+            <div style={{display:"grid",gridTemplateColumns:isMobile?"repeat(2,1fr)":"repeat(4,1fr)",border:"1px solid #EEEEEE",borderRadius:12,overflow:"hidden"}}>
+              {[["Active projects",dashStats.activeProjects],["Scheduled",dashStats.scheduled],["Published",dashStats.published],["Total content",dashStats.totalPosts]].map(([l,v],i)=>(
+                <div key={l} style={{padding:"16px 20px",borderLeft:(isMobile?i%2:i)?"1px solid #EEEEEE":"none",borderTop:isMobile&&i>1?"1px solid #EEEEEE":"none"}}><p style={{fontSize:13,color:"#757575",fontWeight:500}}>{l}</p><p style={{fontSize:28,fontWeight:700,letterSpacing:"-0.02em",marginTop:4}}>{v}</p></div>))}
+            </div>
+            {(integrations||[]).length>0&&<ClientPerformanceTrend clientId={client.id} posts={allCPosts}/>}
+            <BestPerformingPosts posts={allCPosts} onOpen={setSel}/>
+            <div style={{display:"grid",gridTemplateColumns:isMobile?"1fr":"1fr 1fr",gap:16}}>
+              {[["Coming up",upcomingPosts,"Nothing scheduled yet."],["Recently published",recentPublished,"Nothing published yet."]].map(([title,list,empty])=>(
+                <div key={title} style={{border:"1px solid #EEEEEE",borderRadius:12,padding:20}}>
+                  <b style={{fontSize:16}}>{title}</b>
+                  {list.length===0&&<p style={{fontSize:13,color:"#757575",marginTop:10}}>{empty}</p>}
+                  {list.map((p,i)=>{ const t=thumb(p); const st=clientVisStage(p.stage); return (
+                    <div key={p.id} onClick={()=>setSel(p)} style={{display:"flex",alignItems:"center",gap:12,padding:"10px 0",borderTop:i?"1px solid #F3F3F3":"none",marginTop:i?0:10,cursor:"pointer"}}>
+                      <div style={{width:40,height:40,borderRadius:8,flexShrink:0,background:t?`#F6F6F6 url("${t}") center/cover`:"#F3F3F3"}}/>
+                      <div style={{flex:1,minWidth:0}}><p style={{fontSize:14,fontWeight:600,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{p.title}</p><p style={{fontSize:12,color:"#757575"}}>{plats(p)}{p.scheduled_date?` · ${fmt(p.scheduled_date)}`:""}</p></div>
+                      <Badge label={stageLabel[st]||p.stage} color={stageColor[st]||"#888"} xs/>
+                    </div>); })}
+                </div>))}
+            </div>
+          </div>); })()}
+        {view==="dashboard"&&!nbOn()&&(
           <div style={{display:"flex",flexDirection:"column",gap:20}}>
             <div>
               <h2 style={{fontFamily:"'Montserrat',sans-serif",fontSize:isMobile?20:22,fontWeight:800}}>Welcome back, {displayName}</h2>
