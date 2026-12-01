@@ -38606,7 +38606,7 @@ function NbTopSearch({names, onGo}){
   const res = q.trim() ? Object.entries(names).filter(([k,v])=>String(v).toLowerCase().includes(q.trim().toLowerCase())).slice(0,8) : [];
   const go=k=>{ onGo(k); setQ(""); setOpen(false); };
   return (
-    <div style={{flex:1,minWidth:0,position:"relative",maxWidth:440}}>
+    <div style={{flex:1,minWidth:0}}><div style={{position:"relative",maxWidth:440}}>
       <div style={{display:"flex",alignItems:"center",gap:8,height:40,borderRadius:8,background:"#F3F3F3",padding:"0 14px",color:"#757575"}}>
         <Ico d={Icons.search} size={15}/>
         <input value={q} onChange={e=>{setQ(e.target.value);setOpen(true);}} onFocus={()=>setOpen(true)} onBlur={()=>setTimeout(()=>setOpen(false),150)}
@@ -38618,7 +38618,7 @@ function NbTopSearch({names, onGo}){
           {res.map(([k,v])=><button key={k} onMouseDown={()=>go(k)} style={{display:"block",width:"100%",textAlign:"left",padding:"8px 10px",borderRadius:6,fontSize:14}}>{v}</button>)}
         </div>
       )}
-    </div>
+    </div></div>
   );
 }
 
