@@ -53300,7 +53300,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     const u=new SpeechSynthesisUtterance(t); const ar=/[؀-ۿ]/.test(t); u.lang=ar?"ar-EG":"en-US";
     const v=(window.speechSynthesis.getVoices()||[]).find(x=>x.lang&&x.lang.toLowerCase().startsWith(ar?"ar":"en")); if(v) u.voice=v;
     u.onend=()=>{ if(aliveRef.current) listen(); }; u.onerror=()=>{ if(aliveRef.current) setPhase("idle"); };
-    window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
+    window.speechSynthesis.cancel(); setTimeout(()=>{ window.speechSynthesis.speak(u); try{window.speechSynthesis.resume();}catch(e){} },60);
   };
   useEffect(()=>{ lastBotRef.current=botKey(messages); listen(); return ()=>{ aliveRef.current=false; stopAll(); }; },[]);
   useEffect(()=>{
@@ -53334,7 +53334,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
         </div>
         <button onClick={()=>{aliveRef.current=false;stopAll();onClose();}} style={{width:38,height:38,borderRadius:"50%",border:"none",background:"var(--border)",color:"var(--text)",fontSize:18,cursor:"pointer"}}>✕</button>
       </div>
-      <button onClick={()=>{ if(phase==="speaking"){ try{window.speechSynthesis.cancel();}catch(e){} listen(); } else if(phase==="idle") listen(); else if(phase==="listening"){ try{recRef.current&&recRef.current.stop();}catch(e){} try{mediaRef.current&&mediaRef.current.state==="recording"&&mediaRef.current.stop();}catch(e){} } }}
+      <button onClick={()=>{ try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;window.speechSynthesis.speak(u);window.speechSynthesis.getVoices();}catch(e){} if(phase==="speaking"){ try{window.speechSynthesis.cancel();}catch(e){} listen(); } else if(phase==="idle") listen(); else if(phase==="listening"){ try{recRef.current&&recRef.current.stop();}catch(e){} try{mediaRef.current&&mediaRef.current.state==="recording"&&mediaRef.current.stop();}catch(e){} } }}
         style={{width:160,height:160,borderRadius:"50%",border:"none",background:phase==="listening"?"var(--text)":"var(--border)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",transition:"all .25s",boxShadow:phase==="listening"?`0 0 0 ${8+Math.round(level*28)}px rgba(127,127,127,.12)`:"none"}}>
         {phase==="thinking"||phase==="speaking"?<NbTypingMark size={56}/>:(phase==="listening"?<div style={{display:"flex",alignItems:"center",gap:7,height:80}}>{[0.55,0.8,1,0.8,0.55].map((w,k)=><span key={k} style={{width:9,borderRadius:9,background:"var(--bg)",height:Math.max(9,Math.round(9+level*w*70*(0.85+0.3*Math.abs(Math.sin(Date.now()/140+k*1.3)))))+"px",transition:"height .08s linear"}}/>)}</div>:<Ico d={Icons.mic} size={48} stroke="var(--text)"/>)}
       </button>
@@ -54460,7 +54460,7 @@ RULES:
             }}>
               {transcribing?<Spinner size={14}/>:<Ico d={Icons.mic} size={16} stroke="currentColor"/>}
             </button>
-            <button onClick={()=>setVoiceMode(true)} title="Voice mode — talk to Pro" style={{width:34,height:34,borderRadius:"50%",flexShrink:0,background:"transparent",border:"none",color:"var(--text2)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><Ico d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" size={16} stroke="currentColor"/></button>
+            <button onClick={()=>{try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;window.speechSynthesis.speak(u);window.speechSynthesis.getVoices();}catch(e){} setVoiceMode(true);}} title="Voice mode — talk to Pro" style={{width:34,height:34,borderRadius:"50%",flexShrink:0,background:"transparent",border:"none",color:"var(--text2)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><Ico d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" size={16} stroke="currentColor"/></button>
             <button onClick={()=>sendMessage()} disabled={(!input.trim()&&attachments.length===0)||typing} style={{
               width:34,height:34,borderRadius:"50%",flexShrink:0,
               background:(input.trim()||attachments.length)&&!typing?"var(--accent)":"var(--border)",
@@ -54485,7 +54485,7 @@ RULES:
               }}>
                 {transcribing?<Spinner size={13}/>:<Ico d={Icons.mic} size={16} stroke="currentColor"/>}
               </button>
-              <button onClick={()=>setVoiceMode(true)} title="Voice mode — talk to Pro" style={{width:32,height:32,borderRadius:10,flexShrink:0,background:"transparent",border:"none",color:"var(--text2)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><Ico d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" size={16} stroke="currentColor"/></button>
+              <button onClick={()=>{try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;window.speechSynthesis.speak(u);window.speechSynthesis.getVoices();}catch(e){} setVoiceMode(true);}} title="Voice mode — talk to Pro" style={{width:32,height:32,borderRadius:10,flexShrink:0,background:"transparent",border:"none",color:"var(--text2)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><Ico d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" size={16} stroke="currentColor"/></button>
             </div>
             <button onClick={()=>sendMessage()} disabled={(!input.trim()&&attachments.length===0)||typing} style={{
               width:nbOn()?40:34,height:nbOn()?40:34,borderRadius:nbOn()?10:11,flexShrink:0,
