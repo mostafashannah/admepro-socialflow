@@ -51123,7 +51123,12 @@ function mergeProLists(a,b){
   return [...m.values()].sort((x,y)=>new Date(y.updated_at||y.created_at||0)-new Date(x.updated_at||x.created_at||0)).slice(0,50);
 }
 function loadProSessions(email){ try{ return JSON.parse(localStorage.getItem(PRO_CHAT_SESSIONS_KEY(email))||"[]"); }catch(e){ return []; } }
-function saveProSessions(s,email){ try{ localStorage.setItem(PRO_CHAT_SESSIONS_KEY(email), JSON.stringify((s||[]).slice(-50))); }catch(e){} }
+function saveProSessions(s,email){ try{
+  // Keep the 50 MOST RECENT chats. (Was slice(-50): new/opened chats are put at the FRONT, so with 50+ chats
+  // the one just opened or just started got cut off and the screen jumped back.)
+  let arr=(s||[]);
+  if(arr.length>50){ const ts=x=>Date.parse(x.updated_at||x.created_at||0)||0; const keep=new Set([...arr].sort((a,b)=>ts(b)-ts(a)).slice(0,50).map(x=>x.id)); arr=arr.filter(x=>keep.has(x.id)); }
+  localStorage.setItem(PRO_CHAT_SESSIONS_KEY(email), JSON.stringify(arr)); }catch(e){} }
 function loadActiveChatId(email){ try{ return localStorage.getItem(PRO_CHAT_ACTIVE_KEY(email))||""; }catch(e){ return ""; } }
 function saveActiveChatId(id,email){ try{ localStorage.setItem(PRO_CHAT_ACTIVE_KEY(email), id||""); }catch(e){} }
 
