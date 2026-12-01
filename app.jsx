@@ -50269,9 +50269,9 @@ function ChatMessage({msg, isTyping, onConfirm, onReject, onExecuteAction}) {
           </div>
         )}
         <div dir="auto" style={{
-          padding: (isBot && !msg.type) ? "2px 0" : "10px 14px",
-          fontSize:14,lineHeight:1.7,
-          borderRadius:"var(--rs)",
+          padding: (isBot && !msg.type) ? "2px 0" : (nbOn()&&!isBot ? "12px 18px" : "10px 14px"),
+          fontSize:nbOn()?15:14,lineHeight:nbOn()?1.6:1.7,
+          borderRadius:nbOn()&&!isBot?14:"var(--rs)",
           background:msg.type==="success"?"#dcfce7":msg.type==="error"?"#fee2e2":msg.type==="info"?"#eff6ff":isBot?"transparent":"var(--accent)",
           color:msg.type==="success"?"#166534":msg.type==="error"?"#991b1b":msg.type==="info"?"#1e40af":isBot?"var(--text)":"#fff",
           wordBreak:"break-word",unicodeBidi:"plaintext",textAlign:"start",
@@ -50287,8 +50287,8 @@ function ChatMessage({msg, isTyping, onConfirm, onReject, onExecuteAction}) {
 
         {/* Confirmation card */}
         {msg.pendingAction&&msg.confirmData&&(
-          <div style={{background:"var(--surface2)",border:"1px solid var(--border)",borderRadius:12,padding:12,fontSize:12,width:"100%"}}>
-            <p style={{fontWeight:700,fontSize:11,color:"var(--text3)",marginBottom:8,letterSpacing:"0.05em"}}>PRO ACTION</p>
+          <div style={{background:nbOn()?"#fff":"var(--surface2)",border:"1px solid var(--border)",borderRadius:12,padding:nbOn()?16:12,fontSize:nbOn()?13:12,width:"100%"}}>
+            <p style={{fontWeight:700,fontSize:11,color:"var(--text3)",marginBottom:8,letterSpacing:"0.05em"}}>{nbOn()?"Pro wants to do this":"PRO ACTION"}</p>
             {Object.entries(msg.confirmData).map(([k,v])=>v?(
               <div key={k} style={{display:"flex",gap:8,marginBottom:4}}>
                 <span style={{color:"var(--text3)",minWidth:80,textTransform:"capitalize"}}>{k.replace(/_/g," ")}:</span>
@@ -50296,10 +50296,10 @@ function ChatMessage({msg, isTyping, onConfirm, onReject, onExecuteAction}) {
               </div>
             ):null)}
             <div style={{display:"flex",gap:6,marginTop:10}}>
-              <button onClick={()=>onConfirm&&onConfirm(msg.id)} style={{flex:1,padding:"6px 0",background:"var(--accent)",color:"#fff",border:"none",borderRadius:8,fontSize:12,fontWeight:700,cursor:"pointer"}}>
+              <button onClick={()=>onConfirm&&onConfirm(msg.id)} style={{flex:1,padding:nbOn()?"10px 0":"6px 0",background:"var(--accent)",color:"#fff",border:"none",borderRadius:8,fontSize:12,fontWeight:700,cursor:"pointer"}}>
                 ✓ Yes, let Pro do it
               </button>
-              <button onClick={()=>onReject&&onReject(msg.id)} style={{flex:1,padding:"6px 0",background:"var(--surface)",color:"var(--text2)",border:"1px solid var(--border2)",borderRadius:8,fontSize:12,fontWeight:600,cursor:"pointer"}}>
+              <button onClick={()=>onReject&&onReject(msg.id)} style={{flex:1,padding:nbOn()?"10px 0":"6px 0",background:nbOn()?"#EEEEEE":"var(--surface)",color:nbOn()?"#000":"var(--text2)",border:nbOn()?"none":"1px solid var(--border2)",borderRadius:8,fontSize:12,fontWeight:600,cursor:"pointer"}}>
                 Cancel
               </button>
             </div>
@@ -50308,7 +50308,7 @@ function ChatMessage({msg, isTyping, onConfirm, onReject, onExecuteAction}) {
 
         {/* Nav/action button */}
         {msg.actionBtn&&(
-          <button onClick={()=>onExecuteAction&&onExecuteAction(msg.actionBtn)} style={{
+          <button onClick={()=>onExecuteAction&&onExecuteAction(msg.actionBtn)} style={nbOn()?{padding:"10px 16px",borderRadius:8,fontSize:14,fontWeight:600,background:"#000",color:"#fff",border:"none",cursor:"pointer"}:{
             padding:"5px 14px",borderRadius:99,fontSize:11,fontWeight:700,
             background:"var(--accentbg)",color:"var(--accent)",
             border:"1px solid var(--accent)44",cursor:"pointer",
@@ -53719,7 +53719,7 @@ RULES:
           display:"flex",alignItems:"flex-end",gap:6,background:"var(--surface)",
           border:`1px solid ${dragOverComposer?"var(--accent)":"var(--border)"}`,
           borderRadius:28,padding:"6px 6px 6px 14px",boxShadow:"var(--shadow-sm)",transition:"box-shadow 0.2s, border-color 0.15s",
-        }:{display:"flex",flexDirection:"column",background:"var(--surface)",
+        }:nbOn()?{display:"flex",flexDirection:"column",background:"#F3F3F3",border:`1px solid ${dragOverComposer?"#000":"transparent"}`,borderRadius:16,padding:"14px 14px 10px"}:{display:"flex",flexDirection:"column",background:"var(--surface)",
           border:`1px solid ${dragOverComposer?"var(--accent)":"var(--border)"}`,
           borderRadius:24,padding:"16px 16px 10px",boxShadow:"var(--shadow-sm)",transition:"box-shadow 0.2s, border-color 0.15s"}}
         onFocusCapture={e=>e.currentTarget.style.boxShadow="var(--shadow-md)"}
@@ -53795,8 +53795,8 @@ RULES:
               </button>
             </div>
             <button onClick={()=>sendMessage()} disabled={(!input.trim()&&attachments.length===0)||typing} style={{
-              width:34,height:34,borderRadius:11,flexShrink:0,
-              background:(input.trim()||attachments.length)&&!typing?"var(--accent)":"var(--border)",
+              width:nbOn()?40:34,height:nbOn()?40:34,borderRadius:nbOn()?10:11,flexShrink:0,
+              background:(input.trim()||attachments.length)&&!typing?"var(--accent)":(nbOn()?"#000":"var(--border)"),opacity:nbOn()&&!(input.trim()||attachments.length)?0.35:1,
               color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",
               transition:"all 0.15s",border:"none",cursor:(input.trim()||attachments.length)&&!typing?"pointer":"default",
             }}>
@@ -53954,9 +53954,9 @@ RULES:
               {QUICK_TILES.map(t=>(
                 <button key={t.label} onClick={t.action} style={{
                   display:"flex",alignItems:"center",gap:7,
-                  padding:"9px 16px",borderRadius:99,
-                  background:"var(--surface)",border:"1px solid var(--border2)",
-                  fontSize:13,fontWeight:600,color:"var(--text2)",cursor:"pointer",
+                  padding:"9px 16px",borderRadius:nbOn()?8:99,
+                  background:nbOn()?"#F3F3F3":"var(--surface)",border:nbOn()?"1px solid transparent":"1px solid var(--border2)",
+                  fontSize:13,fontWeight:600,color:nbOn()?"#000":"var(--text2)",cursor:"pointer",
                   transition:"border-color 0.15s, color 0.15s",
                 }}
                 onMouseEnter={e=>{e.currentTarget.style.borderColor="var(--accent)";e.currentTarget.style.color="var(--accent)";}}
