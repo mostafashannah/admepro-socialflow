@@ -53488,13 +53488,16 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
         const raw = localStorage.getItem(PRO_CHAT_SESSIONS_KEY(currentUser?.email));
         if(raw){
           const parsed = JSON.parse(raw);
-          if(JSON.stringify(parsed)!==JSON.stringify(chatSessions)) setChatSessions(parsed);
+          // Never let another surface's older copy drop the chat that's open on screen.
+          const cur = chatSessions.find(x=>x.id===activeChatId);
+          const merged = (cur && !parsed.some(x=>x.id===cur.id)) ? [cur, ...parsed] : parsed;
+          if(JSON.stringify(merged)!==JSON.stringify(chatSessions)) setChatSessions(merged);
         }
         const aid = localStorage.getItem(PRO_CHAT_ACTIVE_KEY(currentUser?.email))||"";
         // A fresh (not yet sent) chat is never written to storage, so don't let the
         // stored id pull the screen back to the previous conversation.
         const pend = window.__sfProPendingId;
-        if(aid!==activeChatId && !(pend && pend===activeChatId)) setActiveChatId(aid);
+        if(aid && aid!==activeChatId && !(pend && pend===activeChatId) && !chatSessions.some(x=>x.id===activeChatId)) setActiveChatId(aid);
       }catch{}
     }, 1500);
     return ()=>clearInterval(t);
