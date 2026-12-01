@@ -54308,10 +54308,12 @@ RULES:
       .slice(-38);
     const firstIdx = history.findIndex(m=>m.role==="user");
     const apiHistory = firstIdx>0 ? history.slice(firstIdx) : history;
+    apiHistory.forEach((m,ix)=>{ if(typeof m.content==="string" && /<(antml:)?(invoke|function_calls)/.test(m.content)) apiHistory[ix]={...m,content:m.content.replace(/<(antml:)?(function_calls|invoke)[\s\S]*?<\/(antml:)?(function_calls|invoke)>/g,"").trim()||"."}; });
+    for(let ix=apiHistory.length-1; ix>=0; ix--){ const m=apiHistory[ix]; if(m.role==="assistant" && /^I'm not sure — could you rephrase\?$/.test(String(m.content||"").trim())) apiHistory[ix]={...m,content:"(no answer — the question was unclear)"}; }
     // Voice mode: put the language/length rule right on the latest user turn — the model follows it far more reliably there.
     if(window.__sfVoiceModeOn && apiHistory.length){
       const li=apiHistory.length-1, lm=apiHistory[li];
-      const note = window.__sfVoiceLang==="ar" ? "\n\n[رد بالعامية المصرية فقط، من غير أيوه يا مصطفى أو معاك أو أي مقدمة، ادخل في الإجابة على طول، من جملتين لأربع جمل كاملين: المعلومة، معناها، واقتراحك العملي للحل. جاوب على سؤالي ده بالظبط من الداتا اللي عندك، ولو الاسم اللي قلته شخص في الفريق اتكلم عن شغله هو مش عن عميل. لو مش متأكد قول كده واسألني. ملحوظة: كلامي جاي من تحويل صوت لنص فممكن الكلمات الإنجليزي تتكتب غلط، خمّن المقصود من سياق SocialFlow (مثلاً Lette/ليت = leads، Love/لوج = logs، بوست = post، كلاينت = client) وجاوب على الأقرب.]" : "\n\n[Voice reply: 1-2 short spoken sentences, then ask what I want next]";
+      const note = window.__sfVoiceLang==="ar" ? "\n\n[رد بالعامية المصرية فقط، من غير أيوه يا مصطفى أو معاك أو أي مقدمة، ادخل في الإجابة على طول، من جملتين لأربع جمل كاملين: المعلومة، معناها، واقتراحك العملي للحل. جاوب على سؤالي ده بالظبط من الداتا اللي عندك، ولو الاسم اللي قلته شخص في الفريق اتكلم عن شغله هو مش عن عميل. لو مش متأكد قول كده واسألني. ملحوظة: كلامي جاي من تحويل صوت لنص فممكن الكلمات الإنجليزي تتكتب غلط، خمّن المقصود من سياق SocialFlow (مثلاً Lette/ليت/الليث/ليز/ليدز = leads، Love/لوج = logs، بوست = post، كلاينت = client) وجاوب على الأقرب.]" : "\n\n[Voice reply: 1-2 short spoken sentences, then ask what I want next]";
       if(lm && lm.role==="user"){
         const nc = typeof lm.content==="string" ? lm.content+note : (Array.isArray(lm.content)?[...lm.content,{type:"text",text:note}]:lm.content);
         apiHistory[li]={...lm,content:nc};
@@ -54420,7 +54422,11 @@ RULES:
       let _r; try{ _r = await callIt(vPrefs); }catch(ve){ if(vPrefs===aiPrefs) throw ve; _r = await callIt(aiPrefs); }
       const {d, model:usedModel} = _r;
       trackAIUsage(d.usage, usedModel); setLastModelUsed(usedModel);
-      const botText = (d.content?.map(b=>b.text||"").join("")||"").trim() || "I'm not sure — could you rephrase?";
+      // Strip any fake tool-call markup the model sometimes writes as text, and retry once on the normal model if nothing usable came back.
+      const scrub = t => String(t||"").replace(/<(antml:)?(function_calls|invoke|parameter)[\s\S]*?<\/(antml:)?(function_calls|invoke|parameter)>/g,"").replace(/<\/?(antml:)?(function_calls|invoke|parameter)[^>]*>/g,"").trim();
+      let rawText = scrub(d.content?.map(b=>b.text||"").join(""));
+      if(!rawText && window.__sfVoiceModeOn){ try{ const r2=await callIt(aiPrefs); rawText=scrub(r2.d.content?.map(b=>b.text||"").join("")); }catch(_){} }
+      const botText = rawText || (window.__sfVoiceLang==="ar"&&window.__sfVoiceModeOn ? "معلش مفهمتش، ممكن تقولها تاني بشكل تاني؟" : "I'm not sure — could you rephrase?");
 
       // Strip action block from display
       const displayText = stripActionBlocks(botText);
