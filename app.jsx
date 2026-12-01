@@ -26396,6 +26396,41 @@ function PortalHome({client, displayName, allCPosts, dashStats, integrations, up
         </div>))}
     </div>);
 }
+// Portal mobile pages (new design)
+function PortalMobilePosts({posts, setSel, stageLabel, stageColor, clientVisStage}){
+  const [f,setF]=useState("all");
+  const vis=p=>clientVisStage(p.stage);
+  const groups=[["all","All"],["client_approval","Waiting"],["scheduled","Scheduled"],["published","Published"]];
+  const list=[...posts].filter(p=>f==="all"||vis(p)===f).sort((a,b)=>new Date(b.scheduled_date||b.created_at||0)-new Date(a.scheduled_date||a.created_at||0));
+  const thumb=p=>{ const u=Array.isArray(p.design_urls)?p.design_urls:parseJ(p.design_urls||"[]"); const a=Array.isArray(p.design_assets)?p.design_assets:parseJ(p.design_assets||"[]"); const x=(a[a.length-1]&&(a[a.length-1].url||a[a.length-1].file_url))||u[u.length-1]; return typeof x==="string"?x:null; };
+  const plats=p=>{ const l=Array.isArray(p.platforms)?p.platforms:parseJ(p.platforms||"[]"); return (l.length?l:[p.platform]).filter(Boolean).map(x=>String(x).replace(/^./,c=>c.toUpperCase())).join(" · "); };
+  return (<div>
+    <p className="nb-keep" style={{fontSize:28,fontWeight:700,letterSpacing:"-0.025em"}}>Posts</p>
+    <div style={{display:"flex",gap:6,margin:"14px 0 8px",overflowX:"auto"}}>{groups.map(([k,l])=><button key={k} onClick={()=>setF(k)} style={{height:34,padding:"0 14px",borderRadius:99,fontSize:13,fontWeight:600,whiteSpace:"nowrap",background:f===k?"#000":"#F3F3F3",color:f===k?"#fff":"#000"}}>{l}</button>)}</div>
+    {list.length===0?<p style={{color:"#757575",padding:"30px 0",textAlign:"center"}}>Nothing here yet.</p>:list.map((p,i)=>{ const t=thumb(p); const st=vis(p); return (
+      <div key={p.id} onClick={()=>setSel(p)} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 0",borderTop:i?"1px solid #F3F3F3":"none",cursor:"pointer"}}>
+        <div style={{width:52,height:52,borderRadius:10,flexShrink:0,background:t?`#F6F6F6 url("${t}") center/cover`:"#F3F3F3"}}/>
+        <div style={{flex:1,minWidth:0}}><p style={{fontSize:14.5,fontWeight:600,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{p.title}</p><p style={{fontSize:12.5,color:"#757575",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{plats(p)}{p.scheduled_date?` · ${new Date(p.scheduled_date).toLocaleDateString("en-US",{day:"numeric",month:"short"})}`:""}</p></div>
+        <Badge label={st==="client_approval"?"Waiting":(stageLabel[st]||p.stage)} color={stageColor[st]||"#888"} xs/>
+      </div>); })}
+  </div>);
+}
+function PortalMobileLeads({leads}){
+  const list=[...(leads||[])].sort((a,b)=>new Date(b.created_at||0)-new Date(a.created_at||0));
+  const month=list.filter(l=>String(l.created_at||"").slice(0,7)===new Date().toISOString().slice(0,7)).length;
+  const csv=()=>{ const rows=[["Name","Phone","Email","Source","Date"],...list.map(l=>[l.name||"",l.phone||"",l.email||"",l.source||"",String(l.created_at||"").slice(0,10)])]; const t=rows.map(r=>r.map(x=>`"${String(x).replace(/"/g,'""')}"`).join(",")).join("\n"); const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([t],{type:"text/csv"})); a.download="leads.csv"; a.click(); };
+  return (<div>
+    <p className="nb-keep" style={{fontSize:28,fontWeight:700,letterSpacing:"-0.025em"}}>Leads</p>
+    <p style={{fontSize:14,color:"#757575",marginTop:2}}>{month} this month · from your website and social</p>
+    <div style={{marginTop:10}}>{list.length===0?<p style={{color:"#757575",padding:"30px 0",textAlign:"center"}}>No leads yet.</p>:list.slice(0,60).map((l,i)=>(
+      <div key={l.id} style={{display:"flex",alignItems:"center",gap:12,padding:"11px 0",borderTop:i?"1px solid #F3F3F3":"none"}}>
+        <Avatar name={l.name||"?"} size={40} photoUrl={nbBrandAvatar(l.name||l.phone||l.id)}/>
+        <div style={{flex:1,minWidth:0}}><p style={{fontSize:14.5,fontWeight:600}}>{l.name||l.phone||"Lead"}</p><p style={{fontSize:12.5,color:"#757575",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{[l.notes&&String(l.notes).slice(0,40),l.source].filter(Boolean).join(" · ")}</p></div>
+        {l.phone&&<a href={`tel:${String(l.phone).replace(/\s/g,"")}`} style={{width:38,height:38,borderRadius:10,background:"#F3F3F3",display:"flex",alignItems:"center",justifyContent:"center",color:"#000",textDecoration:"none",fontSize:16}}>☏</a>}
+      </div>))}</div>
+    {list.length>0&&<button onClick={csv} style={{width:"100%",height:44,borderRadius:8,background:"#EEEEEE",fontWeight:600,fontSize:14,marginTop:14}}>Download CSV</button>}
+  </div>);
+}
 // Portal mobile bottom tabs (new design): Home, Posts, Results, Leads + More sheet.
 function PortalMobileTabs({items, view, setView}){
   const MAIN=[["dashboard","Home"],["posts","Posts"],["insights","Results"],["leads","Leads"]].filter(([k])=>items.some(i=>i.key===k));
@@ -26924,6 +26959,7 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
         )}
 
         {/* INSIGHTS VIEW */}
+        {view==="insights"&&nbOn()&&isMobile&&<p className="nb-keep" style={{fontSize:28,fontWeight:700,letterSpacing:"-0.025em",marginBottom:14}}>Results</p>}
         {view==="insights"&&(
           <InsightsTab client={client} integrations={integrations} posts={allCPosts} onOpenPost={setSel}/>
         )}
@@ -26945,7 +26981,8 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
         )}
 
         {/* LEADS VIEW */}
-        {view==="leads"&&<ClientLeadsTab clientLeads={clientLeads} clientName={client.name}/>}
+        {view==="leads"&&nbOn()&&isMobile&&<PortalMobileLeads leads={clientLeads}/>}
+        {view==="leads"&&!(nbOn()&&isMobile)&&<ClientLeadsTab clientLeads={clientLeads} clientName={client.name}/>}
         {view==="website"&&<ClientWebsiteTab client={client} canWrite={false}/>}
 
         {/* CONTACT REPORTS VIEW */}
@@ -26954,7 +26991,8 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
         {/* TASKS VIEW */}
         {/* TASKS VIEW — merges the old Requests/Content/Calendar tabs into one
             Kanban/List/Calendar page over the 6 client-visible stages. */}
-        {view==="posts"&&(
+        {view==="posts"&&nbOn()&&isMobile&&<PortalMobilePosts posts={cPosts} setSel={setSel} stageLabel={stageLabel} stageColor={stageColor} clientVisStage={clientVisStage}/>}
+        {view==="posts"&&!(nbOn()&&isMobile)&&(
           <div style={{display:"flex",flexDirection:"column",gap:16}}>
             <div style={{display:"flex",alignItems:isMobile?"flex-start":"center",justifyContent:"space-between",flexDirection:isMobile?"column":"row",gap:10}}>
               <div>
