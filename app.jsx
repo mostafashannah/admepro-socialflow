@@ -12288,7 +12288,7 @@ function DashboardPage({data,currentUser,setPage,onAddClient,onAddCalendar,onAdd
       const fresh = r => r.last_seen && (Date.now()-parseSqlUtc(r.last_seen).getTime())<3*60000;
       setLiveClients([
         ...((cuRes?.entities||[]).filter(fresh).map(u=>({key:"u_"+u.id, name:u.name||u.email, org:u.client_name||"", photo:u.photo_url||""}))),
-        ...((cRes?.entities||[]).filter(fresh).map(c=>({key:"c_"+c.id, name:(c.username&&c.username!==c.name)?c.username:"Main login", org:c.name, photo:""}))),
+        ...((cRes?.entities||[]).filter(fresh).map(c=>{ const p=(cuRes?.entities||[]).find(u=>u.email&&c.email&&String(u.email).toLowerCase()===String(c.email).toLowerCase()); return {key:"c_"+c.id, name:p?.name||((c.username&&c.username!==c.name)?c.username:"Main login"), org:c.name, photo:p?.photo_url||""}; })),
       ]);
     };
     poll();
@@ -26542,7 +26542,9 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
   const isNamedUser = !!portalUser?.client_id;
   const isPortalAdmin = !isNamedUser || liveMe?.role==="client_admin";
   const myFeatures = parseMaybeJson(liveMe?.portal_features, {});
-  const displayName = (isNamedUser && liveMe?.name) ? liveMe.name : (client.username||client.name);
+  // Main company login: use the client-user whose email matches the login (e.g. Hossam), else the saved name.
+  const mainLoginPerson = !isNamedUser ? (portalUsers||[]).find(u=>u.email && client.email && String(u.email).toLowerCase()===String(client.email).toLowerCase()) : null;
+  const displayName = (isNamedUser && liveMe?.name) ? liveMe.name : (mainLoginPerson?.name || (client.username&&client.username!==client.name ? client.username : client.name));
   useEffect(()=>{ if(isNamedUser && liveMe?.status==="blocked") onLogout(); },[liveMe?.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const featureEnabled = key => portalFeatures[key] !== false && (isPortalAdmin || myFeatures[key] !== false);
   const navItems = [
