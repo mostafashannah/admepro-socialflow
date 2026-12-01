@@ -53305,7 +53305,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     setPhase("speaking");
     if(/[\u0600-\u06FF]/.test(t)){
       // Arabic: natural OpenAI voice from the server; browser voice only if that fails.
-      fetch(window.location.origin+"/tts.php",{method:"POST",headers:{"Content-Type":"application/json","apikey":SB_KEY},body:JSON.stringify({text:t})})
+      fetch(window.location.origin+"/tts.php",{method:"POST",headers:{"Content-Type":"application/json","apikey":SB_KEY},body:JSON.stringify({text:t,gender:genderRef.current})})
         .then(r=>{ if(!r.ok) throw 0; return r.blob(); })
         .then(b=>{ if(!aliveRef.current) return; const a=window.__sfVoiceAudio||new Audio(); window.__sfVoiceAudio=a; audioRef.current=a;
           a.src=URL.createObjectURL(b); a.onended=()=>{ if(aliveRef.current) listen(); }; a.onerror=()=>{ if(aliveRef.current) setPhase("idle"); };
@@ -53317,7 +53317,10 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   };
   const browserSpeak=(t)=>{
     const u=new SpeechSynthesisUtterance(t); const ar=/[؀-ۿ]/.test(t); u.lang=ar?"ar-EG":"en-US";
-    const v=(window.speechSynthesis.getVoices()||[]).find(x=>x.lang&&x.lang.toLowerCase().startsWith(ar?"ar":"en")); if(v) u.voice=v;
+    const vs=(window.speechSynthesis.getVoices()||[]).filter(x=>x.lang&&x.lang.toLowerCase().startsWith(ar?"ar":"en"));
+    const male=/male|daniel|alex|fred|aaron|arthur|rishi|tarik|maged|majed|hamed|naayf|david|mark|guy|george/i, fem=/female|samantha|karen|victoria|moira|tessa|zira|susan|laila|mariam|salma|hoda|zariyah|aria|jenny|serena/i;
+    const want=genderRef.current==="male"?male:fem;
+    const v=vs.find(x=>want.test(x.name)&&!(genderRef.current==="male"&&/female/i.test(x.name)))||vs[0]; if(v) u.voice=v; if(!vs.find(x=>want.test(x.name))) u.pitch=genderRef.current==="male"?0.8:1.15;
     u.onend=()=>{ if(aliveRef.current) listen(); }; u.onerror=()=>{ if(aliveRef.current) setPhase("idle"); };
     window.speechSynthesis.cancel(); setTimeout(()=>{ window.speechSynthesis.speak(u); try{window.speechSynthesis.resume();}catch(e){} },60);
   };
@@ -53349,6 +53352,8 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     <div style={{position:"fixed",inset:0,zIndex:9999,background:"var(--bg)",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:26,padding:24}}>
       <div style={{position:"absolute",top:"calc(env(safe-area-inset-top) + 18px)",left:20,right:20,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
         <div style={{display:"flex",gap:6}}>
+          {[["female","♀"],["male","♂"]].map(([k,l])=><button key={k} title={k==="male"?"Male voice":"Female voice"} onClick={()=>{setGender(k);try{localStorage.setItem("sf_voice_gender",k);}catch(e){}}} style={{padding:"6px 12px",borderRadius:99,border:"1px solid var(--border)",background:gender===k?"var(--text)":"transparent",color:gender===k?"var(--bg)":"var(--text)",fontSize:13,fontWeight:600,cursor:"pointer"}}>{l} {k==="male"?"Male":"Female"}</button>)}
+          <span style={{width:8}}/>
           {[["en-US","EN"],["ar-EG","عربي"]].map(([k,l])=><button key={k} onClick={()=>{setLang(k);try{localStorage.setItem("sf_voice_lang",k);}catch(e){}}} style={{padding:"6px 12px",borderRadius:99,border:"1px solid var(--border)",background:lang===k?"var(--text)":"transparent",color:lang===k?"var(--bg)":"var(--text)",fontSize:12,fontWeight:600,cursor:"pointer"}}>{l}</button>)}
         </div>
         <button onClick={()=>{aliveRef.current=false;stopAll();onClose();}} style={{width:38,height:38,borderRadius:"50%",border:"none",background:"var(--border)",color:"var(--text)",fontSize:18,cursor:"pointer"}}>✕</button>
