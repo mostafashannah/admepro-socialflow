@@ -59374,7 +59374,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
   );
 
   // Main app
-  try{ const tp={}; (data.team||[]).forEach(m=>{ const u=m.avatar_url||m.photo_url; if(u&&m.name) tp[String(m.name).trim().toLowerCase()]=u; }); window.__sfTeamPhotos=tp; const tn={}; (data.team||[]).forEach(m=>{ if(m.name) tn[String(m.name).trim().toLowerCase()]=1; }); window.__sfTeamNames=tn; }catch(_){}
+  try{ const tp={}; (data.team||[]).forEach(m=>{ const u=m.avatar_url||m.photo_url; if(u&&m.name) tp[String(m.name).trim().toLowerCase()]=u; }); window.__sfTeamPhotos=tp; const tn={}; [...(data.team||[]),...(data.clientUsers||[])].forEach(m=>{ if(m.name) tn[String(m.name).trim().toLowerCase()]=1; const u=m.avatar_url||m.photo_url; if(u&&m.name&&!tp[String(m.name).trim().toLowerCase()]) tp[String(m.name).trim().toLowerCase()]=u; }); window.__sfTeamNames=tn; }catch(_){}
   const postComments = selectedPost ? data.comments.filter(c=>c.post_id===selectedPost.id) : [];
 
   return (
