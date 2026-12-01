@@ -50242,7 +50242,28 @@ function renderChatMd(text) {
   return blocks;
 }
 
+// Typing indicator built from the logo: three bars that "write" and the dot that pops.
+function NbTypingMark({size=28}){
+  return (
+    <svg viewBox="8 16 83 69.5" width={size} height={size*69.5/83} aria-label="Pro is typing">
+      <style>{`
+        .nbt-b{transform-box:fill-box;transform-origin:left center;animation:nbtW 1.4s cubic-bezier(.4,0,.2,1) infinite}
+        .nbt-b2{animation-delay:.15s}.nbt-b3{animation-delay:.3s}
+        .nbt-d{transform-box:fill-box;transform-origin:center;animation:nbtD 1.4s cubic-bezier(.4,0,.2,1) infinite;animation-delay:.45s}
+        @keyframes nbtW{0%{transform:scaleX(.25);opacity:.35}40%{transform:scaleX(1);opacity:1}80%,100%{transform:scaleX(.25);opacity:.35}}
+        @keyframes nbtD{0%,100%{transform:scale(.4);opacity:.35}40%{transform:scale(1.15);opacity:1}60%{transform:scale(1)}}
+      `}</style>
+      <g fill="#000">
+        <rect className="nbt-b" x="8" y="16" width="50" height="17" rx="8.5"/>
+        <rect className="nbt-b nbt-b2" x="8" y="41.5" width="66" height="17" rx="8.5"/>
+        <rect className="nbt-b nbt-b3" x="8" y="67" width="36" height="17" rx="8.5"/>
+        <circle className="nbt-d" cx="81" cy="75.5" r="10"/>
+      </g>
+    </svg>
+  );
+}
 function ChatMessage({msg, isTyping, onConfirm, onReject, onExecuteAction}) {
+  if(isTyping && nbOn()) return (<div style={{display:"flex",marginBottom:14,padding:"6px 0"}}><NbTypingMark size={30}/></div>);
   if(isTyping) return (
     <div style={{display:"flex",marginBottom:14}}>
       <div style={{padding:"10px 14px",background:"var(--surface2)",borderRadius:"var(--rs)",display:"flex",gap:5,alignItems:"center"}}>
@@ -53842,8 +53863,8 @@ RULES:
               const c=(data?.clients||[]).find(cl=>cl.id===e.target.value)||null;
               setSelectedClient(c);
               if(c) addBotMsg(`Context set to **${c.name}**. All answers and actions will use ${c.name}'s memory and data.`,"info");
-            }} style={{padding:"5px 8px",borderRadius:8,fontSize:12,fontWeight:500,background:"transparent",border:"none",color:"var(--text2)",cursor:"pointer"}}>
-              <option value="">Auto-detect</option>
+            }} title="Which client Pro is working on" style={nbOn()?{padding:"2px 4px",fontSize:11,fontWeight:500,background:"transparent",border:"none",color:"#A6A6A6",cursor:"pointer",maxWidth:200}:{padding:"5px 8px",borderRadius:8,fontSize:12,fontWeight:500,background:"transparent",border:"none",color:"var(--text2)",cursor:"pointer"}}>
+              <option value="">{nbOn()?"Client: auto":"Auto-detect"}</option>
               {(data?.clients||[]).filter(c=>!c.hidden).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           )
@@ -53862,26 +53883,29 @@ RULES:
         )}
         {/* History toggle */}
         {NBPRO&&!isMobile&&<button onClick={()=>setNbList(true)} style={{height:36,padding:"0 14px",borderRadius:8,background:"#F3F3F3",color:"#000",fontWeight:600,fontSize:13,whiteSpace:"nowrap"}}>← All chats</button>}
-        <button onClick={()=>setShowHistory(h=>!h)} title="Chat history" style={isMobile
+        {!(NBPRO&&!isMobile)&&<button onClick={()=>setShowHistory(h=>!h)} title="Chat history" style={isMobile
           ?{color:showHistory?"var(--accent)":"var(--text2)",width:34,height:34,borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",position:"relative",background:"var(--surface2)",border:"none",cursor:"pointer",flexShrink:0}
           :{color:showHistory?"var(--accent)":"var(--text3)",padding:6,borderRadius:8,display:"flex",position:"relative",background:"transparent",border:"none",cursor:"pointer"}}>
           <Ico d="M12 8v4l3 3m6-3a9 9 0 1 1-18 0 9 9 0 0 1 18 0z" size={isMobile?15:16}/>
           {chatSessions.length>0&&<span style={{position:"absolute",top:isMobile?5:3,right:isMobile?5:3,width:6,height:6,borderRadius:"50%",background:"var(--accent)"}}/>}
-        </button>
+        </button>}
         {/* New chat */}
-        <button onClick={startNewChat} title="New chat" style={isMobile
+        {!(NBPRO&&!isMobile&&isEmpty)&&<button onClick={startNewChat} title="New chat" style={isMobile
           ?{width:34,height:34,borderRadius:"50%",background:"var(--surface2)",border:"none",color:"var(--text2)",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}
           :{padding:6,borderRadius:8,background:"transparent",border:"none",color:"var(--text2)",cursor:"pointer",display:"flex",alignItems:"center"}}>
           <Ico d={Icons.plus} size={isMobile?15:16}/>
-        </button>
+        </button>}
       </div>
 
       {NBPRO&&nbList&&(
-        <div style={{position:"absolute",inset:0,background:"#fff",zIndex:150,overflowY:"auto",padding:"32px max(24px, calc((100% - 760px)/2))"}}>
-          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:20}}>
-            <div><h1 style={{fontSize:28,fontWeight:700,letterSpacing:"-0.02em"}}>Pro chats</h1><p style={{color:"#757575",fontSize:14,marginTop:4}}>Your agency assistant · also on WhatsApp</p></div>
+        <div style={{position:"absolute",inset:0,background:"#fff",zIndex:150,overflowY:"auto"}}>
+          <div style={{position:"sticky",top:0,zIndex:2,height:57,borderBottom:"1px solid #EEEEEE",background:"#fff",display:"flex",alignItems:"center",gap:12,padding:"0 32px"}}>
+            <b style={{fontSize:15}}>Pro chats</b><span style={{color:"#757575",fontSize:13}}>Your agency assistant · also on WhatsApp</span>
+            <span style={{flex:1}}/>
             <button onClick={()=>{ startNewChat(); setNbList(false); }} style={{height:40,padding:"0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14}}>+ New chat</button>
           </div>
+          <div style={{padding:"28px 32px"}}>
+          <h1 style={{fontSize:30,fontWeight:700,letterSpacing:"-0.02em",marginBottom:18}}>All chats <span style={{color:"#A6A6A6",fontWeight:500,fontSize:20}}>{chatSessions.length}</span></h1>
           {chatSessions.length===0 ? <p style={{color:"#757575",padding:"40px 0",textAlign:"center"}}>No chats yet. Start a new one.</p> :
             <div style={{border:"1px solid #EEEEEE",borderRadius:12,overflow:"hidden"}}>
               {[...chatSessions].sort((a,b)=>new Date(b.updated_at||b.created_at||0)-new Date(a.updated_at||a.created_at||0)).map((x,i)=>(
@@ -53892,6 +53916,7 @@ RULES:
                   <span style={{color:"#A6A6A6",fontSize:16}}>›</span>
                 </div>))}
             </div>}
+          </div>
         </div>
       )}
       {/* ── History Panel ── */}
