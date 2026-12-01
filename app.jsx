@@ -50583,7 +50583,7 @@ function stripAttachmentBinaries(messages){
 async function fetchProSessionsFromServer(email){
   if(!email) return [];
   const r = await qe("ProChatSession", {user_email:email}, "-updated_at", 50);
-  if(!r.ok) return [];
+  if(!r.ok) return null; // network/server error: callers must NOT treat this as "no chats"
   return (r.entities||[]).map(row=>{
     let messages = [];
     try{ messages = typeof row.messages==="string" ? JSON.parse(row.messages||"[]") : (row.messages||[]); }catch(e){}
@@ -50755,6 +50755,7 @@ function ScrollingTitle({text, style}){
 async function syncProSessionsWithServer(email, setSessions, syncedRef){
   if(!email) return;
   const server = await fetchProSessionsFromServer(email);
+  if(server===null) return; // couldn't reach the server: keep what we have
   if(server.length===0){
     // Nothing on the server yet — push any never-synced local-only chats up,
     // but a real (non-"local_") id with nothing to match on the server means
@@ -50766,7 +50767,7 @@ async function syncProSessionsWithServer(email, setSessions, syncedRef){
           if(syncedRef) syncedRef.current.set(saved.id, saved);
         });
       });
-      return prevLocal.filter(s=>String(s.id).startsWith("local_"));
+      return prevLocal; // never wipe the local list just because the server came back empty
     });
     return;
   }
