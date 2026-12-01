@@ -12121,7 +12121,7 @@ function AdminControlCenter({data, setPage, onDecideLeaveRequest, onOpenPost, on
               {onlineClients.length===0?<p style={{fontSize:13,color:"var(--text3)"}}>No clients on the portal right now.</p>:
               <div style={{display:"flex",flexWrap:"wrap",gap:8}}>{onlineClients.map(c=>(
                 <span key={c.key} style={{display:"inline-flex",alignItems:"center",gap:8,padding:"5px 12px 5px 5px",borderRadius:99,border:"1px solid var(--border)",background:"var(--surface2)",fontSize:12,fontWeight:600}}>
-                  <span style={{position:"relative"}}><Avatar name={c.name} size={24}/><span style={{position:"absolute",right:-1,bottom:-1,width:9,height:9,borderRadius:"50%",background:"#10b981",border:"2px solid var(--surface2)"}}/></span>{c.name}{c.org?<span style={{color:"var(--text3)",fontWeight:500}}> · {c.org}</span>:null}
+                  <span style={{position:"relative"}}><Avatar name={c.name} size={24} photoUrl={c.photo||nbBrandAvatar(c.name+c.org)}/><span style={{position:"absolute",right:-1,bottom:-1,width:9,height:9,borderRadius:"50%",background:"#10b981",border:"2px solid var(--surface2)"}}/></span>{c.name}{c.org?<span style={{color:"var(--text3)",fontWeight:500}}> · {c.org}</span>:null}
                 </span>))}</div>}
             </div>
           </div>
@@ -12266,8 +12266,8 @@ function DashboardPage({data,currentUser,setPage,onAddClient,onAddCalendar,onAdd
       if(cancelled) return;
       const fresh = r => r.last_seen && (Date.now()-parseSqlUtc(r.last_seen).getTime())<3*60000;
       setLiveClients([
-        ...((cuRes?.entities||[]).filter(fresh).map(u=>({key:"u_"+u.id, name:u.name||u.email, org:u.client_name||""}))),
-        ...((cRes?.entities||[]).filter(fresh).map(c=>({key:"c_"+c.id, name:c.name, org:c.name}))),
+        ...((cuRes?.entities||[]).filter(fresh).map(u=>({key:"u_"+u.id, name:u.name||u.email, org:u.client_name||"", photo:u.photo_url||""}))),
+        ...((cRes?.entities||[]).filter(fresh).map(c=>({key:"c_"+c.id, name:(c.username&&c.username!==c.name)?c.username:"Main login", org:c.name, photo:""}))),
       ]);
     };
     poll();
@@ -26259,6 +26259,45 @@ function PortalTeamPanel({client, me, users, accountFeatures, onUpdate, isMobile
   );
 }
 
+// Client portal → Settings: the person sets their own name and photo/avatar.
+function PortalMyProfile({isNamedUser, me, client, displayName}){
+  const [name,setName]=useState(isNamedUser?(me?.name||""):(client.username&&client.username!==client.name?client.username:""));
+  const [photo,setPhoto]=useState(isNamedUser?(me?.photo_url||""):"");
+  const [saving,setSaving]=useState(false); const [saved,setSaved]=useState(false);
+  const fileRef=useRef(null);
+  const pick=e=>{ const f=e.target.files?.[0]; if(!f||!checkInlineImageSize(f)) return; const r=new FileReader(); r.onload=ev=>setPhoto(ev.target.result); r.readAsDataURL(f); };
+  const save=async()=>{ setSaving(true); try{
+      if(isNamedUser&&me?.id) await ue("ClientUser", me.id, {name:name.trim()||me.name, photo_url:photo||""});
+      else await ue("Client", client.id, {username:name.trim()});
+      setSaved(true); setTimeout(()=>setSaved(false),2500);
+    }finally{ setSaving(false); } };
+  const shown = photo || nbBrandAvatar(name||displayName);
+  return (
+    <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:24,display:"flex",flexDirection:"column",gap:16}}>
+      <div><b style={{fontSize:16}}>Your profile</b><p style={{fontSize:13,color:"var(--text2)",marginTop:2}}>This is how the agency team sees you.</p></div>
+      <div style={{display:"flex",alignItems:"center",gap:16,flexWrap:"wrap"}}>
+        <img src={shown} alt="" style={{width:72,height:72,borderRadius:"50%",objectFit:"cover",background:"#F3F3F3"}}/>
+        <div style={{flex:1,minWidth:220}}>
+          <p style={{fontSize:12,fontWeight:600,color:"var(--text2)",marginBottom:6}}>Your name</p>
+          <input value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Ahmed Morad" style={{...inputSt,height:42}}/>
+        </div>
+      </div>
+      {isNamedUser ? <div>
+        <p style={{fontSize:12,fontWeight:600,color:"var(--text2)",marginBottom:8}}>Pick an avatar or upload a photo</p>
+        <div style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"center"}}>
+          {[1,2,3,4,5,6,7,8].map(n=>{ const u=`${window.location.origin}/brand/illustrations/v2/avatar-${n}.svg`; const on=photo===u;
+            return <button key={n} onClick={()=>setPhoto(u)} style={{width:48,height:48,borderRadius:"50%",padding:0,overflow:"hidden",border:on?"3px solid #000":"3px solid transparent"}}><img src={u} alt="" style={{width:"100%",height:"100%"}}/></button>; })}
+          <button onClick={()=>fileRef.current?.click()} style={{height:40,padding:"0 14px",borderRadius:8,background:"#EEEEEE",fontWeight:600,fontSize:13}}>Upload photo</button>
+          <input ref={fileRef} type="file" accept="image/*" style={{display:"none"}} onChange={pick}/>
+        </div>
+      </div> : <p style={{fontSize:12,color:"var(--text3)"}}>You're signed in with the company's main login. Ask the agency for your own login to add a photo.</p>}
+      <div style={{display:"flex",gap:10,alignItems:"center"}}>
+        <button onClick={save} disabled={saving} style={{height:42,padding:"0 18px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14,opacity:saving?0.6:1}}>{saving?"Saving…":"Save"}</button>
+        {saved&&<span style={{fontSize:13,color:"#05944F",fontWeight:600}}>Saved</span>}
+      </div>
+    </div>
+  );
+}
 function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tasks=[],onAddTask,onUpdateTask,onAddPost,contract,wallpaper,onWallpaperChange,monthlyBriefs=[],onSubmitBrief,onSelfCreateBrief,messages=[],integrations=[],onSendReply,onApproveDraft,onDismissDraft,assets=[],onAddAsset,onUpdateAsset,onDeleteAsset,leads=[],comments=[],onAddComment,team=[],contactReports=[],onAddContactReportComment,brandingAssets,portalUser,portalUsers=[],onUpdatePortalUser}) {
   const {isMobile} = useResponsive();
   const [view,setView] = useState(()=>{
@@ -26405,7 +26444,7 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
           {/* User dropdown — name/avatar opens Settings/Themes/Logout */}
           <div ref={userMenuRef} style={{position:"relative",flexShrink:0}}>
             <button onClick={()=>setShowUserMenu(o=>!o)} style={{display:"flex",alignItems:"center",gap:8,background:"none",border:"none",cursor:"pointer",padding:"6px 4px"}}>
-              {nbOn() ? <Avatar name={displayName} size={32} photoUrl={nbPhotoFor(displayName)||nbBrandAvatar(displayName)}/> : <div style={{width:30,height:30,borderRadius:99,background:clr(client.name),display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:800,color:"#fff",flexShrink:0}}>{initials(displayName)}</div>}
+              {nbOn() ? <Avatar name={displayName} size={32} photoUrl={(isNamedUser&&liveMe?.photo_url)||nbPhotoFor(displayName)||nbBrandAvatar(displayName)}/> : <div style={{width:30,height:30,borderRadius:99,background:clr(client.name),display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:800,color:"#fff",flexShrink:0}}>{initials(displayName)}</div>}
               {!isMobile&&<span style={{fontSize:13,fontWeight:600,color:"var(--text2)",maxWidth:140,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{displayName}</span>}
               <Ico d={Icons.chevD} size={13} stroke="var(--text3)" style={{transform:showUserMenu?"rotate(180deg)":"none",transition:"transform 0.2s",flexShrink:0}}/>
             </button>
@@ -26992,6 +27031,7 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
               <p style={{fontSize:13,color:"var(--text2)",marginTop:4}}>Manage your profile and preferences</p>
             </div>
 
+            <PortalMyProfile isNamedUser={isNamedUser} me={liveMe} client={client} displayName={displayName}/>
             {/* Profile Section */}
             <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:isMobile?16:24}}>
               <div style={{display:"flex",alignItems:"flex-start",gap:16,marginBottom:20}}>
