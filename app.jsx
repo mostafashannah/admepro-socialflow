@@ -3820,6 +3820,12 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
+@media(max-width:768px){
+  .main-content{padding-bottom:calc(76px + env(safe-area-inset-bottom))!important}
+  .main-content.mc-scroll{padding-top:6px!important}
+  button[aria-label="Open navigation menu"],button[aria-label="Toggle theme"]{box-shadow:none!important}
+  [class*="bell"],.notif-bell{box-shadow:none!important}
+}
 .nb-tlb{background-image:none!important;box-shadow:none!important;border:1px solid transparent!important;border-left-width:4px!important}
 .nb-tlb[data-tone="blue"]{background:#E9F0FE!important;border-color:#C9DAFB!important;border-left-color:#276EF1!important}
 .nb-tlb[data-tone="green"]{background:#E6F2EC!important;border-color:#C5E2D2!important;border-left-color:#05944F!important}
@@ -54572,7 +54578,7 @@ RULES:
         </div>
       )}
       {!isEmpty && isMobile && ReactDOM.createPortal(
-        <div style={{position:"fixed",left:0,right:0,bottom:proTyping?"0px":"calc(68px + env(safe-area-inset-bottom))",zIndex:150,padding:"14px 12px 6px",background:"linear-gradient(transparent, var(--bg) 16px)"}}>
+        <div style={{position:"fixed",left:0,right:0,bottom:proTyping?"0px":"calc(62px + env(safe-area-inset-bottom))",zIndex:150,padding:"14px 12px 6px",background:"linear-gradient(transparent, var(--bg) 16px)"}}>
           {Composer}
         </div>, document.body)}
 
@@ -59703,14 +59709,14 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
           return (
             <div style={{
               position:"sticky",top:0,zIndex:100,
-              height:(page==="home"&&!isMobile)?0:56,
+              height:(page==="home"&&!isMobile)?0:(isMobile&&nbOn()?46:56),
               boxSizing:"content-box",
               overflow:nbOn()&&!isMobile?"visible":"hidden",
               background:isMobile?"var(--bg)":"var(--surface)",
               borderBottom:(page==="home"||isMobile)?"none":"1px solid var(--border)",
               display:(page==="home"&&!isMobile)?"none":"flex",alignItems:"center",
               paddingLeft:16,paddingRight:16,
-              paddingTop:isMobile?"max(10px,env(safe-area-inset-top))":0,
+              paddingTop:isMobile?(nbOn()?"max(4px,env(safe-area-inset-top))":"max(10px,env(safe-area-inset-top))"):0,
               gap:10,flexShrink:0,
             }}>
               {/* Hamburger (mobile only) */}
