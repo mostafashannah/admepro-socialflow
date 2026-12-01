@@ -31065,6 +31065,7 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
   },[leads]);
   const [showForm, setShowForm] = useState(false);
   const [search, setSearch] = useState("");
+  const [nbLeadF,setNbLeadF] = useState(false);
   const [sourceF, setSourceF] = useState("all"); const [qualF, setQualF] = useState("all");
   const [assigneeF, setAssigneeF] = useState("all");
   const [countryF, setCountryF] = useState("all");
@@ -31230,11 +31231,15 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
                 <p style={{fontSize:NBL?28:22,fontWeight:NBL?700:800,fontFamily:NBL?"inherit":"'Montserrat',sans-serif",color:NBL?(c.key==="overdue"&&c.n>0?"#E11900":"#000"):c.color,lineHeight:1,letterSpacing:NBL?"-0.02em":0}}>{c.n}</p>
               </button>; })}
           </div>
-          <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
-            <div style={{position:"relative",flex:"0 1 170px",minWidth:130}}>
+          {NBL&&<NbHeaderSlot>
+            <button onClick={()=>setNbLeadF(v=>!v)} style={{height:36,padding:"0 14px",borderRadius:99,fontSize:13,fontWeight:600,whiteSpace:"nowrap",flexShrink:0,background:(nbLeadF||[sourceF!=="all",assigneeF!=="all",countryF!=="all",industryF!=="all",qualF!=="all"].filter(Boolean).length)?"#000":"#F3F3F3",color:(nbLeadF||[sourceF!=="all",assigneeF!=="all",countryF!=="all",industryF!=="all",qualF!=="all"].filter(Boolean).length)?"#fff":"#000"}}>Filters{[sourceF!=="all",assigneeF!=="all",countryF!=="all",industryF!=="all",qualF!=="all"].filter(Boolean).length?` · ${[sourceF!=="all",assigneeF!=="all",countryF!=="all",industryF!=="all",qualF!=="all"].filter(Boolean).length}`:""}</button>
+            <NbExpandSearch value={search} onChange={setSearch} placeholder="Search leads…" width={220}/>
+          </NbHeaderSlot>}
+          <div style={{display:NBL&&!nbLeadF?"none":"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
+            {!NBL&&<div style={{position:"relative",flex:"0 1 170px",minWidth:130}}>
               <div style={{position:"absolute",left:9,top:"50%",transform:"translateY(-50%)",color:"var(--text3)"}}><Ico d={Icons.search} size={12}/></div>
               <input value={search} onChange={e=>setSearch(e.target.value)} aria-label="Search leads" placeholder="Search…" style={{...inputSt,...TB_CTRL,paddingLeft:26,paddingRight:8}}/>
-            </div>
+            </div>}
             <select value={assigneeF} onChange={e=>setAssigneeF(e.target.value)} style={{...inputSt,...TB_CTRL,width:"auto",padding:"0 8px"}}>
               <option value="all">All assignees</option>
               {(team||[]).filter(t=>["account_manager","account_director","account_executive","business_development"].includes(t.role)).map(t=><option key={t.id} value={t.email}>{t.name}</option>)}
