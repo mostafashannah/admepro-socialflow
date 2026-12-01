@@ -54235,7 +54235,7 @@ RULES:
       let sysPrompt="";
       try {
         sysPrompt = CHATBOT_SYSTEM_PROMPT(currentUser,"home",data, activeClient?.id||null, userMsg, activePersona);
-        if(window.__sfVoiceModeOn) sysPrompt += "\n\nVOICE MODE: the user is talking to you out loud and will hear your reply spoken. Reply in 1-2 short spoken sentences, no lists, no markdown, no links. Never dump everything: give the headline (e.g. counts) and ask what they want to dig into (e.g. 'You have 3 posts waiting approval and 2 new leads — which one do you want?'). Match the user's language; for Arabic use natural Egyptian Arabic.";
+        if(window.__sfVoiceModeOn) sysPrompt += "\n\nVOICE MODE: the user is talking to you out loud and will hear your reply spoken. Reply in 1-2 short spoken sentences, no lists, no markdown, no links. Never dump everything: give the headline (e.g. counts) and ask what they want to dig into (e.g. 'You have 3 posts waiting approval and 2 new leads — which one do you want?'). Match the user's language; for Arabic use natural Egyptian Arabic. Address the user by first name and follow the PERMISSIONS rules above exactly: only speak about data their role can see, never read out finance, salaries or leads they have no access to.";
         if(activeClient){
           const ck = (data?.clientKnowledge||[]).find(k=>k.client_id===activeClient.id);
           const ci = (data?.clientIntelligence||[]).find(i=>i.client_id===activeClient.id);
