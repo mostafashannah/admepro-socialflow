@@ -54232,6 +54232,18 @@ RULES:
       setSelectedClient(switchHit);
       if(activeTempClient) setActiveTempClient(null);
     }
+    // Release the client lock once the conversation moves on: if neither this message nor the
+    // last two user messages mention the locked client, the chat goes back to general.
+    if(activeClient && !switchHit){
+      const recent=(messages.filter(m=>m.role==="user").slice(-2).map(m=>m.content||"").join(" ")+" "+userMsg).toLowerCase();
+      const ar=String(activeClient.name_ar||"").trim();
+      const still=candidatesFor(activeClient).some(tok=>tokenHit(tok,recent)) || (ar && recent.includes(ar.toLowerCase()));
+      if(!still){
+        activeClient=null; setSelectedClient(null);
+        setChatSessions(prev=>prev.map(x=>x.id===activeChatId?{...x,client_id:""}:x));
+        setPendingSession(p=>p&&p.id===activeChatId?{...p,client_id:""}:p);
+      }
+    }
     if(!activeClient){
       const haystack = (messages.filter(m=>m.role==="user").slice(-2).map(m=>m.content||"").join(" ") + " " + userMsg).toLowerCase(); // only what the USER said — Pro mentioning a client must not lock the chat to it
       const hit = sorted.find(c=>candidatesFor(c).some(tok=>tokenHit(tok,haystack)));
