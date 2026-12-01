@@ -1,0 +1,104 @@
+<!doctype html><html><head><meta charset="utf-8">
+<!-- Client portal screens (new design, demo data) for features.html. Rendered by brand/source/render-portal.js -->
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}body{font-family:Inter,sans-serif;background:#ddd;color:#000;-webkit-font-smoothing:antialiased}
+.d{width:1440px;height:900px;background:#fff;overflow:hidden;margin-bottom:20px;display:flex;flex-direction:column}
+.m{width:390px;height:844px;background:#fff;overflow:hidden;margin-bottom:20px;position:relative;display:flex;flex-direction:column}
+.hd{height:64px;border-bottom:1px solid #EEE;display:flex;align-items:center;padding:0 28px;gap:10px;flex-shrink:0}
+.hd img.wm{height:22px}.sep{width:1px;height:22px;background:#E2E2E2;margin:0 6px}.cn{font-weight:600;font-size:14px;margin-right:24px}
+.tb{height:36px;padding:0 12px;border-radius:8px;font-size:13.5px;font-weight:500;color:#757575;display:flex;align-items:center}.tb.on{background:#F3F3F3;color:#000;font-weight:600}
+.r{margin-left:auto;display:flex;gap:8px;align-items:center}
+.ib{width:40px;height:40px;border-radius:8px;background:#F3F3F3;display:flex;align-items:center;justify-content:center;font-size:15px}
+.btn{height:40px;padding:0 16px;border-radius:8px;font-weight:600;font-size:14px;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.k{background:#000;color:#fff}.g{background:#EEEEEE}
+.av{width:32px;height:32px;border-radius:50%}
+.bd{padding:32px 40px;flex:1;overflow:hidden}
+.h1{font-size:36px;font-weight:700;letter-spacing:-.025em}.sub{color:#757575;font-size:15px;margin-top:6px}
+.strip{display:grid;border:1px solid #EEE;border-radius:12px;overflow:hidden}.strip>div{padding:16px 20px}.strip>div+div{border-left:1px solid #EEE}
+.lb{font-size:13px;color:#757575;font-weight:500;display:flex;align-items:center;gap:7px}.dot{width:7px;height:7px;border-radius:99px}
+.v{font-size:28px;font-weight:700;letter-spacing:-.02em;margin-top:4px}
+.card{border:1px solid #EEE;border-radius:14px;overflow:hidden;background:#fff;display:flex;flex-direction:column}
+.im{height:170px}.cb{padding:14px;display:flex;flex-direction:column;gap:4px}
+.t{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;white-space:nowrap}
+.ta{background:#FFF3D9;color:#8A5A00}.tg{background:#E6F2EC;color:#05944F}.tb2{background:#E9F0FE;color:#276EF1}.tk{background:#EEE}.tr{background:#FDE8E5;color:#E11900}
+.mu{color:#757575;font-size:12.5px}
+.box{border:1px solid #EEE;border-radius:12px;padding:20px}
+.li{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid #F3F3F3}.li.f{border-top:0}
+.th{width:40px;height:40px;border-radius:8px;flex-shrink:0}
+.g1{background:linear-gradient(135deg,#1f2937,#6b7280)}.g2{background:linear-gradient(135deg,#0f172a,#276EF1)}.g3{background:linear-gradient(135deg,#d6c4a8,#8b6f47)}.g4{background:linear-gradient(135deg,#111,#3a3a3a)}.g5{background:linear-gradient(135deg,#e7e5e4,#a8a29e)}.g6{background:linear-gradient(135deg,#334155,#94a3b8)}
+.tabbar{position:absolute;bottom:0;left:0;right:0;height:72px;border-top:1px solid #EEE;background:#fff;display:flex;justify-content:space-around;align-items:center;font-size:11px;font-weight:600;color:#757575}
+.tabbar .on{color:#000}
+.mh{height:56px;display:flex;align-items:center;padding:0 18px;border-bottom:1px solid #EEE;gap:10px;margin-top:44px;flex-shrink:0}
+.sb{height:44px}
+</style></head><body>
+
+<!-- ======= DESKTOP ======= -->
+<div class="d" id="p_dashboard"></div>
+<div class="d" id="p_approve"></div>
+<div class="d" id="p_posts"></div>
+<div class="d" id="p_insights"></div>
+<div class="d" id="p_leads"></div>
+<div class="d" id="p_inbox"></div>
+<!-- ======= MOBILE ======= -->
+<div class="m" id="pm_dashboard"></div>
+<div class="m" id="pm_approve"></div>
+<div class="m" id="pm_posts"></div>
+<div class="m" id="pm_insights"></div>
+<div class="m" id="pm_leads"></div>
+
+<script>
+const AV=n=>`../illustrations/v2/avatar-${n}.svg`;
+const head=(on)=>`<div class="hd"><img class="wm" src="../socialflow/socialflow-wordmark-black.svg"><span class="sep"></span><span class="cn">Horizon Realty</span>
+${["Dashboard","Tasks","Inbox","Leads"].map(x=>`<span class="tb ${x===on?'on':''}">${x}</span>`).join("")}<span class="tb ${["Insights","Assets","Website"].includes(on)?'on':''}">${["Insights","Assets","Website"].includes(on)?on:'More'} ▾</span>
+<div class="r"><span class="ib">⌕</span><span class="btn k">+ New request</span><img class="av" src="${AV(2)}"><span style="font-size:13px;font-weight:600">Mai Adel</span></div></div>`;
+const posts=[["Behind the scenes","Instagram · Facebook","Dec 3","g2"],["Lake view reel","Instagram · YouTube","Dec 4","g3"],["Site visit invite","Facebook · LinkedIn","Dec 7","g1"],["Payment plan","Instagram","Dec 9","g6"]];
+const set=(id,h)=>document.getElementById(id).innerHTML=h;
+
+set("p_dashboard",head("Dashboard")+`<div class="bd" style="display:flex;flex-direction:column;gap:24px">
+<div><p class="h1">Hi Mai</p><p class="sub">2 posts need your approval</p></div>
+<div><div style="display:flex;justify-content:space-between;margin-bottom:12px"><b style="font-size:17px">Waiting for you · 2</b><span class="btn g" style="height:34px;font-size:13px">+ Add widget</span></div>
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px">${posts.slice(0,2).map(p=>`<div class="card"><div class="im ${p[3]}"></div><div class="cb"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14.5px;font-weight:600">${p[0]}</b><span class="t ta">${p[2]}</span></div><span class="mu">${p[1]}</span><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px"><span class="btn g" style="font-size:13px">Ask for change</span><span class="btn k" style="font-size:13px">Approve</span></div></div></div>`).join("")}
+<div class="box" style="grid-column:span 2"><b style="font-size:16px">Coming up</b>${[["Launch teaser","Instagram · YouTube · Dec 5","g4","Scheduled","tb2"],["Open house","Facebook · Dec 6","g5","Scheduled","tb2"],["New phase","LinkedIn · Dec 8","g6","In progress","tk"]].map((x,i)=>`<div class="li ${i?'':'f'}" style="${i?'':'margin-top:8px'}"><div class="th ${x[2]}"></div><div style="flex:1"><b style="font-size:14px;font-weight:600">${x[0]}</b><p class="mu">${x[1]}</p></div><span class="t ${x[4]}">${x[3]}</span></div>`).join("")}</div></div></div>
+<div class="strip" style="grid-template-columns:repeat(4,1fr)">${[["Waiting for you",2,"#FFC043"],["Scheduled",14,"#276EF1"],["Published",40,"#05944F"],["Active projects",3,"#000"]].map(x=>`<div><p class="lb"><span class="dot" style="background:${x[2]}"></span>${x[0]}</p><p class="v">${x[1]}</p></div>`).join("")}</div>
+</div>`);
+
+set("p_approve",head("Dashboard")+`<div class="bd" style="background:rgba(0,0,0,.45);position:relative"><div style="position:absolute;left:50%;top:40px;transform:translateX(-50%);width:640px;background:#fff;border-radius:16px;overflow:hidden">
+<div style="padding:18px 22px;border-bottom:1px solid #EEE;display:flex;justify-content:space-between"><b style="font-size:17px">Behind the scenes</b><span>×</span></div>
+<div style="padding:20px 22px;display:flex;flex-direction:column;gap:14px"><div style="display:flex;gap:6px"><span class="t tk">Instagram</span><span class="t tk">Facebook</span><span class="t ta">Waiting for you</span></div>
+<div class="g2" style="height:300px;border-radius:12px"></div>
+<p style="font-size:14px;line-height:1.6">Your dream home with a lake view is closer than you think. Book a site visit this weekend and see the new phase first. 🏡</p><p class="mu">Goes live Dec 3, 13:30</p>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><span class="btn g">Ask for change</span><span class="btn k">Approve</span></div></div></div></div>`);
+
+set("p_posts",head("Tasks")+`<div class="bd"><div style="display:flex;gap:6px;margin-bottom:18px">${["All 46","Waiting 2","Scheduled 14","Published 40"].map((x,i)=>`<span class="btn" style="height:36px;border-radius:99px;font-size:13px;${i?'background:#F3F3F3':'background:#000;color:#fff'}">${x}</span>`).join("")}</div>
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px">${[...posts,["Launch teaser","Instagram · YouTube","Dec 5","g4"],["Open house","Facebook","Dec 6","g5"],["New phase","LinkedIn","Dec 8","g6"],["Lake walk","Instagram","Dec 10","g3"]].map((p,i)=>`<div class="card"><div class="${p[3]}" style="height:150px"></div><div class="cb"><b style="font-size:14px;font-weight:600">${p[0]}</b><div style="display:flex;justify-content:space-between;align-items:center"><span class="mu">${p[1]} · ${p[2]}</span><span class="t ${i<2?'ta':i<6?'tb2':'tg'}">${i<2?'Waiting':i<6?'Scheduled':'Published'}</span></div></div></div>`).join("")}</div></div>`);
+
+const spark=(pts,c)=>`<svg viewBox="0 0 600 200" width="100%" height="230"><g stroke="#EEE"><line x1="0" y1="50" x2="600" y2="50"/><line x1="0" y1="110" x2="600" y2="110"/><line x1="0" y1="170" x2="600" y2="170"/></g><path d="${pts}" fill="none" stroke="${c}" stroke-width="3"/></svg>`;
+set("p_insights",head("Insights")+`<div class="bd" style="display:flex;flex-direction:column;gap:22px"><div style="display:flex;gap:6px">${["30 days","This month","This year"].map((x,i)=>`<span class="btn" style="height:36px;border-radius:99px;font-size:13px;${i?'background:#F3F3F3':'background:#000;color:#fff'}">${x}</span>`).join("")}</div>
+<div class="strip" style="grid-template-columns:repeat(4,1fr)">${[["Reach","14.1k","▲ 18%"],["Engagement","1,302","▲ 9%"],["New followers","312","▲ 4%"],["Website visitors","1,284","▲ 31%"]].map(x=>`<div><p class="lb">${x[0]}</p><p class="v">${x[1]}</p><p style="font-size:12px;font-weight:600;color:#05944F">${x[2]}</p></div>`).join("")}</div>
+<div style="display:grid;grid-template-columns:1.6fr 1fr;gap:20px"><div class="box"><b style="font-size:16px">Reach, last 30 days</b>${spark("M0 150 C60 120 90 90 140 92 S220 120 270 128 S360 96 420 70 S540 40 600 36","#000")}<p class="mu" style="display:flex;gap:16px"><span>━ Instagram</span><span style="color:#276EF1">━ Facebook</span></p></div>
+<div class="box"><b style="font-size:16px">Best posts</b>${[["Launch teaser","4.2k reach","g4"],["Lake view reel","3.1k reach","g3"],["Open house","2.4k reach","g5"]].map((x,i)=>`<div class="li ${i?'':'f'}" style="${i?'':'margin-top:8px'}"><div class="th ${x[2]}"></div><div style="flex:1"><b style="font-size:14px;font-weight:600">${x[0]}</b><p class="mu">${x[1]}</p></div></div>`).join("")}</div></div></div>`);
+
+const leads=[["Yara Nabil","3-bedroom, lake view","Website","Today",3],["Ehab Lotfy","Payment plan","Facebook","Today",6],["Rasha Kamel","Site visit Friday","Instagram","Yesterday",4],["Adel Sobhy","Sales meeting booked","Website","Nov 29",7],["Marwa Fekry","Brochure request","Website","Nov 28",5],["Omar Hany","Price list","WhatsApp","Nov 27",1]];
+set("p_leads",head("Leads")+`<div class="bd"><div class="strip" style="grid-template-columns:repeat(3,1fr);margin-bottom:22px">${[["Leads this month",17],["From your website",9],["From social",8]].map(x=>`<div><p class="lb">${x[0]}</p><p class="v">${x[1]}</p></div>`).join("")}</div>
+<div class="box" style="padding:6px 20px">${leads.map((l,i)=>`<div class="li ${i?'':'f'}"><img class="av" style="width:38px;height:38px" src="${AV(l[4])}"><div style="flex:1"><b style="font-size:14px;font-weight:600">${l[0]}</b><p class="mu">${l[1]}</p></div><span class="t tk">${l[2]}</span><span class="mu" style="width:90px;text-align:right">${l[3]}</span><span class="btn g" style="height:34px;font-size:13px">Call</span></div>`).join("")}</div></div>`);
+
+set("p_inbox",head("Inbox")+`<div style="flex:1;display:flex;min-height:0"><div style="width:360px;border-right:1px solid #EEE">${[["Ahmed Zaki","Is the 3-bedroom unit still available?","09:12",1],["Mona Ibrahim","Can I visit on Friday?","08:47",6],["Dina Yassin","What's the down payment?","Yesterday",3],["Reem Galal","Thanks, see you tomorrow!","Yesterday",5]].map((c,i)=>`<div class="li f" style="padding:14px 20px;${i?'':'background:#F6F6F6'}"><img class="av" style="width:38px;height:38px" src="${AV(c[3])}"><div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><b style="font-size:14px">${c[0]}</b><span class="mu">${c[2]}</span></div><p class="mu" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c[1]}</p></div></div>`).join("")}</div>
+<div style="flex:1;display:flex;flex-direction:column"><div style="padding:14px 24px;border-bottom:1px solid #EEE;display:flex;gap:12px;align-items:center"><img class="av" style="width:38px;height:38px" src="${AV(1)}"><div><b>Ahmed Zaki</b><p class="mu">WhatsApp</p></div></div>
+<div style="flex:1;padding:20px 24px;display:flex;flex-direction:column;gap:10px"><div style="max-width:60%;background:#F3F3F3;border-radius:14px;padding:10px 14px;font-size:14px">Hi, is the 3-bedroom unit with the lake view still available?</div><div style="max-width:60%;margin-left:auto;background:#000;color:#fff;border-radius:14px;padding:10px 14px;font-size:14px">Hi Ahmed! Yes, 2 units are left. Would you like to book a site visit this weekend?</div><div style="max-width:60%;background:#F3F3F3;border-radius:14px;padding:10px 14px;font-size:14px">Saturday 12 pm works 👍</div></div>
+<div style="padding:14px 24px;border-top:1px solid #EEE;display:flex;gap:10px"><div style="flex:1;height:44px;border-radius:10px;background:#F3F3F3;display:flex;align-items:center;padding:0 14px;color:#757575;font-size:14px">Write a reply…</div><span class="btn k" style="height:44px">Send</span></div></div></div>`);
+
+// mobile
+const mhead=t=>`<div class="sb"></div><div style="padding:6px 20px 0;display:flex;align-items:center;justify-content:space-between"><img src="../socialflow/socialflow-wordmark-black.svg" style="height:18px"><img class="av" src="${AV(2)}"></div><div style="padding:22px 20px 0"><p style="font-size:28px;font-weight:700;letter-spacing:-.025em">${t}</p></div>`;
+const tabs=on=>`<div class="tabbar">${["Home","Posts","Results","Leads","More"].map(x=>`<span class="${x===on?'on':''}">${x===on?'● ':''}${x}</span>`).join("")}</div>`;
+set("pm_dashboard",mhead("Hi Mai")+`<div style="padding:4px 20px"><p class="mu" style="font-size:14px">2 posts need your approval</p>
+<div class="card" style="margin-top:16px"><div class="g2" style="height:220px"></div><div class="cb"><div style="display:flex;justify-content:space-between"><b style="font-size:15px">Behind the scenes</b><span class="t ta">Dec 3</span></div><p class="mu">Instagram · Facebook</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px"><span class="btn g" style="font-size:13px">Ask for change</span><span class="btn k" style="font-size:13px">Approve</span></div></div></div>
+<div class="strip" style="grid-template-columns:1fr 1fr;margin-top:14px"><div><p class="lb"><span class="dot" style="background:#276EF1"></span>Scheduled</p><p class="v">14</p></div><div><p class="lb"><span class="dot" style="background:#05944F"></span>Published</p><p class="v">40</p></div></div></div>`+tabs("Home"));
+set("pm_approve",`<div class="sb"></div><div style="padding:10px 20px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:22px">‹</span><b>Review post</b><span></span></div><div class="g2" style="height:380px"></div><div style="padding:18px 20px;display:flex;flex-direction:column;gap:10px"><div style="display:flex;gap:6px"><span class="t tk">Instagram</span><span class="t tk">Facebook</span><span class="t ta">Waiting for you</span></div><b style="font-size:18px">Behind the scenes</b><p style="font-size:14px;line-height:1.55;color:#545454">Your dream home with a lake view is closer than you think. Book a site visit this weekend.</p><p class="mu">Goes live Dec 3, 13:30</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px"><span class="btn g">Ask for change</span><span class="btn k">Approve</span></div></div>`);
+set("pm_posts",mhead("Posts")+`<div style="padding:12px 20px"><div style="display:flex;gap:6px;margin-bottom:12px">${["All","Waiting","Scheduled"].map((x,i)=>`<span class="btn" style="height:32px;border-radius:99px;font-size:12.5px;${i?'background:#F3F3F3':'background:#000;color:#fff'}">${x}</span>`).join("")}</div>${[...posts,["Launch teaser","Instagram · YouTube","Dec 5","g4"],["Open house","Facebook","Dec 6","g5"]].map((p,i)=>`<div class="li ${i?'':'f'}"><div class="th ${p[3]}" style="width:52px;height:52px"></div><div style="flex:1"><b style="font-size:14px;font-weight:600">${p[0]}</b><p class="mu">${p[1]} · ${p[2]}</p></div><span class="t ${i<2?'ta':'tb2'}">${i<2?'Waiting':'Scheduled'}</span></div>`).join("")}</div>`+tabs("Posts"));
+set("pm_insights",mhead("Results")+`<div style="padding:12px 20px"><div style="display:flex;gap:6px;margin-bottom:14px">${["30 days","Month","Year"].map((x,i)=>`<span class="btn" style="height:32px;border-radius:99px;font-size:12.5px;${i?'background:#F3F3F3':'background:#000;color:#fff'}">${x}</span>`).join("")}</div>
+<div class="strip" style="grid-template-columns:1fr 1fr">${[["Reach","14.1k"],["Engagement","1,302"],["New leads","17"],["Visitors","1,284"]].map((x,i)=>`<div style="${i>1?'border-top:1px solid #EEE;':''}${i%2?'':'border-left:0'}"><p class="lb">${x[0]}</p><p class="v" style="font-size:24px">${x[1]}</p><p style="font-size:12px;font-weight:600;color:#05944F">▲ ${[18,9,2,31][i]}%</p></div>`).join("")}</div>
+<div class="box" style="margin-top:12px;padding:14px">${spark("M0 150 C60 120 90 90 140 92 S220 120 270 128 S360 96 420 70 S540 40 600 36","#000")}</div>
+<span class="btn k" style="width:100%;margin-top:12px">Download PDF report</span></div>`+tabs("Results"));
+set("pm_leads",mhead("Leads")+`<div style="padding:4px 20px"><p class="mu" style="font-size:14px">17 this month · from your website and social</p>${leads.map((l,i)=>`<div class="li ${i?'':'f'}" style="${i?'':'margin-top:10px'}"><img class="av" style="width:40px;height:40px" src="${AV(l[4])}"><div style="flex:1"><b style="font-size:14px;font-weight:600">${l[0]}</b><p class="mu">${l[1]} · ${l[2]}</p></div><span class="ib" style="width:36px;height:36px">☏</span></div>`).join("")}</div>`+tabs("Leads"));
+</script></body></html>
