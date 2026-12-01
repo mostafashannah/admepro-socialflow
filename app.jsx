@@ -4432,7 +4432,21 @@ function Avatar({name,size=32,role,photoUrl}) {
   );
 }
 
+// Map any colour to one of the brand tag tones (new design).
+function nbTone(hex){
+  try{ const h=String(hex||"").replace("#",""); if(h.length<6) return ["#EEEEEE","#000"];
+    const r=parseInt(h.slice(0,2),16),g=parseInt(h.slice(2,4),16),b=parseInt(h.slice(4,6),16);
+    const mx=Math.max(r,g,b),mn=Math.min(r,g,b); if(mx-mn<40) return ["#EEEEEE","#000"];
+    let hue; const d=mx-mn; if(mx===r) hue=((g-b)/d)%6; else if(mx===g) hue=(b-r)/d+2; else hue=(r-g)/d+4; hue=(hue*60+360)%360;
+    if(hue<20||hue>=330) return ["#FDE8E5","#E11900"];
+    if(hue<65) return ["#FFF3D9","#8A5A00"];
+    if(hue<170) return ["#E6F2EC","#05944F"];
+    if(hue<290) return ["#E9F0FE","#276EF1"];
+    return ["#FDE8E5","#E11900"];
+  }catch(e){ return ["#EEEEEE","#000"]; }
+}
 function Badge({label,color,xs}) {
+  if(nbOn()){ const [bg,fg]=nbTone(color); return <span style={{display:"inline-flex",alignItems:"center",padding:xs?"2px 8px":"3px 10px",fontSize:xs?11:12,fontWeight:600,borderRadius:99,background:bg,color:fg,whiteSpace:"nowrap"}}>{label}</span>; }
   const s = xs?{padding:"2px 8px",fontSize:10}:{padding:"4px 12px",fontSize:11};
   return (
     <span style={{
@@ -4446,7 +4460,7 @@ function Badge({label,color,xs}) {
 }
 
 function PChip({platform,xs,connected}) {
-  const c = PLT_COLOR[platform]||"#888";
+  const c = nbOn() ? "#000" : (PLT_COLOR[platform]||"#888");
   const p = xs?"2px 6px":"3px 9px";
   return (
     <span style={{
@@ -4475,7 +4489,14 @@ function Btn({children,onClick,variant="primary",size="md",disabled,style:sx}) {
   const sm = size==="sm"
     ? {padding:"6px 14px",fontSize:12,minHeight:36}
     : {padding:"10px 18px",minHeight:44};
-  const vars = {
+  const NBB = nbOn();
+  const vars = NBB ? {
+    primary:{background:"#000",color:"#fff",borderRadius:8},
+    secondary:{background:"#EEEEEE",color:"#000",border:"none",borderRadius:8},
+    ghost:{background:"transparent",color:"#000",borderRadius:8},
+    danger:{background:"#FDE8E5",color:"#E11900",border:"none",borderRadius:8},
+    success:{background:"#E6F2EC",color:"#05944F",border:"none",borderRadius:8},
+  } : {
     primary: {background:"var(--accent)",color:"#fff",boxShadow:"0 4px 12px rgba(217,11,44,0.25)",transition:"all 0.2s"},
     secondary:{background:"var(--surface2)",color:"var(--text2)",border:"1px solid var(--border2)",transition:"all 0.2s"},
     ghost: {background:"transparent",color:"var(--text2)",transition:"all 0.2s"},
@@ -4486,7 +4507,7 @@ function Btn({children,onClick,variant="primary",size="md",disabled,style:sx}) {
     ? {":hover": {boxShadow: "0 6px 20px rgba(217,11,44,0.35)", transform: "translateY(-1px)"}}
     : {};
   return (
-    <button onClick={!disabled?onClick:undefined} style={{...base,...sm,...vars[variant]}} onMouseEnter={e=>{if(variant==="primary"){e.currentTarget.style.boxShadow="0 6px 20px rgba(217,11,44,0.35)";e.currentTarget.style.transform="translateY(-1px)";}else if(variant==="secondary"){e.currentTarget.style.background="var(--surface3)";e.currentTarget.style.transform="translateY(-1px)";}}} onMouseLeave={e=>{e.currentTarget.style.transform="none";if(variant==="primary"){e.currentTarget.style.boxShadow="0 4px 12px rgba(217,11,44,0.25)";}else if(variant==="secondary"){e.currentTarget.style.background="var(--surface2)";}}}>
+    <button onClick={!disabled?onClick:undefined} style={{...base,...sm,...vars[variant]}} onMouseEnter={e=>{if(variant==="primary"&&!NBB){e.currentTarget.style.boxShadow="0 6px 20px rgba(217,11,44,0.35)";e.currentTarget.style.transform="translateY(-1px)";}else if(variant==="secondary"){e.currentTarget.style.background="var(--surface3)";e.currentTarget.style.transform="translateY(-1px)";}}} onMouseLeave={e=>{e.currentTarget.style.transform="none";if(variant==="primary"){e.currentTarget.style.boxShadow="0 4px 12px rgba(217,11,44,0.25)";}else if(variant==="secondary"){e.currentTarget.style.background="var(--surface2)";}}}>
       {children}
     </button>
   );
@@ -10039,6 +10060,13 @@ function InviteModal({open,onClose,onInvite}) {
 // STAT CARD
 // ════════════════════════════════════════════════════════════════
 function StatCard({label,value,color,sub}) {
+  if(nbOn()) return (
+    <div style={{padding:"16px 20px",background:"#fff",border:"1px solid #EEEEEE",borderRadius:12,display:"flex",flexDirection:"column",gap:4}}>
+      <p style={{fontSize:13,fontWeight:500,color:"#757575"}}>{label}</p>
+      <p style={{fontSize:30,fontWeight:700,letterSpacing:"-0.03em",color:"#000",lineHeight:1.1}}>{value}</p>
+      {sub&&<p style={{fontSize:12,color:"#757575"}}>{sub}</p>}
+    </div>
+  );
   return (
     <div style={{padding:"20px 22px",background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",display:"flex",flexDirection:"column",gap:6}}>
       <p style={{fontSize:11,fontWeight:700,color:"var(--text3)",letterSpacing:"0.07em",textTransform:"uppercase"}}>{label}</p>
@@ -11218,6 +11246,7 @@ function ScoreRing({score,size=64,strokeWidth=6,color="#10b981"}) {
 // ── Horizontal progress bar ──
 function ProgressBar({value,max,color,height=6}) {
   const pct = max>0?Math.min(100,Math.round(value/max*100)):0;
+  if(nbOn()) return (<div style={{height:Math.max(height,6),background:"#EEEEEE",borderRadius:99,overflow:"hidden",width:"100%"}}><div style={{height:"100%",width:`${pct}%`,background:"#000",borderRadius:99,transition:"width 0.7s ease"}}/></div>);
   return (
     <div style={{height,background:"var(--border2)",borderRadius:99,overflow:"hidden",width:"100%"}}>
       <div style={{height:"100%",width:`${pct}%`,background:color,borderRadius:99,transition:"width 0.7s ease"}}/>
