@@ -1,0 +1,21 @@
+<?php
+// Natural-sounding speech for Pro voice mode (used for Arabic, where browser voices sound robotic).
+require_once 'config.php';
+require_once __DIR__ . '/auth-lib.php';
+header("Access-Control-Allow-Origin: *");
+header("Access-Control-Allow-Headers: Content-Type, apikey, Authorization");
+if ($_SERVER["REQUEST_METHOD"] === "OPTIONS") { http_response_code(200); exit; }
+if (!authTeamOk(false)) { http_response_code(401); exit; }
+$in = json_decode(file_get_contents('php://input'), true) ?: [];
+$text = trim(mb_substr((string)($in['text'] ?? ''), 0, 3000));
+if ($text === '' || !defined('OPENAI_API_KEY') || !OPENAI_API_KEY) { http_response_code(400); exit; }
+$ar = preg_match('/[\x{0600}-\x{06FF}]/u', $text);
+$ch = curl_init('https://api.openai.com/v1/audio/speech');
+curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60,
+    CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY],
+    CURLOPT_POSTFIELDS => json_encode(['model' => 'gpt-4o-mini-tts', 'voice' => 'nova', 'input' => $text, 'response_format' => 'mp3',
+        'instructions' => $ar ? 'Speak natural, warm Egyptian Arabic, friendly and clear, like a helpful colleague.' : 'Speak naturally and warmly, like a helpful colleague.'])]);
+$audio = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+if ($code !== 200 || !$audio) { http_response_code(502); exit; }
+header('Content-Type: audio/mpeg');
+echo $audio;
