@@ -49349,6 +49349,7 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
           // Flat items (Pro Home, Dashboard) — Pro Home gets an expand
           // chevron showing recent chat sessions inline.
           return grp.items.map(item => {
+            if(item.key === "home" && NB_ON) return null;
             if(item.key !== "home" || compact) {
               return <NavItem key={item.key} item={item} compact={compact} indented={false}/>;
             }
@@ -52827,6 +52828,9 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
   const [activeTempClient, setActiveTempClient] = useState(null); // {name, slug} — prospective client not yet created
   const [pendingActions, setPendingActions] = useState({});
   const [showHistory, setShowHistory] = useState(false);
+  const NBPRO = nbOn();
+  const [nbList, setNbList] = useState(()=>{ if(NBPRO&&window.__sfProList){ window.__sfProList=false; return true; } return false; });
+  useEffect(()=>{ const f=()=>{ window.__sfProList=false; setNbList(true); }; window.addEventListener("sf-pro-list",f); return ()=>window.removeEventListener("sf-pro-list",f); },[]);
   const [longPasteCandidate, setLongPasteCandidate] = useState("");
   const [pasteLearnOpen, setPasteLearnOpen] = useState(false);
   const [pasteLearnText, setPasteLearnText] = useState("");
@@ -53805,7 +53809,7 @@ RULES:
   );
 
   return (
-    <div style={{display:"flex",flexDirection:"column",height:"100%",background:"var(--bg)",minHeight:0,...(isMobile?{minWidth:0,width:"100%",maxWidth:"100vw",overflowX:"hidden"}:{})}}>
+    <div style={{display:"flex",flexDirection:"column",height:"100%",background:"var(--bg)",minHeight:0,position:"relative",...(isMobile?{minWidth:0,width:"100%",maxWidth:"100vw",overflowX:"hidden"}:{})}}>
 
       {/* ── Top bar: client selector + mode toggle (pinned, never scrolls with the chat) ── */}
       <div style={{padding:isMobile?"6px 14px":"10px 18px",borderBottom:isMobile?"none":"1px solid var(--border)",display:"flex",...(nbOn()&&!isMobile?{height:57,padding:"0 18px"}:{}),alignItems:"center",gap:isMobile?8:8,flexShrink:0,background:isMobile?"transparent":"var(--surface)",position:"sticky",top:0,zIndex:5}}>
@@ -53856,6 +53860,7 @@ RULES:
           </button>
         )}
         {/* History toggle */}
+        {NBPRO&&!isMobile&&<button onClick={()=>setNbList(true)} style={{height:36,padding:"0 14px",borderRadius:8,background:"#F3F3F3",color:"#000",fontWeight:600,fontSize:13,whiteSpace:"nowrap"}}>← All chats</button>}
         <button onClick={()=>setShowHistory(h=>!h)} title="Chat history" style={isMobile
           ?{color:showHistory?"var(--accent)":"var(--text2)",width:34,height:34,borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",position:"relative",background:"var(--surface2)",border:"none",cursor:"pointer",flexShrink:0}
           :{color:showHistory?"var(--accent)":"var(--text3)",padding:6,borderRadius:8,display:"flex",position:"relative",background:"transparent",border:"none",cursor:"pointer"}}>
@@ -53870,6 +53875,24 @@ RULES:
         </button>
       </div>
 
+      {NBPRO&&nbList&&(
+        <div style={{position:"absolute",inset:0,background:"#fff",zIndex:150,overflowY:"auto",padding:"32px max(24px, calc((100% - 760px)/2))"}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:20}}>
+            <div><h1 style={{fontSize:28,fontWeight:700,letterSpacing:"-0.02em"}}>Pro chats</h1><p style={{color:"#757575",fontSize:14,marginTop:4}}>Your agency assistant · also on WhatsApp</p></div>
+            <button onClick={()=>{ startNewChat(); setNbList(false); }} style={{height:40,padding:"0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14}}>+ New chat</button>
+          </div>
+          {chatSessions.length===0 ? <p style={{color:"#757575",padding:"40px 0",textAlign:"center"}}>No chats yet. Start a new one.</p> :
+            <div style={{border:"1px solid #EEEEEE",borderRadius:12,overflow:"hidden"}}>
+              {[...chatSessions].sort((a,b)=>new Date(b.updated_at||b.created_at||0)-new Date(a.updated_at||a.created_at||0)).map((x,i)=>(
+                <div key={x.id} onClick={()=>{ loadSession(x); setNbList(false); }} style={{display:"flex",alignItems:"center",gap:12,padding:"14px 18px",borderTop:i?"1px solid #F3F3F3":"none",cursor:"pointer"}}
+                  onMouseEnter={e=>e.currentTarget.style.background="#F6F6F6"} onMouseLeave={e=>e.currentTarget.style.background=""}>
+                  <div style={{flex:1,minWidth:0}}><p style={{fontWeight:600,fontSize:14,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{cleanSessionTitle(x.title)}</p></div>
+                  <span style={{color:"#757575",fontSize:13,flexShrink:0}}>{new Date(x.updated_at||x.created_at||Date.now()).toLocaleDateString("en-US",{month:"short",day:"numeric"})}</span>
+                  <span style={{color:"#A6A6A6",fontSize:16}}>›</span>
+                </div>))}
+            </div>}
+        </div>
+      )}
       {/* ── History Panel ── */}
       {showHistory&&(
         <div style={{position:"absolute",top:48,right:0,width:300,maxHeight:420,background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,boxShadow:"0 8px 32px rgba(0,0,0,0.18)",zIndex:200,overflowY:"auto",padding:12}}>
@@ -59146,7 +59169,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
                   </button>}
 
                 {nbOn()&&!isMobile&&<>
-                  <button onClick={()=>{setPage("home");setSelectedClientId(null);}} style={{height:40,padding:"0 16px",borderRadius:8,background:"#EEEEEE",color:"#000",fontWeight:600,fontSize:14,whiteSpace:"nowrap"}}>Ask Pro</button>
+                  <button onClick={()=>{ window.__sfProList=true; if(page==="home") window.dispatchEvent(new Event("sf-pro-list")); else {setPage("home");setSelectedClientId(null);} }} style={{height:40,padding:"0 16px",borderRadius:8,background:"#EEEEEE",color:"#000",fontWeight:600,fontSize:14,whiteSpace:"nowrap"}}>Ask Pro</button>
                   <button onClick={()=>{ window.__sfNewPost=true; if(page==="tasks") window.dispatchEvent(new Event("sf-new-post")); else {setPage("tasks");setSelectedClientId(null);} }} style={{height:40,padding:"0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14,whiteSpace:"nowrap",margin:"0 6px"}}>+ New post</button>
                 </>}
                 {/* Notifications dropdown */}
