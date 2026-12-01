@@ -3819,6 +3819,7 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
+#main-content .page-title,#main-content .page-subtitle{display:none!important}
 #main-content :is(h1,h2):is([style*="font-weight: 800"],[style*="font-weight:800"]):is([style*="font-size: 2"],[style*="font-size: 3"],[style*="font-size: 4"],[style*="font-size: clamp"]):not(.nb-client-head h2):not(.nb-keep){display:none!important}
 #main-content :is(h1,h2):is([style*="font-weight: 800"],[style*="font-weight:800"]):is([style*="font-size: 2"],[style*="font-size: 3"],[style*="font-size: 4"],[style*="font-size: clamp"]):not(.nb-client-head h2):not(.nb-keep) + p{display:none!important}
 .nb-client-head{border:none!important;padding:0!important;background:transparent!important}
@@ -22252,7 +22253,8 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
 
   return (
     <div style={{padding:"24px"}}>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:24}}>
+      {nbOn()&&<NbHeaderSlot><span style={{color:"#A6A6A6"}}>/</span><span style={{fontSize:15,fontWeight:700,whiteSpace:"nowrap"}}>User management</span></NbHeaderSlot>}
+      <div style={{display:nbOn()?"none":"flex",justifyContent:"space-between",alignItems:"center",marginBottom:24}}>
         <div>
           <h1 style={{fontSize:22,fontWeight:700,color:"var(--text)"}}>User Management</h1>
           <p style={{color:"var(--text2)",fontSize:13,marginTop:2}}>Manage team members, invitations, and client access</p>
@@ -59365,7 +59367,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
 
                 {nbOn()&&!isMobile&&<>
                   <button onClick={()=>{ window.__sfProList=Date.now(); if(page==="home") window.dispatchEvent(new Event("sf-pro-list")); else {setPage("home");setSelectedClientId(null);} }} style={{height:40,padding:"0 16px",borderRadius:8,background:"#EEEEEE",color:"#000",fontWeight:600,fontSize:14,whiteSpace:"nowrap"}}>Ask Pro</button>
-                  {(()=>{ const NBADD={clients:["+ New client","New Client"],projects:["+ New project","New Project"],leads:["+ Add lead","Add Lead"],growth:["+ Add lead","Add Lead"],subscriptions:["+ New subscription","New Subscription"],invoices:["+ New invoice","New Invoice"],finance:["+ Add transaction","Add Transaction"],templates:["+ New template","New Template"]};
+                  {(()=>{ const NBADD={clients:["+ New client","New Client"],projects:["+ New project","New Project"],leads:["+ Add lead","Add Lead"],growth:["+ Add lead","Add Lead"],subscriptions:["+ New subscription","New Subscription"],invoices:["+ New invoice","New Invoice"],finance:["+ Add transaction","Add Transaction"],templates:["+ New template","New Template"],users:[document.querySelector('[aria-label="Add Client User"]')?"+ Add client user":"+ Invite member",document.querySelector('[aria-label="Add Client User"]')?"Add Client User":"Invite User"]};
                     const cfg=NBADD[page];
                     const click=()=>{ if(cfg){ const el=document.querySelector(`[aria-label="${cfg[1]}"]`); if(el){ el.click(); return; } } window.__sfNewPost=true; if(page==="tasks") window.dispatchEvent(new Event("sf-new-post")); else {setPage("tasks");setSelectedClientId(null);} };
                     if(page==="dashboard") return <NbAddMenu go={k=>{setPage(k);setSelectedClientId(null);}}/>;
