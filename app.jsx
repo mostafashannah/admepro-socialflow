@@ -59090,7 +59090,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
               {isMobile&&page==="home"&&<div style={{flex:1}}/>}
 
               {/* Page title (desktop/tablet) */}
-              {!isMobile&&nbOn()&&<NbTopSearch names={PAGE_NAMES} title={PAGE_NAMES[page]||""} onGo={k=>{setPage(k);setSelectedClientId(null);}}/>}
+              {!isMobile&&nbOn()&&<NbTopSearch names={PAGE_NAMES} title={PAGE_NAMES[page]||String(page||"").replace(/_/g," ").replace(/^./,c=>c.toUpperCase())} onGo={k=>{setPage(k);setSelectedClientId(null);}}/>}
               {!isMobile&&!nbOn()&&(
                 <div style={{flex:1,minWidth:0}}>
                   <p style={{fontFamily:"'Montserrat',sans-serif",fontWeight:700,fontSize:15,color:"var(--text)"}}>
