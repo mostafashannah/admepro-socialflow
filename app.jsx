@@ -53288,7 +53288,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
       let finalText=""; let silT=null; const arm=()=>{ clearTimeout(silT); silT=setTimeout(()=>{ try{r.stop();}catch(e){} }, 1600); };
       r.onresult=(e)=>{ let t=""; for(let i=0;i<e.results.length;i++){ t+=e.results[i][0].transcript; } finalText=t; setHeard(t); arm(); };
       r.onerror=(e)=>{ if(e&&e.error==="aborted") return; };
-      r.onend=()=>{ const t=finalText.trim(); if(!aliveRef.current) return; if(t){ missRef.current=0; setPhase("thinking"); sendRef.current(t); } else askAgain(); };
+      r.onend=()=>{ const t=finalText.trim(); if(!aliveRef.current) return; if(t){ missRef.current=0; setPhase("thinking"); awaitReply(t); } else askAgain(); };
       try{ r.start(); }catch(e){ setPhase("idle"); }
     } else {
       // Fallback: record ~8s and transcribe on the server.
@@ -53297,10 +53297,17 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
         mr.ondataavailable=e=>chunks.push(e.data);
         mr.onstop=async()=>{ stream.getTracks().forEach(t=>t.stop()); if(!aliveRef.current) return; setPhase("thinking");
           try{ const blob=new Blob(chunks,{type:mr.mimeType||"audio/webm"}); const f=new File([blob],"voice.webm",{type:blob.type});
-            const t=await transcribeAudioFile(f); if(t&&t.trim()){ setHeard(t); sendRef.current(t.trim()); } else setPhase("idle"); }catch(e){ setPhase("idle"); } };
+            const t=await transcribeAudioFile(f); if(t&&t.trim()){ setHeard(t); awaitReply(t.trim()); } else setPhase("idle"); }catch(e){ setPhase("idle"); } };
         mr.start(); setTimeout(()=>{ try{ mr.state==="recording"&&mr.stop(); }catch(e){} }, 8000);
       }).catch(()=>setPhase("idle"));
     }
+  };
+  const awaitReply=async(t)=>{
+    lastBotRef.current="__direct__";
+    try{ await sendRef.current(t); }catch(e){}
+    if(!aliveRef.current||phaseRef.current!=="thinking") return;
+    const r=window.__sfLastProReply;
+    speak(r || (langRef.current.startsWith("ar")?"معلش حصلت مشكلة، جرب تاني":"Sorry, something went wrong. Try again."));
   };
   const askAgain=()=>{
     if(!aliveRef.current) return;
@@ -53334,7 +53341,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   };
   useEffect(()=>{ lastBotRef.current=botKey(messages); window.__sfVoiceModeOn=true; listen(); return ()=>{ window.__sfVoiceModeOn=false; aliveRef.current=false; stopAll(); }; },[]);
   useEffect(()=>{
-    if(typing) return;
+    if(typing||lastBotRef.current==="__direct__") return;
     const k=botKey(messages);
     if(k!==lastBotRef.current){ lastBotRef.current=k;
       // Only a real reply: a bot message AFTER the user's latest message (never the welcome text of a fresh chat).
@@ -54114,6 +54121,7 @@ RULES:
   const removeAttachment = (id) => setAttachments(a=>a.filter(x=>x.id!==id));
 
   const sendMessage = async (text) => {
+    window.__sfLastProReply = null;
     const userMsg = text || input.trim();
     const pendingAttachments = attachments;
     if(!userMsg && pendingAttachments.length===0) return;
@@ -54327,6 +54335,7 @@ RULES:
 
       // Strip action block from display
       const displayText = stripActionBlocks(botText);
+      window.__sfLastProReply = displayText;
       const actions = parseActionBlockHome(botText);
 
       setTyping(false);
