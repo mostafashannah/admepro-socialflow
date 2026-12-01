@@ -49512,6 +49512,16 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
 
   // ── Render helpers ────────────────────────────────────────────
   const NB_ON = nbOn();
+  const [sideFly, setSideFly] = useState(null);
+  useEffect(()=>{ if(!sideFly) return; const f=e=>{ if(!e.target.closest||!e.target.closest(".sf-side-fly")) setSideFly(null); }; setTimeout(()=>document.addEventListener("mousedown",f),0); return ()=>document.removeEventListener("mousedown",f); },[sideFly]);
+  const SideFly = () => sideFly ? ReactDOM.createPortal(
+    <div className="sf-side-fly" style={{position:"fixed",top:Math.min(sideFly.top, window.innerHeight-48*sideFly.items.length-60),left:sideFly.left,minWidth:210,background:"var(--surface)",border:"1px solid var(--border2)",borderRadius:12,padding:6,zIndex:2000,boxShadow:"0 12px 32px rgba(0,0,0,0.12)"}}>
+      <p style={{fontSize:11,fontWeight:700,color:"var(--text3)",letterSpacing:"0.06em",textTransform:"uppercase",padding:"6px 10px"}}>{sideFly.group}</p>
+      {sideFly.items.map(it=>{ const on=page===it.key; return (
+        <button key={it.key} onClick={()=>{ setSideFly(null); handleNav(it.key); }} style={{display:"flex",alignItems:"center",gap:10,width:"100%",textAlign:"left",padding:"9px 10px",borderRadius:8,fontSize:13.5,fontWeight:on?600:500,background:on?(NB_ON?"#000":"var(--accentbg)"):"transparent",color:on?(NB_ON?"#fff":"var(--accent)"):"var(--text)"}}
+          onMouseEnter={e=>{ if(!on) e.currentTarget.style.background="var(--surface2)"; }} onMouseLeave={e=>{ if(!on) e.currentTarget.style.background="transparent"; }}>
+          <Ico d={it.ico} size={15} stroke="currentColor"/>{it.label}</button>); })}
+    </div>, document.body) : null;
   const NavItem = ({item, compact=false, indented=true}) => {
     const {key, label, ico} = item;
     const active = key==="growth_leads" ? (page==="growth" && growthTabNow==="leads") : key==="growth" ? (page==="growth" && growthTabNow!=="leads") : page === key;
@@ -49547,7 +49557,8 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
     const hasActive = grp.items.some(i => i.key === page);
     return (
       <button
-        onClick={() => toggleGroup(grp.group)}
+        title={compact ? grp.group : undefined}
+        onClick={e => { if(compact){ const r=e.currentTarget.getBoundingClientRect(); setSideFly(f=>f&&f.group===grp.group?null:{group:grp.group, items:grp.items, top:r.top, left:r.right+8}); return; } toggleGroup(grp.group); }}
         className="sidebar-group-btn"
         style={{
           display:"flex", alignItems:"center",
@@ -49667,7 +49678,6 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
                 </div>
               </div>
             )}
-            {compact && grp.items.map(item => <NavItem key={item.key} item={item} compact={true}/>)}
           </div>
         );
       })}
@@ -49757,6 +49767,7 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
         )}
       </div>
       <SidebarContent compact={collapsed}/>
+      {collapsed && <SideFly/>}
       <div style={{padding:"8px",borderTop:"1px solid var(--border)",flexShrink:0}}>
         {collapsed
           ? <button onClick={onLogout} title="Logout" style={{width:"100%",display:"flex",justifyContent:"center",padding:"8px",borderRadius:"var(--rs)",color:"var(--text3)"}}><Ico d={Icons.logout} size={18}/></button>
