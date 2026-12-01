@@ -54168,7 +54168,7 @@ RULES:
       if(activeTempClient) setActiveTempClient(null);
     }
     if(!activeClient){
-      const haystack = (messages.map(m=>m.content||"").join(" ") + " " + userMsg).toLowerCase();
+      const haystack = (messages.filter(m=>m.role==="user").map(m=>m.content||"").join(" ") + " " + userMsg).toLowerCase(); // only what the USER said — Pro mentioning a client must not lock the chat to it
       const hit = sorted.find(c=>candidatesFor(c).some(tok=>tokenHit(tok,haystack)));
       if(hit){ activeClient = hit; setSelectedClient(hit); }
       else if(clients.length===1){ activeClient = clients[0]; setSelectedClient(clients[0]); }
