@@ -5109,21 +5109,22 @@ function CalendarView({posts,onPostClick}) {
           <Btn variant="secondary" size="sm" onClick={()=>setMo(m=>{const d=new Date(m.y,m.m+1);return{y:d.getFullYear(),m:d.getMonth()};})}>Next ›</Btn>
         </div>
       </div>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:1,background:"var(--border)",borderRadius:"var(--r)",overflow:"hidden"}}>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:1,background:nbOn()?"#EEEEEE":"var(--border)",border:nbOn()?"1px solid #EEEEEE":"none",borderRadius:"var(--r)",overflow:"hidden"}}>
         {["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(d=>(
-          <div key={d} style={{background:"var(--surface2)",padding:"8px",textAlign:"center",fontSize:10,fontWeight:700,color:"var(--text3)",letterSpacing:"0.06em"}}>{d}</div>
+          <div key={d} style={nbOn()?{background:"#fff",padding:"10px 8px",fontSize:12,fontWeight:600,color:"#757575"}:{background:"var(--surface2)",padding:"8px",textAlign:"center",fontSize:10,fontWeight:700,color:"var(--text3)",letterSpacing:"0.06em"}}>{d}</div>
         ))}
         {cells.map((d,i)=>{
           const dp = d?postsDay(d):[];
           return (
             <div key={i} style={{
-              background:isToday(d)?"var(--accentbg)":"var(--surface)",
-              minHeight:90,padding:6,display:"flex",flexDirection:"column",gap:3,
-              opacity:d?1:0.3,
-              outline:isToday(d)?`2px solid var(--accent)`:undefined,
+              background:nbOn()?(isToday(d)?"#F6F6F6":d?"#fff":"#FAFAFA"):isToday(d)?"var(--accentbg)":"var(--surface)",
+              minHeight:nbOn()?118:90,padding:nbOn()?8:6,display:"flex",flexDirection:"column",gap:nbOn()?5:3,
+              opacity:d?1:(nbOn()?1:0.3),
+              outline:isToday(d)&&!nbOn()?`2px solid var(--accent)`:undefined,
             }}>
-              {d&&<span style={{fontSize:12,fontWeight:isToday(d)?800:500,color:isToday(d)?"var(--accent)":"var(--text2)"}}>{d}</span>}
-              {dp.slice(0,3).map(p=>(
+              {d&&<span style={nbOn()?{fontSize:12,fontWeight:isToday(d)?700:500,color:isToday(d)?"#000":"#757575"}:{fontSize:12,fontWeight:isToday(d)?800:500,color:isToday(d)?"var(--accent)":"var(--text2)"}}>{d}</span>}
+              {dp.slice(0,3).map(p=>nbOn()?(()=>{ const today=new Date().toISOString().slice(0,10); const late=!["published","scheduled"].includes(p.stage)&&p.due_date&&String(p.due_date).slice(0,10)<today; const bar=["published","scheduled"].includes(p.stage)?"#000":late?"#E11900":p.stage==="client_approval"?"#FFC043":"#A6A6A6";
+                return <div key={p.id} onClick={()=>onPostClick(p)} title={p.title} style={{display:"flex",alignItems:"center",gap:6,fontSize:11.5,fontWeight:500,color:"#000",cursor:"pointer",whiteSpace:"nowrap",overflow:"hidden"}}><span style={{width:4,height:16,borderRadius:2,background:bar,flexShrink:0}}/><span style={{overflow:"hidden",textOverflow:"ellipsis"}}>{p.title}</span></div>; })():(
                 <div key={p.id} onClick={()=>onPostClick(p)} style={{
                   fontSize:10,padding:"2px 5px",borderRadius:4,cursor:"pointer",
                   background:(PLT_COLOR[p.platform]||"#888")+"33",
@@ -5136,6 +5137,7 @@ function CalendarView({posts,onPostClick}) {
           );
         })}
       </div>
+      {nbOn()&&<div style={{display:"flex",gap:18,marginTop:10,fontSize:12,color:"#757575"}}>{[["#000","Scheduled / published"],["#FFC043","With client"],["#E11900","Overdue"],["#A6A6A6","In progress"]].map(([c,l])=><span key={l} style={{display:"flex",alignItems:"center",gap:6}}><span style={{width:4,height:14,borderRadius:2,background:c}}/>{l}</span>)}</div>}
     </div>
   );
 }
