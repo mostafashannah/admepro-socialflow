@@ -53138,7 +53138,7 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
       if(r.length) setChatSessions(prev=>{ const m=new Map(prev.map(x=>[x.id,x])); r.forEach(x=>{ if(!m.has(x.id)) m.set(x.id,x); }); return [...m.values()]; });
     })();
     return ()=>{live=false;}; },[nbList, currentUser?.email, nbRetry]);
-  useEffect(()=>{ if(!NBPRO) return; let live=true; fetchProSessionsFromServer(currentUser?.email).then(r=>{ if(!live||!r||!r.length) return; setChatSessions(prev=>{ const m=new Map(prev.map(x=>[x.id,x])); let add=false; r.forEach(x=>{ if(!m.has(x.id)){ m.set(x.id,x); add=true; } }); return add?[...m.values()]:prev; }); }); return ()=>{live=false;}; },[currentUser?.email]);
+  useEffect(()=>{ if(!NBPRO) return; let live=true; fetchProSessionsFromServer(currentUser?.email).then(r=>{ if(!live||!r) return; setNbServerChats(r); if(!r.length) return; setChatSessions(prev=>{ const m=new Map(prev.map(x=>[x.id,x])); let add=false; r.forEach(x=>{ if(!m.has(x.id)){ m.set(x.id,x); add=true; } }); return add?[...m.values()]:prev; }); }); return ()=>{live=false;}; },[currentUser?.email]);
   const nbChatMenu = (x) => (
     <span onClick={e=>e.stopPropagation()} style={{display:"inline-flex",flexShrink:0}}>
       <ChatSessionMenu
@@ -54299,14 +54299,14 @@ RULES:
                 </button>
               ))}
             </div>
-            {NBPRO&&chatSessions.length>0&&(
+            {NBPRO&&nbListChats.length>0&&(
               <div style={{marginTop:28,textAlign:"left"}}>
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
                   <span style={{fontSize:12,fontWeight:600,color:"#757575"}}>Recent chats</span>
                   <button onClick={()=>setNbList(true)} style={{fontSize:12,fontWeight:600,color:"#000"}}>All chats →</button>
                 </div>
                 <div style={{border:"1px solid #EEEEEE",borderRadius:12,overflow:"hidden"}}>
-                  {[...chatSessions].filter(x=>(x.messages||[]).length>1).sort((a,b)=>new Date(b.updated_at||b.created_at||0)-new Date(a.updated_at||a.created_at||0)).slice(0,4).map((x,i)=>(
+                  {[...nbListChats].filter(x=>(x.messages||[]).length>1).sort((a,b)=>new Date(b.updated_at||b.created_at||0)-new Date(a.updated_at||a.created_at||0)).slice(0,4).map((x,i)=>(
                     <div key={x.id} role="button" onClick={()=>loadSession(x)} style={{display:"flex",alignItems:"center",gap:10,width:"100%",textAlign:"left",padding:"8px 8px 8px 14px",borderTop:i?"1px solid #F3F3F3":"none",background:"#fff",cursor:"pointer"}}
                       onMouseEnter={e=>e.currentTarget.style.background="#F6F6F6"} onMouseLeave={e=>e.currentTarget.style.background="#fff"}>
                       <span style={{flex:1,minWidth:0,fontSize:14,fontWeight:500,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{cleanSessionTitle(x.title)}</span>
