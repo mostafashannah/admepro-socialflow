@@ -3881,7 +3881,7 @@ img[src="/favicon.svg"]{content:url(/brand/socialflow/socialflow-icon.svg);borde
 .stat-card-label{text-transform:none!important;letter-spacing:0!important;font-size:13px!important;font-weight:500!important}
 `;
 const GStyle = ({wallpaper="dark", accentColor="#d90b2c", photoIsDark=true}) => {
-  const NB = nbOn(); if(NB){ wallpaper="light"; accentColor="#000000"; try{ document.querySelectorAll('link[rel="icon"],link[rel="apple-touch-icon"],link[rel="shortcut icon"]').forEach(l=>{ if(l.href.includes("brand/")) return; const t=l.getAttribute("type")==="image/svg+xml"; l.href = t ? "/brand/socialflow/favicon.svg" : (l.rel==="apple-touch-icon" ? "/brand/socialflow/socialflow-icon-180.png" : "/brand/socialflow/socialflow-icon-512.png"); }); }catch(_){} }
+  const NB = nbOn(); if(NB){ wallpaper="light"; accentColor="#000000";  }
   const wp = getWallpaperVars(wallpaper, photoIsDark);
   const bg = getWallpaperBg(wallpaper, photoIsDark);
   const cssVars = Object.entries(wp).map(([k,v])=>`${k}:${v}`).join(";");
