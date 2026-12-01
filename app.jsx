@@ -31365,7 +31365,7 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
                   <p style={{fontWeight:600,fontSize:13}}>{lead.name}</p>
                   {lead.company&&<p style={{fontSize:11,color:"var(--text3)"}}>{lead.company}</p>}
                 </div>
-                {nbOn()?<span style={{justifySelf:"start",fontSize:12,fontWeight:600,padding:"3px 10px",borderRadius:99,background:status.key==="won"?"#E6F2EC":status.key==="lost"||status.key==="not_qualified"?"#FDE8E5":status.key==="new"?"#E9F0FE":"#EEEEEE",color:status.key==="won"?"#05944F":status.key==="lost"||status.key==="not_qualified"?"#E11900":status.key==="new"?"#276EF1":"#000"}}>{status.label}</span>:<Badge label={status.label} color={status.color} xs/>}
+                {nbOn()?<span style={{justifySelf:"start",fontSize:12,fontWeight:600,padding:"3px 10px",borderRadius:99,background:status.key==="closed_won"?"#E6F2EC":status.key==="closed_lost"||status.key==="dead"?"#FDE8E5":status.key==="new"?"#E9F0FE":"#EEEEEE",color:status.key==="closed_won"?"#05944F":status.key==="closed_lost"||status.key==="dead"?"#E11900":status.key==="new"?"#276EF1":"#000"}}>{status.label}</span>:<Badge label={status.label} color={status.color} xs/>}
                 <span style={{fontSize:12,color:"var(--text2)",textTransform:"capitalize"}}>{lead.source||"—"}</span>
                 <span style={{fontSize:12,color:overdue?"#ef4444":"var(--text2)"}}>{lead.followup_date?`${overdue?" ":""}${fmtFollowup(lead.followup_date)}`:"—"}</span>
                 <span style={{fontWeight:nbOn()?600:700,fontSize:13,color:nbOn()?"#000":"#10b981"}}>{lead.value?`$${lead.value.toLocaleString()}`:"—"}</span>
