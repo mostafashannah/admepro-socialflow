@@ -53267,6 +53267,8 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   const [heard,setHeard]=useState("");
   const [lang,setLang]=useState(()=>{try{return localStorage.getItem("sf_voice_lang")||"en-US";}catch(e){return "en-US";}});
   const missRef=useRef(0); const messagesRef=useRef(messages); messagesRef.current=messages; const sendRef=useRef(onSend); sendRef.current=onSend; const phaseRef=useRef("listening"); phaseRef.current=phase;
+  const [gender,setGender]=useState(()=>{try{return localStorage.getItem("sf_voice_gender")||"female";}catch(e){return "female";}}); const genderRef=useRef(gender); genderRef.current=gender;
+  const [rate,setRate]=useState(()=>{try{return parseFloat(localStorage.getItem("sf_voice_rate"))||1.5;}catch(e){return 1.5;}}); const rateRef=useRef(rate); rateRef.current=rate;
   const audioRef=useRef(null); const recRef=useRef(null), lastBotRef=useRef(null), aliveRef=useRef(true), mediaRef=useRef(null);
   const SR = typeof window!=="undefined" && (window.SpeechRecognition||window.webkitSpeechRecognition);
   const botKey=(ms)=>{ const b=(ms||[]).filter(m=>m.role!=="user"); const l=b[b.length-1]; return b.length+"|"+String(l?.content||"").slice(0,60); };
