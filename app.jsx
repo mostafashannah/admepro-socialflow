@@ -53269,6 +53269,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   const missRef=useRef(0); const messagesRef=useRef(messages); messagesRef.current=messages; const sendRef=useRef(onSend); sendRef.current=onSend; const phaseRef=useRef("listening"); phaseRef.current=phase;
   const [gender,setGender]=useState(()=>{try{return localStorage.getItem("sf_voice_gender")||"female";}catch(e){return "female";}}); const genderRef=useRef(gender); genderRef.current=gender;
   const [rate,setRate]=useState(()=>{try{return parseFloat(localStorage.getItem("sf_voice_rate"))||1.5;}catch(e){return 1.5;}}); const rateRef=useRef(rate); rateRef.current=rate;
+  const langRef=useRef(lang); langRef.current=lang; window.__sfVoiceLang=lang.startsWith("ar")?"ar":"en";
   const audioRef=useRef(null); const recRef=useRef(null), lastBotRef=useRef(null), aliveRef=useRef(true), mediaRef=useRef(null);
   const SR = typeof window!=="undefined" && (window.SpeechRecognition||window.webkitSpeechRecognition);
   const botKey=(ms)=>{ const b=(ms||[]).filter(m=>m.role!=="user"); const l=b[b.length-1]; return b.length+"|"+String(l?.content||"").slice(0,60); };
@@ -53278,7 +53279,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     if(!aliveRef.current) return;
     setHeard(""); setPhase("listening");
     if(SR){
-      const r=new SR(); recRef.current=r; r.lang=lang; r.interimResults=true; r.continuous=true;
+      const r=new SR(); recRef.current=r; r.lang=langRef.current; r.interimResults=true; r.continuous=true;
       let finalText=""; let silT=null; const arm=()=>{ clearTimeout(silT); silT=setTimeout(()=>{ try{r.stop();}catch(e){} }, 1600); };
       r.onresult=(e)=>{ let t=""; for(let i=0;i<e.results.length;i++){ t+=e.results[i][0].transcript; } finalText=t; setHeard(t); arm(); };
       r.onerror=(e)=>{ if(e&&e.error==="aborted") return; };
@@ -53300,12 +53301,12 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     if(!aliveRef.current) return;
     if(missRef.current>=2){ missRef.current=0; setPhase("idle"); return; }
     missRef.current++;
-    speak(lang.startsWith("ar")?"معلش مسمعتكش كويس، ممكن تقول تاني؟":"Sorry, I didn't catch that. Can you say it again?");
+    speak(langRef.current.startsWith("ar")?"معلش مسمعتكش كويس، ممكن تقول تاني؟":"Sorry, I didn't catch that. Can you say it again?");
   };
   const speak=(text)=>{
     const t=clean(text); if(!t||!window.speechSynthesis){ listen(); return; }
     setPhase("speaking");
-    if(/[\u0600-\u06FF]/.test(t)){
+    if(/[\u0600-\u06FF]/.test(t) || langRef.current.startsWith("ar")){
       // Arabic: natural OpenAI voice from the server; browser voice only if that fails.
       fetch(window.location.origin+"/tts.php",{method:"POST",headers:{"Content-Type":"application/json","apikey":SB_KEY},body:JSON.stringify({text:t,gender:genderRef.current})})
         .then(r=>{ if(!r.ok) throw 0; return r.blob(); })
@@ -53332,7 +53333,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     const k=botKey(messages);
     if(k!==lastBotRef.current){ lastBotRef.current=k; const last=[...(messages||[])].reverse().find(m=>m.role!=="user"); if(last&&phaseRef.current==="thinking") speak(last.content); }
   },[messages,typing]);
-  useEffect(()=>{ if(phase!=="thinking") return; const t=setTimeout(()=>{ if(phaseRef.current==="thinking"){ lastBotRef.current=botKey(messagesRef.current); speak(lang.startsWith("ar")?"معلش اتأخرت، تحب تسألني تاني؟":"Sorry, that took too long. Want to ask again?"); } },30000); return ()=>clearTimeout(t); },[phase]);
+  useEffect(()=>{ if(phase!=="thinking") return; const t=setTimeout(()=>{ if(phaseRef.current==="thinking"){ lastBotRef.current=botKey(messagesRef.current); speak(langRef.current.startsWith("ar")?"معلش اتأخرت، تحب تسألني تاني؟":"Sorry, that took too long. Want to ask again?"); } },30000); return ()=>clearTimeout(t); },[phase]);
   // Live mic level → voice-wave bars that move only while you speak.
   const [level,setLevel]=useState(0);
   useEffect(()=>{
@@ -54240,6 +54241,7 @@ RULES:
       try {
         sysPrompt = CHATBOT_SYSTEM_PROMPT(currentUser,"home",data, activeClient?.id||null, userMsg, activePersona);
         if(window.__sfVoiceModeOn) sysPrompt += "\n\nVOICE MODE: the user is talking to you out loud and will hear your reply spoken. Reply in 1-2 short spoken sentences, no lists, no markdown, no links. Never dump everything: give the headline (e.g. counts) and ask what they want to dig into (e.g. 'You have 3 posts waiting approval and 2 new leads — which one do you want?'). Match the user's language; for Arabic use natural Egyptian Arabic. Address the user by first name and follow the PERMISSIONS rules above exactly: only speak about data their role can see, never read out finance, salaries or leads they have no access to.";
+        if(window.__sfVoiceModeOn && window.__sfVoiceLang==='ar') sysPrompt += "\nThe user chose ARABIC voice: always reply in natural Egyptian Arabic (عامية مصرية), even if their words came through in English.";
         if(activeClient){
           const ck = (data?.clientKnowledge||[]).find(k=>k.client_id===activeClient.id);
           const ci = (data?.clientIntelligence||[]).find(i=>i.client_id===activeClient.id);
