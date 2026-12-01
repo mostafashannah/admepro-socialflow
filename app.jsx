@@ -60258,7 +60258,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
           chain entirely. Hidden while the sidebar drawer is open. */}
       {isMobile&&ReactDOM.createPortal(<div aria-hidden="true" style={{position:"fixed",top:0,left:0,right:0,height:"env(safe-area-inset-top)",background:"var(--bg)",zIndex:100001,pointerEvents:"none"}}/>, document.body)}
       {isMobile&&!sidebarOpen&&!keyboardOpen&&ReactDOM.createPortal(
-        nbOn() ? <nav style={{position:"fixed",left:0,right:0,bottom:0,zIndex:200,background:"#fff",borderTop:"1px solid #EEEEEE",paddingBottom:"env(safe-area-inset-bottom)"}}>
+        nbOn() ? <nav className="nb-mtab" style={{position:"fixed",left:0,right:0,bottom:0,zIndex:200,background:"#fff",borderTop:"1px solid #EEEEEE",paddingBottom:"env(safe-area-inset-bottom)",...(window.navigator.standalone===true?{bottom:"auto",top:`calc(${window.screen.height}px - 62px - env(safe-area-inset-bottom))`}:{})}}>
           <div style={{display:"flex",height:62}}>
             {[["dashboard","Home"],["my_tasks","Tasks"],["calendar","Calendar"],["clients","Clients"],["home","Pro"]].map(([key,label])=>{ const active=page===key; return (
               <button key={key} onClick={()=>{setPage(key);setSelectedClientId(null);}} style={{flex:1,display:"flex",alignItems:"center",justifyContent:"center",gap:4,fontSize:12.5,fontWeight:active?700:500,color:active?"#000":"#757575",background:"none",border:"none"}}>{active&&<span style={{fontSize:8}}>●</span>}{label}</button>); })}
