@@ -3820,6 +3820,11 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
+[style*="background: rgb(168, 85, 247)"],[style*="background-color: rgb(168, 85, 247)"]{background-color:#276EF1!important}[style*="background: rgba(168, 85, 247,"]{background-color:#E9F0FE!important}[style^="color: rgb(168, 85, 247)"],[style*="; color: rgb(168, 85, 247)"]{color:#276EF1!important}
+[style*="background: rgb(124, 58, 237)"],[style*="background-color: rgb(124, 58, 237)"]{background-color:#276EF1!important}[style*="background: rgba(124, 58, 237,"]{background-color:#E9F0FE!important}[style^="color: rgb(124, 58, 237)"],[style*="; color: rgb(124, 58, 237)"]{color:#276EF1!important}
+[style*="background: rgb(147, 51, 234)"],[style*="background-color: rgb(147, 51, 234)"]{background-color:#276EF1!important}[style*="background: rgba(147, 51, 234,"]{background-color:#E9F0FE!important}[style^="color: rgb(147, 51, 234)"],[style*="; color: rgb(147, 51, 234)"]{color:#276EF1!important}
+[style*="background: rgb(109, 40, 217)"],[style*="background-color: rgb(109, 40, 217)"]{background-color:#276EF1!important}[style*="background: rgba(109, 40, 217,"]{background-color:#E9F0FE!important}[style^="color: rgb(109, 40, 217)"],[style*="; color: rgb(109, 40, 217)"]{color:#276EF1!important}
+.nb-strip>div+div{border-left:1px solid #EEEEEE}
 .nb-widget .nb-widget-tools{opacity:0;transition:opacity .12s}.nb-widget:hover .nb-widget-tools{opacity:1}
 [style*="rgba(236, 72, 153"]:is([style*="background: rgba(236, 72, 153"],[style*="background-color: rgba(236, 72, 153"]){background-color:#F6F6F6!important}
 [style*="solid rgba(236, 72, 153"]{border-color:#EEEEEE!important}
@@ -45294,8 +45299,19 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
   return (
     <div style={{display:"flex",flexDirection:"column",gap:20,maxWidth:"100%"}}>
       <LeaderApprovals posts={postsRaw} team={team} currentUser={currentUser} onOpen={onPostClickRaw}/>
+      {nbOn()&&<NbHeaderSlot>
+        {canViewOthers&&<select value={combinedView?"__all":viewUser?viewUser.email:""} onChange={e=>{ const v=e.target.value; if(v==="__all"){ setCombinedView(true); } else if(!v){ setCombinedView(false); setViewUser(null); } else { setCombinedView(false); setViewUser(timelineMembers.find(m=>m.email===v)||null); } }}
+          style={{height:36,borderRadius:99,background:"#F3F3F3",border:"none",padding:"0 14px",fontSize:13,fontWeight:600,flexShrink:0}}>
+          <option value="">My schedule</option><option value="__all">All members</option>
+          {timelineMembers.map(m=><option key={m.email} value={m.email}>{m.name}</option>)}
+        </select>}
+        <button onClick={prevDay} style={{width:36,height:36,borderRadius:8,background:"#F3F3F3",flexShrink:0}}>‹</button>
+        <button onClick={()=>setViewDate(new Date())} style={{height:36,padding:"0 14px",borderRadius:8,background:"#F3F3F3",fontSize:13,fontWeight:600,flexShrink:0}}>Today</button>
+        <button onClick={nextDay} style={{width:36,height:36,borderRadius:8,background:"#F3F3F3",flexShrink:0}}>›</button>
+        <span style={{fontSize:14,fontWeight:600,whiteSpace:"nowrap",marginLeft:4}}>{viewDate.toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"})}</span>
+      </NbHeaderSlot>}
       {/* Header */}
-      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:12}}>
+      <div style={{display:nbOn()?"none":"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:12}}>
         <div>
           {cameFromCalendar&&onBackToCalendar&&(
             <button onClick={onBackToCalendar} style={{display:"flex",alignItems:"center",gap:5,padding:0,marginBottom:6,background:"none",border:"none",color:"var(--text3)",fontSize:12,fontWeight:600,cursor:"pointer"}}>
@@ -45331,16 +45347,16 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
 
       {localToast&&<div style={{position:"fixed",bottom:24,left:"50%",transform:"translateX(-50%)",zIndex:100000,background:"#111827",color:"#fff",padding:"10px 18px",borderRadius:10,fontSize:13,fontWeight:600,boxShadow:"0 8px 24px rgba(0,0,0,0.35)"}}>{localToast}</div>}
       {/* Summary — 4 cards, then Time Tracked (collapsible: brief when closed, full table when open) */}
-      <div style={{display:"grid",gridTemplateColumns:isMobile?"repeat(2,1fr)":"repeat(4,1fr)",gap:isMobile?8:12}}>
+      <div className={nbOn()?"nb-strip":""} style={{display:"grid",gridTemplateColumns:isMobile?"repeat(2,1fr)":"repeat(4,1fr)",gap:nbOn()?0:(isMobile?8:12),...(nbOn()?{border:"1px solid #EEEEEE",borderRadius:12,overflow:"hidden"}:{})}}>
         {[
           {label:"Total Tasks",value:summaryTotalTasks,color:"var(--accent)"},
           {label:"Active · On Time",value:activeBreakdown.onTime,color:"#10b981"},
           {label:"Active · Delayed",value:activeBreakdown.delayed,color:"#ef4444"},
           {label:"Completion",value:`${summaryCompletionPct}%`,color:"#f59e0b"},
         ].map(stat=>(
-          <div key={stat.label} style={{padding:14,background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",display:"flex",flexDirection:"column",gap:4,minWidth:0}}>
-            <p style={{fontSize:11,color:"var(--text3)",fontWeight:600,textTransform:"uppercase",letterSpacing:"0.06em"}}>{stat.label}</p>
-            <p style={{fontSize:20,fontWeight:800,color:stat.color,fontFamily:"monospace"}}>{stat.value}</p>
+          <div key={stat.label} style={nbOn()?{padding:"14px 20px",display:"flex",flexDirection:"column",gap:4,minWidth:0}:{padding:14,background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",display:"flex",flexDirection:"column",gap:4,minWidth:0}}>
+            <p style={nbOn()?{fontSize:13,color:"#757575",fontWeight:500,display:"flex",alignItems:"center",gap:7}:{fontSize:11,color:"var(--text3)",fontWeight:600,textTransform:"uppercase",letterSpacing:"0.06em"}}>{nbOn()&&<span style={{width:7,height:7,borderRadius:99,background:stat.label.includes("Delayed")?"#E11900":stat.label.includes("On Time")?"#05944F":stat.label==="Completion"?"#FFC043":"#000"}}/>}{nbOn()?stat.label.replace("Active · ","Active, ").replace("Total Tasks","Total tasks").replace("On Time","on time").replace("Delayed","delayed"):stat.label}</p>
+            <p style={nbOn()?{fontSize:28,fontWeight:700,letterSpacing:"-0.02em",color:"#000"}:{fontSize:20,fontWeight:800,color:stat.color,fontFamily:"monospace"}}>{stat.value}</p>
           </div>
         ))}
       </div>
@@ -45350,7 +45366,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
           <div onClick={()=>rows&&setTimeOpen(o=>!o)} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap",cursor:rows?"pointer":"default"}}>
             <div>
               <p style={{fontSize:11,color:"var(--text3)",fontWeight:600,textTransform:"uppercase",letterSpacing:"0.06em"}}>Time Tracked</p>
-              <p style={{fontSize:20,fontWeight:800,color:"#3b82f6",fontFamily:"monospace"}}>{fmtSecs(summaryTrackedSecs)}</p>
+              <p style={nbOn()?{fontSize:24,fontWeight:700,color:"#000",letterSpacing:"-0.02em"}:{fontSize:20,fontWeight:800,color:"#3b82f6",fontFamily:"monospace"}}>{fmtSecs(summaryTrackedSecs)}</p>
             </div>
             {team&&!timeOpen&&<p style={{fontSize:12,color:"var(--text2)",fontWeight:600}}>Avg / person <b style={{color:"var(--text)"}}>{team.n?fmtHrsMin(team.worked/team.n/3600):"—"}</b> worked · {team.n} working</p>}
             {rows&&<span style={{fontSize:12,fontWeight:700,color:"var(--text3)"}}>{timeOpen?"Hide details ▲":"Details ▼"}</span>}
