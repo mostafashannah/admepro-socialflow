@@ -52937,6 +52937,11 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
   // by the first mount (that made the list flash and vanish).
   const [nbList, setNbList] = useState(()=>NBPRO && !!window.__sfProList && Date.now()-window.__sfProList < 4000);
   useEffect(()=>{ if(nbList) { const t=setTimeout(()=>{ window.__sfProList=false; },4000); return ()=>clearTimeout(t); } },[]);
+  // The list reads straight from the server (plus any not-yet-synced local chats)
+  // so local sync churn can't blank it.
+  const [nbServerChats,setNbServerChats] = useState(null);
+  useEffect(()=>{ if(!nbList) return; let live=true; fetchProSessionsFromServer(currentUser?.email).then(r=>{ if(live&&r) setNbServerChats(r); }); return ()=>{live=false;}; },[nbList, currentUser?.email]);
+  const nbListChats = (()=>{ const m=new Map(); (nbServerChats||[]).forEach(x=>m.set(x.id,x)); (chatSessions||[]).forEach(x=>{ if(!m.has(x.id)) m.set(x.id,x); }); return [...m.values()]; })();
   useEffect(()=>{ const f=()=>{ setNbList(true); }; window.addEventListener("sf-pro-list",f); return ()=>window.removeEventListener("sf-pro-list",f); },[]);
   const [longPasteCandidate, setLongPasteCandidate] = useState("");
   const [pasteLearnOpen, setPasteLearnOpen] = useState(false);
@@ -53991,10 +53996,10 @@ RULES:
             <button onClick={()=>{ startNewChat(); setNbList(false); }} style={{height:40,padding:"0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14}}>+ New chat</button>
           </div>
           <div style={{padding:"28px 32px"}}>
-          <h1 style={{fontSize:30,fontWeight:700,letterSpacing:"-0.02em",marginBottom:18}}>All chats <span style={{color:"#A6A6A6",fontWeight:500,fontSize:20}}>{chatSessions.length}</span></h1>
-          {chatSessions.length===0 ? <p style={{color:"#757575",padding:"40px 0",textAlign:"center"}}>No chats yet. Start a new one.</p> :
+          <h1 style={{fontSize:30,fontWeight:700,letterSpacing:"-0.02em",marginBottom:18}}>All chats <span style={{color:"#A6A6A6",fontWeight:500,fontSize:20}}>{nbListChats.length}</span></h1>
+          {nbListChats.length===0 ? <p style={{color:"#757575",padding:"40px 0",textAlign:"center"}}>No chats yet. Start a new one.</p> :
             <div style={{border:"1px solid #EEEEEE",borderRadius:12,overflow:"hidden"}}>
-              {[...chatSessions].sort((a,b)=>new Date(b.updated_at||b.created_at||0)-new Date(a.updated_at||a.created_at||0)).map((x,i)=>(
+              {[...nbListChats].sort((a,b)=>new Date(b.updated_at||b.created_at||0)-new Date(a.updated_at||a.created_at||0)).map((x,i)=>(
                 <div key={x.id} onClick={()=>{ loadSession(x); setNbList(false); }} style={{display:"flex",alignItems:"center",gap:12,padding:"14px 18px",borderTop:i?"1px solid #F3F3F3":"none",cursor:"pointer"}}
                   onMouseEnter={e=>e.currentTarget.style.background="#F6F6F6"} onMouseLeave={e=>e.currentTarget.style.background=""}>
                   <div style={{flex:1,minWidth:0}}><p style={{fontWeight:600,fontSize:14,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{cleanSessionTitle(x.title)}</p></div>
