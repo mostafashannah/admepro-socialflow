@@ -38003,13 +38003,15 @@ function ProfilePhoto({photoUrl, name, role, size=56, onClick}) {
 function MySalaryCareer({member}){
   const [st,setSt]=useState({loading:true,salary:[],payments:[],events:[],runs:[]});
   useEffect(()=>{ let live=true; (async()=>{
-    const [ex,ev,op,pr]=await Promise.all([
+    const [ex,ev,pr]=await Promise.all([
       qe("Expense",{team_member_id:member.id},"-date",500),
       qe("TeamMemberEvent",{team_member_id:member.id},"-effective_date",200),
-      qe("OutstandingPayment",{},"-date",2000),
       qe("PayrollRun",{team_member_id:member.id},"-salary_month",60)]);
+    const salary=(ex.entities||[]).filter(e=>e.category==="salaries");
+    // Only this person's own transfers: one lookup per outstanding salary record.
+    const ops=await Promise.all(salary.filter(e=>e.outstanding_kind==="team_member").map(e=>qe("OutstandingPayment",{expense_id:e.id},"-date",50)));
     if(!live) return;
-    setSt({loading:false,salary:(ex.entities||[]).filter(e=>e.category==="salaries"),payments:op.entities||[],events:ev.entities||[],runs:pr.entities||[]});
+    setSt({loading:false,salary,payments:ops.flatMap(r=>r.entities||[]),events:ev.entities||[],runs:pr.entities||[]});
   })(); return ()=>{live=false;}; },[member.id]);
   if(st.loading) return <div style={{padding:40,display:"flex",justifyContent:"center"}}><Spinner size={28}/></div>;
   const paidBy={}; st.payments.forEach(p=>{ paidBy[p.expense_id]=(paidBy[p.expense_id]||0)+Number(p.amount||0); });
