@@ -1,0 +1,286 @@
+<!doctype html><html><head><meta charset="utf-8">
+<!-- SocialFlow redesign concept screens (1440x900 each). Rendered to brand/concept/*.png by brand/source/render.js -->
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Inter,sans-serif;color:#000;background:#ddd;-webkit-font-smoothing:antialiased}
+.scr{width:1440px;height:900px;background:#fff;display:flex;overflow:hidden;margin-bottom:20px;position:relative}
+.nav{width:236px;border-right:1px solid #EEEEEE;padding:22px 14px;display:flex;flex-direction:column;gap:1px;flex-shrink:0}
+.ni{display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:8px;font-size:13.5px;font-weight:500;color:#545454}
+.ni.on{background:#000;color:#fff}
+.ni i{width:16px;height:16px;border:2px solid currentColor;border-radius:5px;display:inline-block;opacity:.85}
+.ni.pro{background:#F3F3F3;color:#000;font-weight:600;margin-bottom:4px}
+.ni .ct{margin-left:auto;font-size:11.5px;font-weight:600;background:#EEEEEE;color:#000;border-radius:99px;padding:1px 8px}
+.ni.on .ct{background:#fff}
+.ng{font-size:11px;font-weight:600;color:#A6A6A6;letter-spacing:.04em;margin:14px 12px 4px;display:flex;justify-content:space-between}
+.ng.cl{color:#545454;font-size:12.5px;letter-spacing:.01em;margin:5px 12px;font-weight:600}
+.me{margin-top:auto;display:flex;align-items:center;gap:10px;padding:10px 12px;border-top:1px solid #EEEEEE}
+.av{width:32px;height:32px;border-radius:50%;background:#000;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.av.g{background:#EEEEEE;color:#000}.av.s{width:26px;height:26px;font-size:10px}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.top{height:64px;border-bottom:1px solid #EEEEEE;display:flex;align-items:center;padding:0 32px;gap:14px;flex-shrink:0}
+.srch{flex:1;max-width:420px;height:40px;border-radius:8px;background:#F3F3F3;display:flex;align-items:center;padding:0 14px;color:#757575;font-size:14px}
+.btn{height:40px;padding:0 16px;border-radius:8px;font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.b1{background:#000;color:#fff}.b2{background:#EEEEEE}.b3{border:1px solid #E2E2E2}
+.r{margin-left:auto;display:flex;gap:10px;align-items:center}
+.body{flex:1;padding:26px 32px;overflow:hidden}
+h1{font-size:32px;font-weight:700;letter-spacing:-.025em}
+.sub{color:#757575;font-size:15px;margin-top:4px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #EEEEEE;border-radius:12px;margin:22px 0}
+.kpi{padding:16px 22px;border-right:1px solid #EEEEEE}.kpi:last-child{border-right:0}
+.kl{font-size:13px;color:#757575;font-weight:500}.kv{font-size:30px;font-weight:700;letter-spacing:-.03em;margin-top:6px}
+.dl{font-size:12px;font-weight:600;margin-top:2px}
+.up{color:#05944F}.dn{color:#E11900}
+.cols{display:grid;gap:20px}
+.card{border:1px solid #EEEEEE;border-radius:12px;padding:20px}
+.ch{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.ch b{font-size:17px;font-weight:700;letter-spacing:-.01em}.ch a{font-size:13px;font-weight:600;color:#276EF1}
+.li{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #F3F3F3;font-size:14px}
+.ch+.li,.li.f{border-top:0}
+.tag{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;white-space:nowrap}
+.tg{background:#E6F2EC;color:#05944F}.ta{background:#FFF3D9;color:#8A5A00}.tr{background:#FDE8E5;color:#E11900}.tb{background:#E9F0FE;color:#276EF1}.tk{background:#EEEEEE;color:#000}
+.th{width:40px;height:40px;border-radius:8px;flex-shrink:0}
+.mu{color:#757575;font-size:13px}
+.tabs{display:flex;gap:28px;border-bottom:1px solid #EEEEEE;margin-top:16px}
+.tabs span{padding:12px 0;font-size:15px;font-weight:600;color:#757575}.tabs .on{color:#000;box-shadow:inset 0 -2px #000}
+.pill{display:inline-flex;gap:6px;flex-wrap:wrap}.pill span{font-size:13px;font-weight:600;padding:7px 14px;border-radius:99px;background:#F3F3F3}.pill .on{background:#000;color:#fff}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-size:12px;color:#757575;font-weight:600;padding:10px 12px;border-bottom:1px solid #EEEEEE}
+td{padding:12px;border-bottom:1px solid #F3F3F3;vertical-align:middle}
+.ib{width:32px;height:32px;border-radius:8px;background:#F3F3F3;display:inline-flex;align-items:center;justify-content:center;font-size:13px;margin-left:4px}
+.kb{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-top:18px}
+.kc{background:#F6F6F6;border-radius:12px;padding:12px;height:640px}
+.kh{display:flex;justify-content:space-between;font-size:13px;font-weight:600;padding:4px 4px 12px}
+.pc{background:#fff;border-radius:10px;overflow:hidden;margin-bottom:10px}
+.pc .im{height:84px}.pc .tx{padding:10px 12px}.pc b{font-size:13.5px;font-weight:600;display:block}
+.pc .mt{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
+.g1{background:linear-gradient(135deg,#f97316,#db2777)}.g2{background:linear-gradient(135deg,#0ea5e9,#6366f1)}.g3{background:linear-gradient(135deg,#10b981,#0d9488)}.g4{background:linear-gradient(135deg,#111827,#e11d48)}.g5{background:linear-gradient(135deg,#8b5cf6,#ec4899)}.g6{background:linear-gradient(135deg,#f59e0b,#ef4444)}
+.mob{width:390px;height:844px;border-radius:44px;border:10px solid #111;background:#fff;overflow:hidden;flex-shrink:0;position:relative}
+.tab5{position:absolute;bottom:0;left:0;right:0;height:72px;border-top:1px solid #EEEEEE;background:#fff;display:flex;justify-content:space-around;align-items:center;font-size:11px;font-weight:600;color:#757575}
+.bar{height:8px;border-radius:99px;background:#EEEEEE;overflow:hidden}.bar i{display:block;height:100%;background:#000;border-radius:99px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);border-top:1px solid #EEEEEE;border-left:1px solid #EEEEEE;margin-top:16px}
+.cal>div{border-right:1px solid #EEEEEE;border-bottom:1px solid #EEEEEE;height:118px;padding:8px;font-size:12px;overflow:hidden}
+.cal>.h{height:auto;padding:8px;font-weight:600;color:#757575;font-size:12px}
+.ev{display:flex;gap:6px;align-items:center;font-size:11.5px;font-weight:500;margin-top:5px;white-space:nowrap;overflow:hidden}
+.ev s{width:4px;height:16px;border-radius:2px;flex-shrink:0;text-decoration:none}
+.bub{max-width:62%;padding:10px 14px;border-radius:14px;font-size:14px;line-height:1.45;margin-top:10px}
+.bin{background:#F3F3F3}.bout{background:#000;color:#fff;margin-left:auto}
+</style></head><body>
+
+<!-- 1 DASHBOARD -->
+<div class="scr" id="dashboard"><div class="nav" data-active="Dashboard"></div><div class="main">
+ <div class="top"><div class="srch">⌕ &nbsp;Search clients, posts, leads…</div><div class="r"><span class="btn b2">Ask Pro</span><span class="btn b1">+ New post</span></div></div>
+ <div class="body"><h1>Good morning, Nour</h1><div class="sub">Tuesday, 1 December · 5 posts go live today</div>
+  <div class="kpis"><div class="kpi"><div class="kl">Published this month</div><div class="kv">38</div><div class="dl up">▲ 12% vs November</div></div><div class="kpi"><div class="kl">Waiting for clients</div><div class="kv">6</div><div class="dl mu">2 over 3 days</div></div><div class="kpi"><div class="kl">New leads (7 days)</div><div class="kv">14</div><div class="dl up">▲ 5</div></div><div class="kpi"><div class="kl">Money in (December)</div><div class="kv">60,000 <span style="font-size:15px;color:#757575">EGP</span></div><div class="dl dn">12 invoices overdue</div></div></div>
+  <div class="cols" style="grid-template-columns:1.25fr 1fr">
+   <div class="card"><div class="ch"><b>Needs your action</b><a>See all</a></div>
+    <div class="li f"><span class="tag tr">Overdue</span><span style="flex:1">3 design tasks for Atlas Logistics</span><span class="mu">since Nov 28</span><span class="ib">→</span></div>
+    <div class="li"><span class="tag ta">Approval</span><span style="flex:1">5 posts waiting internal review</span><span class="mu">Laila, Youssef</span><span class="ib">→</span></div>
+    <div class="li"><span class="tag tb">New</span><span style="flex:1">2 job applications to review</span><span class="mu">Graphic designer</span><span class="ib">→</span></div>
+    <div class="li"><span class="tag tr">Money</span><span style="flex:1">Pulse Fitness Club · INV-2026-107</span><span style="font-weight:600">32,000</span><span class="ib">→</span></div>
+    <div class="li"><span class="tag tk">Lead</span><span style="flex:1">Fawzia Basyouni · no reply for 2 days</span><span class="mu">Monay</span><span class="ib">→</span></div></div>
+   <div class="card"><div class="ch"><b>Going live next 48h</b><a>Calendar</a></div>
+    <div class="li f"><div class="th g1"></div><div style="flex:1"><div style="font-weight:600">Weekend offer</div><div class="mu">Nile Bloom Cafe · IG, FB</div></div><span class="mu">Today 18:00</span></div>
+    <div class="li"><div class="th g2"></div><div style="flex:1"><div style="font-weight:600">Open house reel</div><div class="mu">Horizon Realty · IG, YT</div></div><span class="mu">Today 20:00</span></div>
+    <div class="li"><div class="th g3"></div><div style="flex:1"><div style="font-weight:600">30-day challenge</div><div class="mu">Pulse Fitness · TikTok</div></div><span class="mu">Tomorrow 10:00</span></div>
+    <div class="li"><div class="th g5"></div><div style="flex:1"><div style="font-weight:600">Glow routine</div><div class="mu">Lumen Skincare · IG</div></div><span class="mu">Tomorrow 13:30</span></div></div>
+  </div></div></div></div>
+
+<!-- 2 MY TASKS (creative team) -->
+<div class="scr" id="mytasks"><div class="nav" data-active="My tasks" data-user="Youssef Samir|Senior Designer|YS"></div><div class="main">
+ <div class="top"><div class="srch">⌕ &nbsp;Search my tasks…</div><div class="r"><span class="btn b3">▶ Start timer</span></div></div>
+ <div class="body"><h1>My tasks</h1><div class="sub">7 open · 2 overdue · you're #2 on the team this week</div>
+  <div class="cols" style="grid-template-columns:1.5fr 1fr;margin-top:22px">
+   <div class="card"><div class="ch"><b>Today</b><div class="pill"><span class="on">Today 4</span><span>This week 7</span><span>Done</span></div></div>
+    <div class="li f"><div class="th g1"></div><div style="flex:1"><div style="font-weight:600">Weekend offer — design</div><div class="mu">Nile Bloom Cafe · post · round 2 (client comment: bigger logo)</div></div><span class="tag tr">Overdue 1d</span><span class="btn b1" style="height:34px">Start</span></div>
+    <div class="li"><div class="th g6"></div><div style="flex:1"><div style="font-weight:600">Tips carousel — 5 slides</div><div class="mu">Atlas Logistics · carousel</div></div><span class="tag tr">Overdue 3d</span><span class="btn b2" style="height:34px">Open</span></div>
+    <div class="li"><div class="th g4"></div><div style="flex:1"><div style="font-weight:600">Meet the doctor</div><div class="mu">Cedar Clinics · post</div></div><span class="tag ta">Due 16:00</span><span class="btn b2" style="height:34px">Open</span></div>
+    <div class="li"><div class="th g2"></div><div style="flex:1"><div style="font-weight:600">Open house cover</div><div class="mu">Horizon Realty · reel cover</div></div><span class="tag tk">Due 18:00</span><span class="btn b2" style="height:34px">Open</span></div></div>
+   <div style="display:flex;flex-direction:column;gap:20px">
+    <div class="card"><div class="ch"><b>Working now</b></div><div style="font-size:15px;font-weight:600">Weekend offer — design</div><div style="font-size:40px;font-weight:700;letter-spacing:-.03em;margin:6px 0">00:42:18</div><div class="row" style="display:flex;gap:8px"><span class="btn b1">Submit for review</span><span class="btn b2">Pause</span></div></div>
+    <div class="card"><div class="ch"><b>This week</b><span class="mu">score 92</span></div>
+     <div class="mu" style="margin-bottom:6px">On time</div><div class="bar"><i style="width:86%"></i></div><div class="mu" style="margin:12px 0 6px">First-round approvals</div><div class="bar"><i style="width:72%"></i></div><div class="mu" style="margin:12px 0 6px">Points to half-day off · 128 / 300</div><div class="bar"><i style="width:43%"></i></div></div></div>
+  </div></div></div></div>
+
+<!-- 3 POSTS -->
+<div class="scr" id="posts"><div class="nav" data-active="All posts & tasks"></div><div class="main">
+ <div class="top"><div class="srch">⌕ &nbsp;Search posts…</div><div class="pill"><span class="on">All clients</span><span>Mine</span><span>Overdue · 4</span></div><div class="r"><span class="btn b3">Board ▾</span><span class="btn b1">+ New post</span></div></div>
+ <div class="body" style="padding-top:22px"><h1>All posts &amp; tasks</h1><div class="sub">46 posts across 6 clients</div>
+  <div class="kb">
+   <div class="kc"><div class="kh"><span>Copy</span><span class="mu">6</span></div><div class="pc"><div class="tx"><b>Team intro — Nile</b><div class="mu">Nile Bloom Cafe</div><div class="mt"><span class="tag tr">Due yesterday</span><div class="av g s">LM</div></div></div></div><div class="pc"><div class="tx"><b>FAQ reel — Cedar</b><div class="mu">Cedar Clinics</div><div class="mt"><span class="mu">Dec 4</span><div class="av g s">LM</div></div></div></div></div>
+   <div class="kc"><div class="kh"><span>Design</span><span class="mu">8</span></div><div class="pc"><div class="im g1"></div><div class="tx"><b>Weekend offer</b><div class="mu">Nile Bloom Cafe</div><div class="mt"><span class="tag tr">Overdue</span><div class="av g s">YS</div></div></div></div><div class="pc"><div class="im g4"></div><div class="tx"><b>Meet the doctor</b><div class="mu">Cedar Clinics</div><div class="mt"><span class="mu">Dec 3</span><div class="av g s">MA</div></div></div></div><div class="pc"><div class="im g6"></div><div class="tx"><b>Tips carousel</b><div class="mu">Atlas Logistics</div><div class="mt"><span class="tag tr">Overdue</span><div class="av g s">YS</div></div></div></div></div>
+   <div class="kc"><div class="kh"><span>Review</span><span class="mu">5</span></div><div class="pc"><div class="im g2"></div><div class="tx"><b>Open house reel</b><div class="mu">Horizon Realty</div><div class="mt"><span class="tag tb">Your review</span><div class="av g s">SF</div></div></div></div><div class="pc"><div class="im g5"></div><div class="tx"><b>Glow routine</b><div class="mu">Lumen Skincare</div><div class="mt"><span class="mu">Dec 2</span><div class="av g s">OT</div></div></div></div></div>
+   <div class="kc"><div class="kh"><span>With client</span><span class="mu">6</span></div><div class="pc"><div class="im g3"></div><div class="tx"><b>30-day challenge</b><div class="mu">Pulse Fitness Club</div><div class="mt"><span class="tag ta">3 days waiting</span><div class="av g s">OT</div></div></div></div><div class="pc"><div class="im g2"></div><div class="tx"><b>Behind the scenes</b><div class="mu">Horizon Realty</div><div class="mt"><span class="tag ta">Waiting</span><div class="av g s">SF</div></div></div></div></div>
+   <div class="kc"><div class="kh"><span>Scheduled</span><span class="mu">9</span></div><div class="pc"><div class="im g1"></div><div class="tx"><b>New season</b><div class="mu">Nile Bloom Cafe</div><div class="mt"><span class="tag tg">Today 18:00</span><span class="mu">IG FB</span></div></div></div><div class="pc"><div class="im g3"></div><div class="tx"><b>Launch teaser</b><div class="mu">Horizon Realty</div><div class="mt"><span class="tag tg">Dec 5</span><span class="mu">IG YT</span></div></div></div></div>
+  </div></div></div></div>
+
+<!-- 4 CALENDAR -->
+<div class="scr" id="calendar"><div class="nav" data-active="My calendar"></div><div class="main">
+ <div class="top"><div class="pill"><span class="on">Month</span><span>Week</span><span>List</span></div><span style="font-size:18px;font-weight:700;margin-left:14px">December 2026</span><span class="ib">‹</span><span class="ib">›</span><div class="r"><span class="btn b3">All clients ▾</span><span class="btn b3">All platforms ▾</span><span class="btn b1">+ New post</span></div></div>
+ <div class="body" style="padding-top:12px">
+  <div class="cal" id="calgrid"></div>
+  <div class="mu" style="margin-top:10px;display:flex;gap:18px"><span>▍ Scheduled</span><span style="color:#8A5A00">▍ With client</span><span style="color:#E11900">▍ Overdue</span><span style="color:#A6A6A6">▍ In progress</span></div>
+ </div></div></div>
+
+<!-- 5 CLIENT -->
+<div class="scr" id="client"><div class="nav" data-active="Clients"></div><div class="main">
+ <div class="top"><span class="mu">Clients&nbsp; /&nbsp;</span><b style="font-size:14px">Horizon Realty</b><div class="r"><span class="btn b3">Open portal as client</span><span class="btn b1">+ New post</span></div></div>
+ <div class="body">
+  <div style="display:flex;align-items:center;gap:18px"><div style="width:62px;height:62px;border-radius:14px;background:#000;color:#fff;font-weight:700;font-size:22px;display:flex;align-items:center;justify-content:center">HR</div><div><h1 style="font-size:30px">Horizon Realty</h1><div class="sub" style="display:flex;gap:8px;align-items:center">Real estate · Account manager Salma Fathy · <span class="tag tg">On track</span></div></div>
+   <div class="r" style="gap:6px"><span class="tag tk">● Instagram</span><span class="tag tk">● Facebook</span><span class="tag tk">● LinkedIn</span><span class="tag tk">● YouTube</span><span class="tag tk">● Website</span></div></div>
+  <div class="tabs"><span class="on">Overview</span><span>Projects</span><span>Posts</span><span>Calendar</span><span>Insights</span><span>Ads</span><span>Community</span><span>Website</span><span>Files</span><span>Settings</span></div>
+  <div class="kpis" style="margin-top:18px"><div class="kpi"><div class="kl">Reach (30 days)</div><div class="kv">14,138</div><div class="dl up">▲ 18%</div></div><div class="kpi"><div class="kl">Published this month</div><div class="kv">8</div><div class="dl mu">plan: 12</div></div><div class="kpi"><div class="kl">Waiting for client</div><div class="kv">2</div><div class="dl" style="color:#8A5A00">oldest 3 days</div></div><div class="kpi"><div class="kl">Leads (30 days)</div><div class="kv">6</div><div class="dl up">▲ 2 from website</div></div></div>
+  <div class="cols" style="grid-template-columns:1.6fr 1fr">
+   <div class="card"><div class="ch"><b>Reach, last 30 days</b><div class="pill"><span class="on">Reach</span><span>Followers</span><span>Engagement</span></div></div>
+    <svg viewBox="0 0 600 200" width="100%" height="220"><g stroke="#EEEEEE"><line x1="0" y1="40" x2="600" y2="40"/><line x1="0" y1="100" x2="600" y2="100"/><line x1="0" y1="160" x2="600" y2="160"/></g><path d="M0 150 C60 120 90 90 140 92 S220 120 270 128 S360 96 420 70 S540 40 600 36" fill="none" stroke="#000" stroke-width="3"/><path d="M0 175 C80 168 160 160 240 165 S400 158 480 150 S560 145 600 144" fill="none" stroke="#A6A6A6" stroke-width="2.5"/><circle cx="600" cy="36" r="5" fill="#000"/></svg>
+    <div class="mu" style="display:flex;gap:16px"><span>━ Instagram</span><span style="color:#A6A6A6">━ Facebook</span><span style="margin-left:auto">Website visitors this month: <b style="color:#000">1,284</b></span></div></div>
+   <div class="card"><div class="ch"><b>Coming up</b><a>Calendar</a></div>
+    <div class="li f"><div class="th g2"></div><div style="flex:1"><div style="font-weight:600">Behind the scenes</div><div class="mu">IG · Dec 3</div></div><span class="tag ta">With client</span></div>
+    <div class="li"><div class="th g5"></div><div style="flex:1"><div style="font-weight:600">FAQ reel</div><div class="mu">IG, YT · Dec 4</div></div><span class="tag ta">With client</span></div>
+    <div class="li"><div class="th g3"></div><div style="flex:1"><div style="font-weight:600">Launch teaser</div><div class="mu">IG, YT · Dec 5</div></div><span class="tag tg">Scheduled</span></div>
+    <div class="li"><div class="th g1"></div><div style="flex:1"><div style="font-weight:600">Site visit invite</div><div class="mu">FB, IN · Dec 7</div></div><span class="tag tk">Design</span></div></div></div>
+ </div></div></div>
+
+<!-- 6 LEADS -->
+<div class="scr" id="leads"><div class="nav" data-active="Leads"></div><div class="main">
+ <div class="top"><div class="srch">⌕ &nbsp;Search by name, phone, company…</div><div class="r"><span class="btn b3">Import</span><span class="btn b1">+ Add lead</span></div></div>
+ <div class="body"><div style="display:flex;align-items:flex-end;justify-content:space-between"><div><h1>Leads</h1><div class="sub">16 open · 330,000 EGP pipeline · 4 overdue follow-ups</div></div><div class="pill"><span class="on">List</span><span>Board</span><span>Today</span></div></div>
+  <div class="pill" style="margin:18px 0 6px"><span class="on">All 16</span><span>New 4</span><span>Contacted 3</span><span>Follow-up 3</span><span>Meeting 2</span><span>Negotiation 2</span></div>
+  <table><tr><th>Lead</th><th>Source</th><th>Status</th><th>Owner</th><th>Next step</th><th style="text-align:right">Value</th><th></th></tr>
+   <tr><td><b>Fawzia Basyouni</b><div class="mu">+966 55 351 3577 · via agency 140</div></td><td>WhatsApp</td><td><span class="tag tb">New</span></td><td><div style="display:flex;gap:8px;align-items:center"><div class="av g s">MK</div>Monay</div></td><td><span class="tag tr">Call · overdue 2d</span></td><td style="text-align:right;font-weight:600">—</td><td style="text-align:right"><span class="ib">☏</span><span class="ib">✉</span><span class="ib">⋯</span></td></tr>
+   <tr><td><b>Ahmed Zaki</b><div class="mu">Green Basket</div></td><td>Website</td><td><span class="tag tb">New</span></td><td><div style="display:flex;gap:8px;align-items:center"><div class="av g s">SF</div>Salma</div></td><td><span class="tag ta">Call today</span></td><td style="text-align:right;font-weight:600">15,000</td><td style="text-align:right"><span class="ib">☏</span><span class="ib">✉</span><span class="ib">⋯</span></td></tr>
+   <tr><td><b>Dina Yassin</b><div class="mu">Urban Nest</div></td><td>Instagram</td><td><span class="tag tk">Follow-up</span></td><td><div style="display:flex;gap:8px;align-items:center"><div class="av g s">SF</div>Salma</div></td><td class="mu">Send proposal · Dec 3</td><td style="text-align:right;font-weight:600">40,000</td><td style="text-align:right"><span class="ib">☏</span><span class="ib">✉</span><span class="ib">⋯</span></td></tr>
+   <tr><td><b>Sherif Lotfy</b><div class="mu">Kemet Tours</div></td><td>LinkedIn</td><td><span class="tag tk">Meeting</span></td><td><div style="display:flex;gap:8px;align-items:center"><div class="av g s">ZF</div>Ziad</div></td><td class="mu">Office visit · Dec 4, 12:00</td><td style="text-align:right;font-weight:600">18,000</td><td style="text-align:right"><span class="ib">☏</span><span class="ib">✉</span><span class="ib">⋯</span></td></tr>
+   <tr><td><b>Mona Ibrahim</b><div class="mu">Delta Motors</div></td><td>WhatsApp</td><td><span class="tag tk">Negotiation</span></td><td><div style="display:flex;gap:8px;align-items:center"><div class="av g s">OT</div>Omar</div></td><td class="mu">Revised quote · Dec 2</td><td style="text-align:right;font-weight:600">24,000</td><td style="text-align:right"><span class="ib">☏</span><span class="ib">✉</span><span class="ib">⋯</span></td></tr>
+   <tr><td><b>Reem Galal</b><div class="mu">Nova Labs</div></td><td>Website</td><td><span class="tag tg">Won</span></td><td><div style="display:flex;gap:8px;align-items:center"><div class="av g s">OT</div>Omar</div></td><td class="mu">Onboarding call</td><td style="text-align:right;font-weight:600">24,000</td><td style="text-align:right"><span class="ib">☏</span><span class="ib">✉</span><span class="ib">⋯</span></td></tr>
+  </table></div></div></div>
+
+<!-- 7 INBOX -->
+<div class="scr" id="inbox"><div class="nav" data-active="Inbox"></div><div class="main">
+ <div class="top"><div class="srch">⌕ &nbsp;Search conversations…</div><div class="pill"><span class="on">All 3</span><span>WhatsApp</span><span>Instagram</span><span>Messenger</span><span>Comments</span></div></div>
+ <div style="flex:1;display:flex;min-height:0">
+  <div style="width:360px;border-right:1px solid #EEEEEE;padding:8px 0">
+   <div class="li f" style="padding:14px 20px;background:#F6F6F6"><div class="av">AZ</div><div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><b>Ahmed Zaki</b><span class="mu">09:12</span></div><div class="mu" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">What are your opening hours on Friday?</div></div></div>
+   <div class="li" style="padding:14px 20px"><div class="av g">MI</div><div style="flex:1"><div style="display:flex;justify-content:space-between"><b>Mona Ibrahim</b><span class="mu">08:47</span></div><div class="mu">Is the 3-bedroom unit still available?</div></div></div>
+   <div class="li" style="padding:14px 20px"><div class="av g">DY</div><div style="flex:1"><div style="display:flex;justify-content:space-between"><b>Dina Yassin</b><span class="mu">Yesterday</span></div><div class="mu">Do you have a student membership?</div></div></div>
+   <div class="li" style="padding:14px 20px"><div class="av g">RG</div><div style="flex:1"><div style="display:flex;justify-content:space-between"><b>Reem Galal</b><span class="mu">Yesterday</span></div><div class="mu">Thanks, see you tomorrow!</div></div></div>
+  </div>
+  <div style="flex:1;display:flex;flex-direction:column">
+   <div style="padding:16px 24px;border-bottom:1px solid #EEEEEE;display:flex;align-items:center;gap:12px"><div class="av">AZ</div><div><b>Ahmed Zaki</b><div class="mu">WhatsApp · Nile Bloom Cafe · lead: new</div></div><div class="r"><span class="btn b3">Open lead</span><span class="btn b2">Assign ▾</span></div></div>
+   <div style="flex:1;padding:16px 24px"><div class="bub bin">Hi, what are your opening hours on Friday? And do you take bookings for 8 people?</div><div class="bub bout">Hi Ahmed! We're open 8 am to midnight on Friday, and yes, we take group bookings 🙂 Shall I reserve a table?<div style="font-size:11px;opacity:.6;margin-top:4px">Sara (AI) · instant reply</div></div><div class="bub bin">Yes please, 8 pm</div></div>
+   <div style="padding:14px 24px;border-top:1px solid #EEEEEE;display:flex;gap:10px"><div class="srch" style="max-width:none">Write a reply… (Sara suggests: “Booked! Table for 8 at 8 pm Friday.”)</div><span class="btn b1">Send</span></div>
+  </div></div></div></div>
+
+<!-- 8 FINANCE -->
+<div class="scr" id="finance"><div class="nav" data-active="Finance"></div><div class="main">
+ <div class="top"><div class="pill"><span class="on">Overview</span><span>Invoices</span><span>Payments</span><span>Expenses</span><span>Payroll</span><span>Subscriptions</span></div><div class="r"><span class="btn b3">December ▾</span><span class="btn b1">+ New invoice</span></div></div>
+ <div class="body"><h1>Finance</h1><div class="sub">Cash actually received and spent, December 2026</div>
+  <div class="kpis"><div class="kpi"><div class="kl">Money in</div><div class="kv">60,000</div><div class="dl dn">▼ 22% vs November</div></div><div class="kpi"><div class="kl">Money out</div><div class="kv">41,200</div><div class="dl mu">salaries 32,000</div></div><div class="kpi"><div class="kl">Net</div><div class="kv">+18,800</div><div class="dl up">positive</div></div><div class="kpi"><div class="kl">Owed to us</div><div class="kv">274,000</div><div class="dl dn">12 overdue invoices</div></div></div>
+  <div class="cols" style="grid-template-columns:1.3fr 1fr">
+   <div class="card"><div class="ch"><b>Last 6 months</b><span class="mu">■ in &nbsp;<span style="color:#A6A6A6">■ out</span></span></div>
+    <svg viewBox="0 0 600 220" width="100%" height="240"><g font-size="12" fill="#757575" font-family="Inter">${''}</g>
+     <g>${''}</g>
+     <rect x="30" y="150" width="34" height="50" fill="#000"/><rect x="68" y="130" width="34" height="70" fill="#D6D6D6"/>
+     <rect x="130" y="120" width="34" height="80" fill="#000"/><rect x="168" y="125" width="34" height="75" fill="#D6D6D6"/>
+     <rect x="230" y="90" width="34" height="110" fill="#000"/><rect x="268" y="120" width="34" height="80" fill="#D6D6D6"/>
+     <rect x="330" y="60" width="34" height="140" fill="#000"/><rect x="368" y="115" width="34" height="85" fill="#D6D6D6"/>
+     <rect x="430" y="40" width="34" height="160" fill="#000"/><rect x="468" y="112" width="34" height="88" fill="#D6D6D6"/>
+     <rect x="530" y="95" width="34" height="105" fill="#000"/><rect x="568" y="128" width="30" height="72" fill="#D6D6D6"/>
+     <line x1="0" y1="200" x2="600" y2="200" stroke="#E2E2E2"/></svg>
+    <div class="mu" style="display:flex;justify-content:space-around">Jul<span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><b style="color:#000">Dec</b></div></div>
+   <div class="card"><div class="ch"><b>Chase these</b><a>All invoices</a></div>
+    <div class="li f"><div style="flex:1"><b>Pulse Fitness Club</b><div class="mu">INV-2026-107 · due Oct 17</div></div><span class="tag tr">45 days</span><b>32,000</b></div>
+    <div class="li"><div style="flex:1"><b>Pulse Fitness Club</b><div class="mu">INV-2026-108 · due Nov 16</div></div><span class="tag tr">15 days</span><b>32,000</b></div>
+    <div class="li"><div style="flex:1"><b>Atlas Logistics</b><div class="mu">INV-2026-113 · due Oct 17</div></div><span class="tag tr">45 days</span><b>27,000</b></div>
+    <div class="li"><div style="flex:1"><b>Horizon Realty</b><div class="mu">INV-2026-104 · due Dec 5</div></div><span class="tag ta">in 4 days</span><b>24,000</b></div>
+    <div class="li"><div style="flex:1"><b>Cedar Clinics</b><div class="mu">Subscription · renews Dec 8</div></div><span class="tag tb">Renewal</span><b>15,000</b></div></div>
+  </div></div></div></div>
+
+<!-- 9 TEAM PERFORMANCE -->
+<div class="scr" id="team"><div class="nav" data-active="Performance"></div><div class="main">
+ <div class="top"><div class="pill"><span class="on">This week</span><span>This month</span><span>Quarter</span></div><div class="r"><span class="btn b3">All roles ▾</span></div></div>
+ <div class="body"><h1>Team performance</h1><div class="sub">10 people · 4 working now · average score 81</div>
+  <div class="cols" style="grid-template-columns:1.7fr 1fr;margin-top:20px">
+   <div class="card" style="padding:8px 20px"><table><tr><th>Person</th><th>Now</th><th>On time</th><th>1st-round approvals</th><th style="text-align:right">Score</th></tr>
+    <tr><td><div style="display:flex;gap:10px;align-items:center"><div class="av s">MK</div><div><b>Monay Khalid</b><div class="mu">Account Director</div></div></div></td><td class="mu">Reviewing Art Team</td><td><div class="bar" style="width:110px"><i style="width:96%"></i></div></td><td><div class="bar" style="width:110px"><i style="width:90%"></i></div></td><td style="text-align:right;font-weight:700">97</td></tr>
+    <tr><td><div style="display:flex;gap:10px;align-items:center"><div class="av s">YS</div><div><b>Youssef Samir</b><div class="mu">Senior Designer</div></div></div></td><td class="mu">Weekend offer</td><td><div class="bar" style="width:110px"><i style="width:86%"></i></div></td><td><div class="bar" style="width:110px"><i style="width:72%"></i></div></td><td style="text-align:right;font-weight:700">92</td></tr>
+    <tr><td><div style="display:flex;gap:10px;align-items:center"><div class="av s">LM</div><div><b>Laila Mostafa</b><div class="mu">Senior Copywriter</div></div></div></td><td class="mu">Team intro copy</td><td><div class="bar" style="width:110px"><i style="width:80%"></i></div></td><td><div class="bar" style="width:110px"><i style="width:84%"></i></div></td><td style="text-align:right;font-weight:700">88</td></tr>
+    <tr><td><div style="display:flex;gap:10px;align-items:center"><div class="av s">SF</div><div><b>Salma Fathy</b><div class="mu">Account Manager</div></div></div></td><td class="mu">—</td><td><div class="bar" style="width:110px"><i style="width:74%"></i></div></td><td><div class="bar" style="width:110px"><i style="width:70%"></i></div></td><td style="text-align:right;font-weight:700">79</td></tr>
+    <tr><td><div style="display:flex;gap:10px;align-items:center"><div class="av s">HN</div><div><b>Hady Nabil</b><div class="mu">Video Editor</div></div></div></td><td class="mu">Open house reel</td><td><div class="bar" style="width:110px"><i style="width:58%"></i></div></td><td><div class="bar" style="width:110px"><i style="width:64%"></i></div></td><td style="text-align:right;font-weight:700;color:#E11900">61</td></tr>
+   </table></div>
+   <div class="card"><div class="ch"><b>Needs attention</b></div>
+    <div class="li f"><span class="tag tr">Late</span><span style="flex:1">Hady: 3 reels past due this week</span></div>
+    <div class="li"><span class="tag ta">Load</span><span style="flex:1">Youssef has 7 open tasks, Mariam has 2</span></div>
+    <div class="li"><span class="tag tb">Leave</span><span style="flex:1">Laila requested Dec 10 off</span><span class="btn b2" style="height:32px">Review</span></div>
+    <div class="li"><span class="tag tg">Top</span><span style="flex:1">Monay: 97, best on-time rate</span></div></div>
+  </div></div></div></div>
+
+<!-- 10 PRO -->
+<div class="scr" id="pro"><div class="nav" data-active="Pro"></div><div class="main">
+ <div class="top"><b style="font-size:15px">Pro</b><span class="mu">Your agency assistant · also on WhatsApp</span><div class="r"><span class="btn b3">New chat</span></div></div>
+ <div style="flex:1;display:flex;flex-direction:column;align-items:center;padding:26px 32px">
+  <div style="width:760px;flex:1">
+   <div class="bub bout" style="max-width:70%">Which clients are behind on posts this week, and who's on it?</div>
+   <div style="margin-top:16px;font-size:15px;line-height:1.6">Two clients are behind:
+    <div class="card" style="margin:12px 0;padding:14px 18px"><div class="li f"><b style="flex:1">Atlas Logistics</b><span class="tag tr">3 overdue</span><span class="mu">Youssef · since Nov 28</span></div><div class="li"><b style="flex:1">Nile Bloom Cafe</b><span class="tag tr">1 overdue</span><span class="mu">Laila · since yesterday</span></div></div>
+    Youssef has 7 open tasks while Mariam has 2. Want me to move the Atlas carousel to Mariam and tell her on WhatsApp?</div>
+   <div style="display:flex;gap:8px;margin-top:14px"><span class="btn b1">Yes, move it</span><span class="btn b2">Show Youssef's tasks</span><span class="btn b2">No</span></div>
+  </div>
+  <div style="width:760px;height:54px;border-radius:14px;background:#F3F3F3;display:flex;align-items:center;padding:0 18px;color:#757575;font-size:15px">Ask Pro anything: “add a lead from this screenshot”, “who's free tomorrow?”…<span class="btn b1" style="margin-left:auto;height:36px">↑</span></div>
+ </div></div></div>
+
+<!-- 11 SETTINGS / INTEGRATIONS -->
+<div class="scr" id="settings"><div class="nav" data-active="Settings"></div><div class="main">
+ <div class="top"><div class="pill"><span>General</span><span class="on">Connections</span><span>AI &amp; tasks</span><span>Notifications</span><span>People &amp; policy</span></div><div class="r"><span class="btn b1">+ Connect</span></div></div>
+ <div class="body"><h1>Connections</h1><div class="sub">19 connected · all working · 1,054 posts published through SocialFlow</div>
+  <table style="margin-top:20px"><tr><th>Client</th><th>Instagram</th><th>Facebook</th><th>LinkedIn</th><th>TikTok</th><th>X</th><th>YouTube</th><th>Website</th></tr>
+   <tr><td><b>Horizon Realty</b></td><td><span class="tag tg">Live</span></td><td><span class="tag tg">Live</span></td><td><span class="tag tg">Live</span></td><td class="mu">—</td><td class="mu">—</td><td><span class="tag tg">Live</span></td><td><span class="tag tg">Live</span></td></tr>
+   <tr><td><b>Nile Bloom Cafe</b></td><td><span class="tag tg">Live</span></td><td><span class="tag tg">Live</span></td><td class="mu">—</td><td><span class="tag tg">Live</span></td><td class="mu">—</td><td class="mu">—</td><td class="mu">—</td></tr>
+   <tr><td><b>Pulse Fitness Club</b></td><td><span class="tag tg">Live</span></td><td><span class="tag tr">Reconnect</span></td><td class="mu">—</td><td><span class="tag tg">Live</span></td><td class="mu">—</td><td class="mu">—</td><td class="mu">—</td></tr>
+   <tr><td><b>Atlas Logistics</b></td><td class="mu">—</td><td><span class="tag tg">Live</span></td><td><span class="tag tg">Live</span></td><td class="mu">—</td><td><span class="tag tg">Live</span></td><td class="mu">—</td><td class="mu">—</td></tr>
+   <tr><td><b>Cedar Clinics</b></td><td><span class="tag tg">Live</span></td><td><span class="tag tg">Live</span></td><td><span class="tag ta">Expires in 5d</span></td><td class="mu">—</td><td class="mu">—</td><td class="mu">—</td><td class="mu">—</td></tr>
+   <tr><td><b>Lumen Skincare</b></td><td><span class="tag tg">Live</span></td><td class="mu">—</td><td class="mu">—</td><td><span class="tag tg">Live</span></td><td class="mu">—</td><td class="mu">—</td><td class="mu">—</td></tr>
+  </table>
+  <div class="card" style="margin-top:20px;display:flex;gap:16px;align-items:center"><span class="tag tr">Action</span><span style="flex:1">Pulse Fitness Club's Facebook page needs to be reconnected (the owner changed the password).</span><span class="btn b1">Reconnect</span></div>
+ </div></div></div>
+
+<!-- 12 PORTAL MOBILE -->
+<div class="scr" id="portal" style="background:#F6F6F6;align-items:center;justify-content:center;gap:36px">
+ <div class="mob"><div style="padding:54px 22px 0"><img src="../socialflow/socialflow-wordmark-black.svg" style="height:20px"><div style="font-size:28px;font-weight:700;letter-spacing:-.025em;margin-top:26px">Hi Mai</div><div class="mu" style="font-size:14px">2 posts need your approval</div>
+  <div style="margin-top:20px;border-radius:14px;overflow:hidden;border:1px solid #EEEEEE"><div class="g2" style="height:230px"></div><div style="padding:14px"><div style="display:flex;justify-content:space-between"><b>Behind the scenes</b><span class="tag ta">Approve by Dec 2</span></div><div class="mu" style="margin-top:6px;font-size:13px;line-height:1.5">Your dream home with a lake view is closer than you think. Book a site visit this weekend.</div><div class="mu" style="margin-top:6px">Instagram · Facebook · Dec 3, 13:30</div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px"><span class="btn b2" style="justify-content:center">Ask for change</span><span class="btn b1" style="justify-content:center">Approve</span></div></div></div></div>
+  <div class="tab5"><span style="color:#000">● Home</span><span>Posts</span><span>Results</span><span>Leads</span><span>More</span></div></div>
+ <div class="mob"><div style="padding:54px 22px 0"><div style="font-size:28px;font-weight:700;letter-spacing:-.025em">Results</div><div class="pill" style="margin-top:14px"><span class="on">30 days</span><span>Month</span><span>Year</span></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px"><div class="card" style="padding:14px"><div class="kl">Reach</div><div class="kv" style="font-size:26px">14.1k</div><div class="dl up">▲ 18%</div></div><div class="card" style="padding:14px"><div class="kl">Engagement</div><div class="kv" style="font-size:26px">1,302</div><div class="dl up">▲ 9%</div></div><div class="card" style="padding:14px"><div class="kl">New leads</div><div class="kv" style="font-size:26px">6</div><div class="dl up">▲ 2</div></div><div class="card" style="padding:14px"><div class="kl">Website visitors</div><div class="kv" style="font-size:26px">1,284</div><div class="dl up">▲ 31%</div></div></div>
+  <div class="card" style="margin-top:12px;padding:14px"><b style="font-size:14px">Best post</b><div class="li f" style="padding-bottom:0"><div class="th g3"></div><div style="flex:1"><div style="font-weight:600">Launch teaser</div><div class="mu">4.2k reach · 312 likes</div></div></div></div>
+  <div class="btn b1" style="width:100%;justify-content:center;margin-top:14px">Download PDF report</div></div>
+  <div class="tab5"><span>Home</span><span>Posts</span><span style="color:#000">● Results</span><span>Leads</span><span>More</span></div></div>
+ <div class="mob"><div style="padding:54px 22px 0"><div style="font-size:28px;font-weight:700;letter-spacing:-.025em">Leads</div><div class="mu" style="font-size:14px">6 this month · from your website and social</div>
+  <div style="margin-top:14px">
+   <div class="li f"><div class="av g">YN</div><div style="flex:1"><b>Yara Nabil</b><div class="mu">3-bedroom, lake view · Website</div></div><span class="ib">☏</span></div>
+   <div class="li"><div class="av g">EL</div><div style="flex:1"><b>Ehab Lotfy</b><div class="mu">Payment plan · Facebook</div></div><span class="ib">☏</span></div>
+   <div class="li"><div class="av g">RK</div><div style="flex:1"><b>Rasha Kamel</b><div class="mu">Site visit Friday · Instagram</div></div><span class="ib">☏</span></div>
+   <div class="li"><div class="av g">AS</div><div style="flex:1"><b>Adel Sobhy</b><div class="mu">Sales meeting booked · Website</div></div><span class="ib">☏</span></div>
+   <div class="li"><div class="av g">MF</div><div style="flex:1"><b>Marwa Fekry</b><div class="mu">Brochure request · Website</div></div><span class="ib">☏</span></div></div>
+  <div class="btn b2" style="width:100%;justify-content:center;margin-top:14px">Download CSV</div></div>
+  <div class="tab5"><span>Home</span><span>Posts</span><span>Results</span><span style="color:#000">● Leads</span><span>More</span></div></div>
+</div>
+
+<script>
+// sidebar = the real SocialFlow menu; only the open group is expanded
+const NAV=[["MY WORK",["My tasks","My calendar","My timeline","My performance"]],["CLIENTS",["Clients","Projects","All posts & tasks"]],["CRM",["Leads","Inbox","Client requests"]],["GROWTH",["Growth","Campaigns"]],["FINANCE",["Finance","Invoices","Quotes","Subscriptions"]],["TEAM",["Team","Performance","Recruitment"]],["TOOLS",["Assets","Website","Settings"]]];
+const COUNTS={"My tasks":"7","All posts & tasks":"46","Leads":"6","Inbox":"3","Client requests":"2"};
+document.querySelectorAll('.nav[data-active]').forEach(n=>{const a=n.dataset.active;const [un,ur,ui]=(n.dataset.user||"Nour Hassan|Admin|NH").split("|");
+ let h='<img src="../socialflow/socialflow-wordmark-black.svg" style="height:22px;margin:0 0 22px 12px;align-self:flex-start;width:auto">';
+ h+=`<div class="ni pro ${a==="Pro"?"on":""}"><i></i>Pro · ask anything</div><div class="ni ${a==="Dashboard"?"on":""}"><i></i>Dashboard</div>`;
+ NAV.forEach(([g,items])=>{ if(items.includes(a)) h+=`<div class="ng">${g}<span>⌃</span></div>`+items.map(x=>`<div class="ni ${x===a?"on":""}" style="padding-left:20px">${x}${COUNTS[x]?`<span class="ct">${COUNTS[x]}</span>`:""}</div>`).join("");
+  else h+=`<div class="ng cl">${(g==="CRM"?"CRM":g.charAt(0)+g.slice(1).toLowerCase())}<span style="color:#A6A6A6">⌄</span></div>`; });
+ h+=`<div class="me"><div class="av">${ui}</div><div><div style="font-size:14px;font-weight:600">${un}</div><div class="mu">${ur}</div></div></div>`; n.innerHTML=h; });
+// calendar grid
+(()=>{const g=document.getElementById('calgrid'); if(!g) return; let h=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(d=>`<div class="h">${d}</div>`).join("");
+ const ev={1:[["Weekend offer · Nile","#000"],["Open house · Horizon","#000"]],2:[["30-day challenge","#000"],["Glow routine","#A6A6A6"]],3:[["Behind the scenes","#FFC043"],["Meet the doctor","#A6A6A6"]],4:[["FAQ reel · Horizon","#FFC043"],["Tips carousel","#E11900"]],5:[["Launch teaser","#000"]],7:[["Site visit invite","#A6A6A6"]],8:[["Product spotlight","#000"],["Team intro","#E11900"]],10:[["Customer story","#A6A6A6"]],11:[["New season","#000"],["Weekend offer","#000"]],14:[["Glow routine","#000"]],15:[["Behind the scenes","#000"]],17:[["30-day challenge","#000"]],18:[["Launch week","#A6A6A6"]],22:[["Christmas vibes","#A6A6A6"],["Gift guide","#A6A6A6"]],24:[["Holiday hours","#A6A6A6"]],29:[["Year in review","#A6A6A6"]],31:[["New year post","#A6A6A6"]]};
+ for(let i=0;i<35;i++){const d=i+1; const day=d<=31?d:""; const list=(ev[d]||[]).map(([t,c])=>`<div class="ev"><s style="background:${c}"></s>${t}</div>`).join("");
+  h+=`<div style="${d===1?'background:#F6F6F6':''}"><b style="font-weight:${d===1?700:500};${d===1?'':'color:#757575'}">${day}</b>${list}</div>`;}
+ g.innerHTML=h;})();
+</script>
+</body></html>
