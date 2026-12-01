@@ -26444,7 +26444,7 @@ function PortalMobileTabs({items, view, setView}){
         <div style={{width:40,height:4,borderRadius:99,background:"#E2E2E2",margin:"4px auto 12px"}}/>
         {more.map(i=><button key={i.key} onClick={()=>{ setView(i.key); setOpen(false); }} style={{display:"block",width:"100%",textAlign:"left",padding:"14px 12px",borderRadius:10,fontSize:15,fontWeight:view===i.key?600:500,background:view===i.key?"#F3F3F3":"transparent",color:"#000"}}>{i.label}</button>)}
       </div></div>}
-    <div style={{position:"fixed",bottom:0,left:0,right:0,height:"calc(64px + env(safe-area-inset-bottom))",paddingBottom:"env(safe-area-inset-bottom)",background:"#fff",borderTop:"1px solid #EEEEEE",display:"flex",zIndex:170}}>
+    <div style={{position:"fixed",bottom:0,left:0,right:0,height:"calc(64px + env(safe-area-inset-bottom))",paddingBottom:"env(safe-area-inset-bottom)",background:"#fff",borderTop:"1px solid #EEEEEE",display:"flex",zIndex:170,...(window.navigator.standalone===true?{bottom:"auto",top:`calc(${window.screen.height}px - 64px - env(safe-area-inset-bottom))`}:{})}}>
       {MAIN.map(([k,l])=><button key={k} onClick={()=>{ setView(k); setOpen(false); }} style={tab(view===k)}>{view===k&&<span style={{fontSize:8}}>●</span>}{l}</button>)}
       {more.length>0&&<button onClick={()=>setOpen(o=>!o)} style={tab(inMore||open)}>{(inMore||open)&&<span style={{fontSize:8}}>●</span>}More</button>}
     </div>
