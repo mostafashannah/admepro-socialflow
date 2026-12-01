@@ -60139,10 +60139,10 @@ class ErrorBoundary extends React.Component {
   handleReset(){
     // Clear potentially corrupted state
     try{
-      localStorage.removeItem("sf_page");
+      localStorage.setItem("sf_page","dashboard");
       localStorage.removeItem("sf_selected_client");
       localStorage.removeItem("sf_selected_project");
-      window.history.replaceState({},"","#home");
+      window.history.replaceState({},"","#dashboard");
     }catch(e){}
     this.setState({hasError:false,error:null});
     window.location.reload();
@@ -60157,7 +60157,7 @@ class ErrorBoundary extends React.Component {
         React.createElement("p",{style:{fontSize:15,color:"#545454",lineHeight:1.6,margin:0}},"Usually a quick reload fixes it, especially right after an update. Your work is saved."),
         React.createElement("div",{style:{display:"flex",gap:10,marginTop:24,flexWrap:"wrap"}},
           React.createElement("button",{onClick:()=>window.location.reload(),style:{height:44,padding:"0 20px",borderRadius:8,background:"#000",color:"#fff",border:"none",fontSize:15,fontWeight:600,cursor:"pointer"}},"Reload page"),
-          React.createElement("button",{onClick:()=>this.handleReset(),style:{height:44,padding:"0 20px",borderRadius:8,background:"#EEEEEE",color:"#000",border:"none",fontSize:15,fontWeight:600,cursor:"pointer"}},"Go to home")
+          React.createElement("button",{onClick:()=>this.handleReset(),style:{height:44,padding:"0 20px",borderRadius:8,background:"#EEEEEE",color:"#000",border:"none",fontSize:15,fontWeight:600,cursor:"pointer"}},"Go to dashboard")
         ),
         this.state.error && React.createElement("details",{style:{marginTop:28,fontSize:12,color:"#757575"}},
           React.createElement("summary",{style:{cursor:"pointer"}},"Technical details"),
@@ -60174,7 +60174,7 @@ class ErrorBoundary extends React.Component {
       React.createElement("button",{
         onClick:()=>this.handleReset(),
         style:{padding:"10px 24px",borderRadius:10,background:"#d90b2c",color:"#fff",border:"none",fontSize:14,fontWeight:700,cursor:"pointer"}
-      },"Reset & Go Home"),
+      },"Reset & Go to Dashboard"),
       this.state.error && React.createElement("details",{style:{marginTop:12,maxWidth:500,fontSize:11,color:"#9ca3af"}},
         React.createElement("summary",{style:{cursor:"pointer",marginBottom:4}},"Error details"),
         React.createElement("pre",{style:{background:"#f1f5f9",padding:10,borderRadius:6,overflow:"auto",maxHeight:200,fontSize:10}},
