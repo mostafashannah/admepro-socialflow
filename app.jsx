@@ -53607,7 +53607,7 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
       // The new conversation starts blank, but it should still pick up wherever the
       // user last left off client-wise — otherwise every hard refresh looks like
       // "memory disappeared" even though the per-client memory itself is intact.
-      const lastClientId = chatSessions[0]?.client_id || "";
+      const lastClientId = ""; // new chats start unlocked — inheriting the last chat's client kept every new chat stuck on it
       const fresh = makeChatSession({user_id:currentUser.email||"", client_id:lastClientId});
       fresh.messages = [{role:"bot", content:`Hi ${name} I'm **Pro** — your AI workspace inside SocialFlow. Tell me what you want to do and I'll handle it.\n\nYou can say things like:\n• "Create a task for Nova Digital"\n• "Add a new client"\n• "Show me all overdue posts"\n• "Generate a calendar plan for TechStart"`, id:uid(), type:"welcome", chat_id:fresh.id, sender:"pro", created_at:new Date().toISOString()}];
       setPendingSession(fresh);
@@ -54220,7 +54220,7 @@ RULES:
       if(activeTempClient) setActiveTempClient(null);
     }
     if(!activeClient){
-      const haystack = (messages.filter(m=>m.role==="user").map(m=>m.content||"").join(" ") + " " + userMsg).toLowerCase(); // only what the USER said — Pro mentioning a client must not lock the chat to it
+      const haystack = (messages.filter(m=>m.role==="user").slice(-2).map(m=>m.content||"").join(" ") + " " + userMsg).toLowerCase(); // only what the USER said — Pro mentioning a client must not lock the chat to it
       const hit = sorted.find(c=>candidatesFor(c).some(tok=>tokenHit(tok,haystack)));
       if(hit){ activeClient = hit; setSelectedClient(hit); }
       else if(clients.length===1){ activeClient = clients[0]; setSelectedClient(clients[0]); }
@@ -54324,6 +54324,7 @@ RULES:
       let sysPrompt="";
       try {
         sysPrompt = CHATBOT_SYSTEM_PROMPT(currentUser,"home",data, activeClient?.id||null, userMsg, activePersona);
+        if(activeClient) sysPrompt += `\n\nCLIENT FOCUS: this chat is focused on ${activeClient.name}, but that is only a hint. If the user asks about anything else (another client, the team, leads, the website, a general report), answer that fully and do NOT steer back to ${activeClient.name}.`;
         sysPrompt += `\n\n═══ BE AN ADVISOR, NOT A DATA READER ═══
 You are the agency's operations manager, not a dashboard. Every time you give numbers:
 1. Say what they MEAN (good/bad, compared to yesterday/last week/the team average, what's behind it).
