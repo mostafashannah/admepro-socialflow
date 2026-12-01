@@ -31366,6 +31366,9 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
   // means assigned_to is empty.
   const bankLeads = leadsScope.filter(l=>!l.assigned_to);
   const [selectedLead, setSelectedLead_] = useState(null);
+  // After a refresh, reopen the lead that was open (its id is kept in the browser history entry).
+  const pendingLeadRef = React.useRef((()=>{ try{ return window.history.state?.sfLeadDetail || null; }catch(_){ return null; } })());
+  React.useEffect(()=>{ const id=pendingLeadRef.current; if(!id||selectedLead) return; const l=leads.find(x=>x.id===id); if(l){ pendingLeadRef.current=null; setSelectedLead_(l); } },[leads]);
   // Opening a lead pushes its own history entry so the physical browser
   // Back button closes it instead of navigating away from Leads entirely.
   const setSelectedLead = (l) => {
@@ -55127,9 +55130,13 @@ function App() {
       const hash = window.location.hash.replace("#","");
       // Only use hash/localStorage if it's a top-level list page (not a detail context)
       const SAFE_PAGES = ["home","growth","dashboard","clients","tasks","calendar","projects","assets","templates","quotes","leads","agents","invoices","payments","subscriptions","finance","team","performance","integrations","settings","users","mai_reports","rewards","notifications","my_tasks","my_calendar","my_timeline","my_performance","reports","account","recruitment","website","marketing","sales"];
-      // Every fresh open of the app lands on the Dashboard.
-      void hash; void SAFE_PAGES;
-      return "dashboard";
+      // A fresh open of the app lands on the Dashboard; a refresh in the same tab stays where you were.
+      const isReload = (()=>{ try{ return sessionStorage.getItem("sf_tab_alive")==="1"; }catch(_){ return false; } })();
+      try{ sessionStorage.setItem("sf_tab_alive","1"); }catch(_){}
+      if(!isReload) return "dashboard";
+      if(hash && SAFE_PAGES.includes(hash)) return hash;
+      const stored = localStorage.getItem("sf_page");
+      return (stored && SAFE_PAGES.includes(stored)) ? stored : "dashboard";
     }catch(e){return "dashboard";}
   });
   // Set when a My Calendar day is clicked, so My Timeline opens showing that
