@@ -11641,12 +11641,16 @@ function AdmSlot({id,idx,last,drag,over,setDrag,setOver,onMove,onDrop,children})
 
 // Account team: the health of MY clients, one big card per client.
 // Clients with a connected social platform are judged on publishing; clients without one on their overdue work.
-function MyClientHealthBoard({clients=[], posts=[], integrations=[], currentUser, setPage}) {
+function MyClientHealthBoard({clients=[], posts=[], integrations=[], currentUser:cu0, team=[], setPage}) {
+  const tm = (team||[]).find(m=>m.email && m.email===cu0?.email);
+  const currentUser = tm ? {...cu0, team_member_id: tm.id} : cu0;
   const {isMobile} = useResponsive();
   const SOC = ["instagram","facebook","linkedin","tiktok","youtube","twitter","x"];
   const today = new Date(); const todayStr = today.toISOString().slice(0,10);
   const in7 = new Date(Date.now()+7*864e5).toISOString().slice(0,10); const thisM = todayStr.slice(0,7);
-  const mine = clients.filter(c=>(c.status==="active"||!c.status) && (c.account_manager_id===currentUser?.id || (c.account_manager_email&&c.account_manager_email===currentUser?.email)));
+  // a client can have several account managers (account_manager_id holds a JSON list of team-member ids)
+  const meIds = new Set([currentUser?.id, currentUser?.team_member_id].filter(Boolean).map(String));
+  const mine = clients.filter(c=>(c.status==="active"||!c.status) && (getAccountManagerIds(c).map(String).some(id=>meIds.has(id)) || (c.account_manager_email&&c.account_manager_email===currentUser?.email)));
   const rows = mine.map(c=>{
     const cp = posts.filter(p=>!p.is_plan_parent && (p.client_id===c.id||p.client_name===c.name));
     const ints = integrations.filter(i=>i.client_id===c.id && SOC.includes(i.app_key));
@@ -12356,11 +12360,11 @@ No markdown, no explanation.`;
       </div>
 
       {/* ════ OVERVIEW TAB ════ */}
-      {tab==="overview"&&currentUser?.role==="account_director"&&<div style={{marginBottom:16}}><MyClientHealthBoard clients={clients} posts={posts} integrations={data.integrations||[]} currentUser={currentUser} setPage={setPage}/></div>}
+      {tab==="overview"&&currentUser?.role==="account_director"&&<div style={{marginBottom:16}}><MyClientHealthBoard clients={clients} posts={posts} integrations={data.integrations||[]} currentUser={currentUser} team={team} setPage={setPage}/></div>}
       {tab==="overview"&&(isAdmin||currentUser?.role==="account_director")&&<AdminControlCenter viewer={currentUser} data={{...data, appSettings}} setPage={setPage} onDecideLeaveRequest={onDecideLeaveRequest} onOpenPost={onOpenPost} onlineEmails={liveMemberEmails} onlineClients={liveClients}/>}
       {!isAdmin&&currentUser?.role!=="account_director"&&(
         <div style={{display:"flex",flexDirection:"column",gap:16}}>
-          {["account_manager","account_executive"].includes(currentUser?.role)&&<MyClientHealthBoard clients={clients} posts={posts} integrations={data.integrations||[]} currentUser={currentUser} setPage={setPage}/>}
+          {["account_manager","account_executive"].includes(currentUser?.role)&&<MyClientHealthBoard clients={clients} posts={posts} integrations={data.integrations||[]} currentUser={currentUser} team={team} setPage={setPage}/>}
           <LeaderApprovals posts={data.posts} team={team} currentUser={currentUser} onOpen={onOpenPost}/>
           <TeamLeaderInsights data={data} team={team} currentUser={currentUser} onOpen={onOpenPost} setPage={setPage}/>
           {/* A vacation/WFH/personal-leave request used to only ever surface
