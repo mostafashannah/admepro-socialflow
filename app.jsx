@@ -53837,8 +53837,9 @@ RULES:
       <div style={{padding:isMobile?"6px 14px":"10px 18px",borderBottom:isMobile?"none":"1px solid var(--border)",display:"flex",...(nbOn()&&!isMobile?{height:57,padding:"0 18px"}:{}),alignItems:"center",gap:isMobile?8:8,flexShrink:0,background:isMobile?"transparent":"var(--surface)",position:"sticky",top:0,zIndex:5}}>
         {!isMobile && (
           <div style={{display:"flex",alignItems:"center",gap:7,flex:1}}>
-            <img src="/favicon.svg" width={20} height={20} style={{borderRadius:6,flexShrink:0}} alt="Pro"/>
-            <span style={{fontFamily:"'Montserrat',sans-serif",fontWeight:800,fontSize:14,color:"var(--text)"}}>Pro</span>
+            {!nbOn()&&<img src="/favicon.svg" width={20} height={20} style={{borderRadius:6,flexShrink:0}} alt="Pro"/>}
+            <span style={{fontFamily:nbOn()?"inherit":"'Montserrat',sans-serif",fontWeight:nbOn()?700:800,fontSize:nbOn()?15:14,color:"var(--text)"}}>Pro</span>
+            {nbOn()&&<span style={{fontSize:13,color:"#757575",marginLeft:4}}>Your agency assistant · also on WhatsApp</span>}
           </div>
         )}
         {isMobile && <div style={{flex:1}}/>}
