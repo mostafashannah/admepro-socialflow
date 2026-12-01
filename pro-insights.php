@@ -17,6 +17,16 @@ if ($all) {
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $out['website'][] = ['client' => $r['name'] ?: 'Unknown', 'today' => (int)$r['today'], 'yesterday' => (int)$r['yesterday'], 'last_7_days' => (int)$r['week'], 'last_30_days' => (int)$r['month'], 'pageviews_30_days' => (int)$r['month_views']];
     } catch (Throwable $e) {}
 }
+if ($all) {
+    // admepro's own website (site_events from site-track.php)
+    try {
+        $q = $pdo->query("SELECT SUM(day = CURDATE()) pv_today, COUNT(DISTINCT CASE WHEN day = CURDATE() THEN visitor END) v_today, COUNT(DISTINCT CASE WHEN day = CURDATE() - INTERVAL 1 DAY THEN visitor END) v_yday, COUNT(DISTINCT CASE WHEN day >= CURDATE() - INTERVAL 6 DAY THEN visitor END) v_week, COUNT(DISTINCT visitor) v_month, COUNT(*) pv_month FROM site_events WHERE day >= CURDATE() - INTERVAL 29 DAY AND event = 'pageview'");
+        $r = $q->fetch(PDO::FETCH_ASSOC);
+        if ($r) array_unshift($out['website'], ['client' => 'admepro website (our own site)', 'today' => (int)$r['v_today'], 'yesterday' => (int)$r['v_yday'], 'last_7_days' => (int)$r['v_week'], 'last_30_days' => (int)$r['v_month'], 'pageviews_30_days' => (int)$r['pv_month']]);
+        $q = $pdo->query("SELECT COALESCE(NULLIF(utm_source,''), NULLIF(ref_host,''), 'direct') src, COUNT(DISTINCT visitor) n FROM site_events WHERE day = CURDATE() AND event = 'pageview' GROUP BY src ORDER BY n DESC LIMIT 5");
+        $out['admepro_sources_today'] = $q->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable $e) { $out['admepro_error'] = $e->getMessage(); }
+}
 $hours = [];
 $add = function ($email, $name, $period, $h) use (&$hours) { $k = strtolower((string)$email); if ($k === '') return; $hours[$k] = $hours[$k] ?? ['name' => $name ?: $k, 'today' => 0, 'week' => 0]; if ($name) $hours[$k]['name'] = $name; $hours[$k][$period] += $h; };
 try {
