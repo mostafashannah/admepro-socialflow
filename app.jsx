@@ -50522,7 +50522,7 @@ function NbTypingMark({size=28}){
   );
 }
 function ChatMessage({msg, isTyping, onConfirm, onReject, onExecuteAction}) {
-  if(isTyping && nbOn()) return (<div style={{display:"flex",marginBottom:14,padding:"6px 0"}}><NbTypingMark size={30}/></div>);
+  if(isTyping && nbOn()) return (<div style={{display:"flex",marginBottom:14,padding:"4px 0"}}><NbTypingMark size={18}/></div>);
   if(isTyping) return (
     <div style={{display:"flex",marginBottom:14}}>
       <div style={{padding:"10px 14px",background:"var(--surface2)",borderRadius:"var(--rs)",display:"flex",gap:5,alignItems:"center"}}>
