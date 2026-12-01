@@ -37999,6 +37999,62 @@ function ProfilePhoto({photoUrl, name, role, size=56, onClick}) {
 // ════════════════════════════════════════════════════════════════
 // MY ACCOUNT PAGE
 // ════════════════════════════════════════════════════════════════
+// My Account → Salary & career: the member's own payroll and career timeline.
+function MySalaryCareer({member}){
+  const [st,setSt]=useState({loading:true,salary:[],payments:[],events:[],runs:[]});
+  useEffect(()=>{ let live=true; (async()=>{
+    const [ex,ev,op,pr]=await Promise.all([
+      qe("Expense",{team_member_id:member.id},"-date",500),
+      qe("TeamMemberEvent",{team_member_id:member.id},"-effective_date",200),
+      qe("OutstandingPayment",{},"-date",2000),
+      qe("PayrollRun",{team_member_id:member.id},"-salary_month",60)]);
+    if(!live) return;
+    setSt({loading:false,salary:(ex.entities||[]).filter(e=>e.category==="salaries"),payments:op.entities||[],events:ev.entities||[],runs:pr.entities||[]});
+  })(); return ()=>{live=false;}; },[member.id]);
+  if(st.loading) return <div style={{padding:40,display:"flex",justifyContent:"center"}}><Spinner size={28}/></div>;
+  const paidBy={}; st.payments.forEach(p=>{ paidBy[p.expense_id]=(paidBy[p.expense_id]||0)+Number(p.amount||0); });
+  const rows=st.salary.map(e=>{ const total=Number(e.outstanding_total_payable??e.amount??0); const paid=e.outstanding_kind==="team_member"?Math.min(paidBy[e.id]||0,total):total; return {...e,total,paid,left:Math.max(0,total-paid)}; });
+  const totalPaid=rows.reduce((a,r)=>a+r.paid,0), owed=rows.reduce((a,r)=>a+r.left,0);
+  const yr=new Date().getFullYear(); const paidYear=rows.filter(r=>String(r.date||"").startsWith(String(yr))).reduce((a,r)=>a+r.paid,0);
+  const pending=st.runs.filter(r=>r.status==="pending");
+  const money=v=>`EGP ${Math.round(Number(v)||0).toLocaleString()}`;
+  const mon=m=>m?new Date(String(m).slice(0,7)+"-01").toLocaleDateString("en-US",{month:"long",year:"numeric"}):"";
+  const card={background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,overflow:"hidden"};
+  const head=t=><div style={{padding:"14px 18px",borderBottom:"1px solid var(--border)"}}><h3 style={{fontWeight:700,fontSize:15}}>{t}</h3></div>;
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:20}} className="fade-in">
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",border:"1px solid var(--border)",borderRadius:12,overflow:"hidden"}}>
+        {[["Monthly salary",member.salary?money(member.salary):"—"],[`Paid in ${yr}`,money(paidYear)],["Paid all time",money(totalPaid)],["Still owed to you",money(owed)]].map(([l,v],i)=>(
+          <div key={l} style={{padding:"16px 20px",borderLeft:i?"1px solid var(--border)":"none"}}><p style={{fontSize:13,color:"var(--text3)",fontWeight:500}}>{l}</p><p style={{fontSize:26,fontWeight:700,letterSpacing:"-0.02em",marginTop:6,color:l==="Still owed to you"&&owed>0?"#E11900":"var(--text)"}}>{v}</p></div>))}
+      </div>
+      {pending.length>0&&<div style={card}>{head("Being prepared")}{pending.map((r,i)=>(
+        <div key={r.id} style={{padding:"12px 18px",borderTop:i?"1px solid var(--border)":"none",display:"flex",alignItems:"center",gap:12}}>
+          <div style={{flex:1}}><p style={{fontWeight:600,fontSize:14}}>{mon(r.salary_month)}</p><p style={{fontSize:12,color:"var(--text3)"}}>Base {money(r.base_salary)}{Number(r.deduction_amount)>0?` · deduction ${money(r.deduction_amount)}`:""}</p></div>
+          <Badge label="Waiting approval" color="#f59e0b" xs/><b style={{fontSize:14}}>{money(r.net_amount)}</b></div>))}</div>}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(340px,1fr))",gap:20,alignItems:"start"}}>
+        <div style={card}>{head("Salary payments")}
+          {rows.length===0?<p style={{padding:20,color:"var(--text3)",fontSize:13}}>No salary payments recorded yet.</p>:rows.map((r,i)=>(
+            <div key={r.id} style={{padding:"12px 18px",borderTop:i?"1px solid var(--border)":"none",display:"flex",alignItems:"center",gap:12}}>
+              <div style={{flex:1,minWidth:0}}><p style={{fontWeight:600,fontSize:14}}>{r.salary_month?mon(r.salary_month):(r.description||"Salary")}</p><p style={{fontSize:12,color:"var(--text3)"}}>{r.date?new Date(r.date).toLocaleDateString("en-US",{day:"numeric",month:"short",year:"numeric"}):""}{r.left>0?` · ${money(r.paid)} of ${money(r.total)} transferred`:""}</p></div>
+              <Badge label={r.left<=0?"Paid":r.paid>0?"Partly paid":"Owed"} color={r.left<=0?"#10b981":r.paid>0?"#f59e0b":"#ef4444"} xs/>
+              <b style={{fontSize:14,whiteSpace:"nowrap"}}>{money(r.total)}</b></div>))}
+        </div>
+        <div style={card}>{head("Career events")}
+          {st.events.length===0?<p style={{padding:20,color:"var(--text3)",fontSize:13}}>No career events yet. Raises, promotions, bonuses and other changes will show here.</p>:st.events.map((e,i)=>{ const t=TEAM_EVENT_MAP[e.event_type]||{label:e.event_type,color:"#6b7280"};
+            return <div key={e.id} style={{padding:"12px 18px",borderTop:i?"1px solid var(--border)":"none",display:"flex",gap:12}}>
+              <span style={{width:4,borderRadius:2,background:t.color,flexShrink:0}}/>
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}><Badge label={t.label} color={t.color} xs/><span style={{fontSize:12,color:"var(--text3)"}}>{e.effective_date?new Date(e.effective_date).toLocaleDateString("en-US",{day:"numeric",month:"short",year:"numeric"}):""}</span></div>
+                {e.title&&<p style={{fontWeight:600,fontSize:14,marginTop:4}}>{e.title}</p>}
+                {(e.previous_value||e.new_value)&&<p style={{fontSize:13,color:"var(--text2)",marginTop:2}}>{e.previous_value||"—"} → {e.new_value||"—"}</p>}
+                {Number(e.amount)>0&&<p style={{fontSize:13,color:"var(--text2)",marginTop:2}}>{money(e.amount)}</p>}
+                {e.notes&&<p style={{fontSize:12,color:"var(--text3)",marginTop:2}}>{e.notes}</p>}
+              </div></div>; })}
+        </div>
+      </div>
+    </div>
+  );
+}
 function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange, wallpaper, notifPrefs, onSaveNotifPrefs, rolePermsMap, teamMember, attendanceRecords=[], leaveRequests=[], onSubmitLeaveRequest, appSettings, onSaveSettings}) {
   const [tab, setTab] = usePersistentState("sf_tab_account","profile");
   const [avatarPick, setAvatarPick] = useState(false);
@@ -38072,6 +38128,7 @@ function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange
     {key:"appearance", label:"Appearance", ico:Icons.palette},
     {key:"notifications", label:"Notifications", ico:Icons.bell2},
     ...(teamMember ? [{key:"work", label:"Attendance & Leave", ico:Icons.calendar||Icons.clock}] : []),
+    ...(teamMember ? [{key:"salary", label:"Salary & career", ico:Icons.receipt||Icons.briefcase}] : []),
   ];
 
   return (
@@ -38103,6 +38160,7 @@ function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange
       </div>
 
       {/* ─── PROFILE TAB ─── */}
+      {tab==="salary"&&teamMember&&<MySalaryCareer member={teamMember}/>}
       {tab==="profile"&&(
         <div style={{display:"flex",flexDirection:"column",gap:20}} className="fade-in">
           {/* Photo Upload */}
