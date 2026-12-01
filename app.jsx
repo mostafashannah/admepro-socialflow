@@ -26396,6 +26396,25 @@ function PortalHome({client, displayName, allCPosts, dashStats, integrations, up
         </div>))}
     </div>);
 }
+// Portal mobile bottom tabs (new design): Home, Posts, Results, Leads + More sheet.
+function PortalMobileTabs({items, view, setView}){
+  const MAIN=[["dashboard","Home"],["posts","Posts"],["insights","Results"],["leads","Leads"]].filter(([k])=>items.some(i=>i.key===k));
+  const more=items.filter(i=>!MAIN.some(([k])=>k===i.key));
+  const [open,setOpen]=useState(false);
+  const inMore=more.some(i=>i.key===view);
+  const tab=(on)=>({flex:1,height:"100%",display:"flex",alignItems:"center",justifyContent:"center",gap:4,fontSize:12,fontWeight:on?700:500,color:on?"#000":"#757575",background:"none"});
+  return (<>
+    {open&&<div onClick={()=>setOpen(false)} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.35)",zIndex:160}}>
+      <div onClick={e=>e.stopPropagation()} style={{position:"absolute",left:0,right:0,bottom:0,background:"#fff",borderRadius:"18px 18px 0 0",padding:"10px 12px calc(84px + env(safe-area-inset-bottom))"}}>
+        <div style={{width:40,height:4,borderRadius:99,background:"#E2E2E2",margin:"4px auto 12px"}}/>
+        {more.map(i=><button key={i.key} onClick={()=>{ setView(i.key); setOpen(false); }} style={{display:"block",width:"100%",textAlign:"left",padding:"14px 12px",borderRadius:10,fontSize:15,fontWeight:view===i.key?600:500,background:view===i.key?"#F3F3F3":"transparent",color:"#000"}}>{i.label}</button>)}
+      </div></div>}
+    <div style={{position:"fixed",bottom:0,left:0,right:0,height:"calc(64px + env(safe-area-inset-bottom))",paddingBottom:"env(safe-area-inset-bottom)",background:"#fff",borderTop:"1px solid #EEEEEE",display:"flex",zIndex:170}}>
+      {MAIN.map(([k,l])=><button key={k} onClick={()=>{ setView(k); setOpen(false); }} style={tab(view===k)}>{view===k&&<span style={{fontSize:8}}>●</span>}{l}</button>)}
+      {more.length>0&&<button onClick={()=>setOpen(o=>!o)} style={tab(inMore||open)}>{(inMore||open)&&<span style={{fontSize:8}}>●</span>}More</button>}
+    </div>
+  </>);
+}
 // Portal tabs (new design): a few main tabs, the rest under "More".
 function PortalTabs({items, view, setView}){
   const MAIN=["dashboard","posts","tasks","inbox","leads"];
@@ -26539,8 +26558,8 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
           <div style={{display:"flex",alignItems:"center",gap:10}}>
             {nbOn() ? <>
               <img src="/brand/socialflow/socialflow-wordmark-black.svg" alt="socialflow" style={{height:isMobile?18:22,width:"auto"}}/>
-              <span style={{width:1,height:22,background:"#E2E2E2",margin:"0 4px"}}/>
-              <span style={{fontSize:isMobile?13:14,fontWeight:600,color:"#000",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:isMobile?140:260,marginRight:isMobile?0:28}}>{client.name}</span>
+              {!isMobile&&<span style={{width:1,height:22,background:"#E2E2E2",margin:"0 4px"}}/>}
+              <span style={{display:isMobile?"none":"inline",fontSize:isMobile?13:14,fontWeight:600,color:"#000",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:isMobile?140:260,marginRight:isMobile?0:28}}>{client.name}</span>
             </> : <>
             <img src="/favicon.svg" width={32} height={32} style={{borderRadius:8,flexShrink:0}} alt="logo"/>
             <div>
@@ -26594,8 +26613,9 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
         </div>
       </div>
 
+      {isMobile&&nbOn()&&<PortalMobileTabs items={navItems} view={view} setView={setView}/>}
       {/* Mobile bottom tab bar */}
-      {isMobile&&(
+      {isMobile&&!nbOn()&&(
         <div style={{position:"fixed",bottom:0,left:0,right:0,height:60,background:"var(--surface)",borderTop:"1px solid var(--border)",display:"flex",zIndex:150,paddingBottom:"env(safe-area-inset-bottom)"}}>
           {navItems.map(({key,mLabel})=>(
             <button key={key} onClick={()=>setView(key)} style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:2,background:"none",border:"none",cursor:"pointer",color:view===key?"var(--accent)":"var(--text3)",transition:"color 0.15s",padding:"8px 4px"}}>
