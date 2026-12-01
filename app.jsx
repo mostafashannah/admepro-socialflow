@@ -54307,9 +54307,13 @@ RULES:
       } catch(e){ sysPrompt="You are Pro, the AI assistant inside SocialFlow. Answer everything directly."; }
 
       const aiPrefs = getAIPrefs();
-      const {d, model:usedModel} = await callProModel(m => ({
+      // Voice mode answers on the fast model first (seconds, not tens of seconds); normal model if that fails.
+      const vPrefs = window.__sfVoiceModeOn ? {...aiPrefs, model:"claude-haiku-5-5", fallbackModel:null} : aiPrefs;
+      const callIt = (pr) => callProModel(m => ({
         model:m, max_tokens:window.__sfVoiceModeOn?700:speedTokens(aiPrefs.speed,16000), system:sysPrompt, messages:apiHistory, ...(window.__sfVoiceModeOn?{}:{tools:[{type:"web_search_20250305", name:"web_search", max_uses:3}]}),
-      }), aiPrefs);
+      }), pr);
+      let _r; try{ _r = await callIt(vPrefs); }catch(ve){ if(vPrefs===aiPrefs) throw ve; _r = await callIt(aiPrefs); }
+      const {d, model:usedModel} = _r;
       trackAIUsage(d.usage, usedModel); setLastModelUsed(usedModel);
       const botText = (d.content?.map(b=>b.text||"").join("")||"").trim() || "I'm not sure — could you rephrase?";
 
