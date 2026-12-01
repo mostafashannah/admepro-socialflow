@@ -4401,7 +4401,17 @@ function commentAvatarUrl(comment, team) {
   const member = (team||[]).find(m=>m.email===email) || (team||[]).find(m=>m.name===comment.author_name);
   return member?.avatar_url||"";
 }
-function Avatar({name,size=32,role,photoUrl}) {
+// Photo lookup for anyone shown only by name: team photos first, then (new
+// design) a brand avatar picked from their name so nobody is a bare initial.
+function nbPhotoFor(name){
+  const m = window.__sfTeamPhotos||{}; const k=String(name||"").trim().toLowerCase();
+  if(k && m[k]) return m[k];
+  if(k && !m[k]) { const first=k.split(" ")[0]; const hit=Object.keys(m).find(x=>x.split(" ")[0]===first && x.startsWith(k.slice(0,Math.max(3,k.length)))); if(hit) return m[hit]; }
+  return null;
+}
+function nbBrandAvatar(name){ let h=0; const t=String(name||"?"); for(let i=0;i<t.length;i++) h=(h*31+t.charCodeAt(i))>>>0; return `/brand/illustrations/v2/avatar-${(h%8)+1}.svg`; }
+function Avatar({name,size=32,role,photoUrl:photoIn}) {
+  const photoUrl = photoIn || nbPhotoFor(name) || (nbOn() ? nbBrandAvatar(name) : null);
   const c = role ? (ROLES[role]?.color||clr(name)) : clr(name);
   // A broken/expired photo URL used to just render nothing (a failed <img>
   // takes up no visible space unless given explicit dimensions elsewhere),
@@ -37983,7 +37993,8 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
 // ════════════════════════════════════════════════════════════════
 // USER PROFILE PHOTO HELPERS
 // ════════════════════════════════════════════════════════════════
-function ProfilePhoto({photoUrl, name, role, size=56, onClick}) {
+function ProfilePhoto({photoUrl:photoIn, name, role, size=56, onClick}) {
+  const photoUrl = photoIn || nbPhotoFor(name);
   if(photoUrl) return (
     <div onClick={onClick} style={{
       width:size,height:size,borderRadius:"50%",overflow:"hidden",
@@ -59362,6 +59373,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
   );
 
   // Main app
+  try{ const tp={}; (data.team||[]).forEach(m=>{ const u=m.avatar_url||m.photo_url; if(u&&m.name) tp[String(m.name).trim().toLowerCase()]=u; }); window.__sfTeamPhotos=tp; }catch(_){}
   const postComments = selectedPost ? data.comments.filter(c=>c.post_id===selectedPost.id) : [];
 
   return (
