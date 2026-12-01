@@ -52918,8 +52918,12 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
   const [pendingActions, setPendingActions] = useState({});
   const [showHistory, setShowHistory] = useState(false);
   const NBPRO = nbOn();
-  const [nbList, setNbList] = useState(()=>{ if(NBPRO&&window.__sfProList){ window.__sfProList=false; return true; } return false; });
-  useEffect(()=>{ const f=()=>{ window.__sfProList=false; setNbList(true); }; window.addEventListener("sf-pro-list",f); return ()=>window.removeEventListener("sf-pro-list",f); },[]);
+  // Ask Pro opens the chats list. The page can mount more than once while data
+  // loads, so the request stays valid for a few seconds instead of being used up
+  // by the first mount (that made the list flash and vanish).
+  const [nbList, setNbList] = useState(()=>NBPRO && !!window.__sfProList && Date.now()-window.__sfProList < 4000);
+  useEffect(()=>{ if(nbList) { const t=setTimeout(()=>{ window.__sfProList=false; },4000); return ()=>clearTimeout(t); } },[]);
+  useEffect(()=>{ const f=()=>{ setNbList(true); }; window.addEventListener("sf-pro-list",f); return ()=>window.removeEventListener("sf-pro-list",f); },[]);
   const [longPasteCandidate, setLongPasteCandidate] = useState("");
   const [pasteLearnOpen, setPasteLearnOpen] = useState(false);
   const [pasteLearnText, setPasteLearnText] = useState("");
@@ -59263,7 +59267,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
                   </button>}
 
                 {nbOn()&&!isMobile&&<>
-                  <button onClick={()=>{ window.__sfProList=true; if(page==="home") window.dispatchEvent(new Event("sf-pro-list")); else {setPage("home");setSelectedClientId(null);} }} style={{height:40,padding:"0 16px",borderRadius:8,background:"#EEEEEE",color:"#000",fontWeight:600,fontSize:14,whiteSpace:"nowrap"}}>Ask Pro</button>
+                  <button onClick={()=>{ window.__sfProList=Date.now(); if(page==="home") window.dispatchEvent(new Event("sf-pro-list")); else {setPage("home");setSelectedClientId(null);} }} style={{height:40,padding:"0 16px",borderRadius:8,background:"#EEEEEE",color:"#000",fontWeight:600,fontSize:14,whiteSpace:"nowrap"}}>Ask Pro</button>
                   {(()=>{ const NBADD={clients:["+ New client","New Client"],projects:["+ New project","New Project"],leads:["+ Add lead","Add Lead"],growth:["+ Add lead","Add Lead"],subscriptions:["+ New subscription","New Subscription"],invoices:["+ New invoice","New Invoice"],finance:["+ Add transaction","Add Transaction"],templates:["+ New template","New Template"]};
                     const cfg=NBADD[page];
                     const click=()=>{ if(cfg){ const el=document.querySelector(`[aria-label="${cfg[1]}"]`); if(el){ el.click(); return; } } window.__sfNewPost=true; if(page==="tasks") window.dispatchEvent(new Event("sf-new-post")); else {setPage("tasks");setSelectedClientId(null);} };
