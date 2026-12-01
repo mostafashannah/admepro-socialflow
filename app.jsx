@@ -31202,20 +31202,21 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
         const counts = {}; leadsScope.forEach(l=>{ const k=String(l.source||"other").toLowerCase()||"other"; counts[k]=(counts[k]||0)+1; });
         const gCounts = {}; leadsScope.forEach(l=>{ const g=leadGroupOf(l.source); gCounts[g]=(gCounts[g]||0)+1; });
         const groupCards = [...LEAD_GROUPS, {key:"other",label:"Other",color:"#a16207"}].filter(g=>g.key!=="other"||gCounts.other);
+        const NBL = nbOn();
         const curGroup = sourceF.startsWith("group:") ? sourceF.slice(6) : (sourceF!=="all" ? leadGroupOf(sourceF) : null);
         const chRows = Object.entries(counts).filter(([k])=>!curGroup||leadGroupOf(k)===curGroup).sort((a,b)=>b[1]-a[1]);
         if(!leadsScope.length) return null;
         return <div style={{display:"flex",flexDirection:"column",gap:10}}>
           <div style={{display:"flex",flexWrap:"wrap",background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",overflow:"hidden"}}>
-            {[{key:"all",label:"Total leads",color:"#3b82f6",n:leadsScope.length},
+              {[{key:"all",label:"Total leads",color:"#3b82f6",n:leadsScope.length},
               ...groupCards.map(g=>({key:g.key,label:g.label,color:g.color,n:gCounts[g.key]||0})),
               {key:"overdue",label:"Overdue",color:overdueCount>0?"#ef4444":"#6b7280",n:overdueCount}].map((c,i)=>{
               const clickable = c.key!=="overdue";
               const on = c.key==="all" ? sourceF==="all" : curGroup===c.key;
               return <button key={c.key} type="button" disabled={!clickable} onClick={()=>clickable&&setSourceF(c.key==="all"||(on&&sourceF==="group:"+c.key)?"all":"group:"+c.key)}
-                style={{flex:"1 1 120px",textAlign:"left",padding:"11px 18px",borderLeft:i?"1px solid var(--border)":"none",borderBottom:`2px solid ${on?c.color:"transparent"}`,background:on?c.color+"14":"transparent",cursor:clickable?"pointer":"default"}}>
-                <p style={{fontSize:10,fontWeight:700,color:"var(--text3)",letterSpacing:"0.07em",textTransform:"uppercase",marginBottom:4}}>{c.label}</p>
-                <p style={{fontSize:22,fontWeight:800,fontFamily:"'Montserrat',sans-serif",color:c.color,lineHeight:1}}>{c.n}</p>
+                style={{flex:"1 1 120px",textAlign:"left",padding:"11px 18px",borderLeft:i?"1px solid var(--border)":"none",borderBottom:`2px solid ${on?(NBL?"#000":c.color):"transparent"}`,background:on?(NBL?"#F6F6F6":c.color+"14"):"transparent",cursor:clickable?"pointer":"default",...(NBL?{padding:"16px 22px"}:{})}}>
+                <p style={NBL?{fontSize:13,fontWeight:500,color:"#757575",marginBottom:6}:{fontSize:10,fontWeight:700,color:"var(--text3)",letterSpacing:"0.07em",textTransform:"uppercase",marginBottom:4}}>{c.label}</p>
+                <p style={{fontSize:NBL?28:22,fontWeight:NBL?700:800,fontFamily:NBL?"inherit":"'Montserrat',sans-serif",color:NBL?(c.key==="overdue"&&c.n>0?"#E11900":"#000"):c.color,lineHeight:1,letterSpacing:NBL?"-0.02em":0}}>{c.n}</p>
               </button>; })}
           </div>
           <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
@@ -31346,9 +31347,9 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
       {/* LIST VIEW */}
       {view==="list"&&(
         <div style={{border:"1px solid var(--border)",borderRadius:"var(--r)",overflow:"hidden"}}>
-          <div style={{display:"grid",gridTemplateColumns:"1fr 120px 100px 120px 110px 100px 90px",padding:"9px 18px",background:"var(--surface2)",borderBottom:"1px solid var(--border)"}}>
-            {["Lead","Status","Source","Follow-up","Value","Assigned","Action"].map(h=>(
-              <span key={h} style={{fontSize:10,fontWeight:700,letterSpacing:"0.06em",textTransform:"uppercase",color:"var(--text3)"}}>{h}</span>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 120px 100px 120px 110px 100px 90px",padding:nbOn()?"12px 20px":"9px 18px",background:nbOn()?"#fff":"var(--surface2)",borderBottom:"1px solid var(--border)"}}>
+            {["Lead","Status","Source","Follow-up","Value","Assigned",nbOn()?"":"Action"].map(h=>(
+              <span key={h} style={nbOn()?{fontSize:12,fontWeight:600,color:"#757575"}:{fontSize:10,fontWeight:700,letterSpacing:"0.06em",textTransform:"uppercase",color:"var(--text3)"}}>{h}</span>
             ))}
           </div>
           {filtered.map((lead,i)=>{
@@ -31356,20 +31357,20 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
             const overdue = isOverdue(lead.followup_date);
             const assignee = team.find(t=>t.email===lead.assigned_to);
             return (
-              <div key={lead.id} style={{display:"grid",gridTemplateColumns:"1fr 120px 100px 120px 110px 100px 90px",padding:"12px 18px",alignItems:"center",borderBottom:i<filtered.length-1?"1px solid var(--border)":"none",transition:"background 0.12s",background:overdue?"#ef444408":"",cursor:"pointer"}}
+              <div key={lead.id} style={{display:"grid",gridTemplateColumns:"1fr 120px 100px 120px 110px 100px 90px",padding:nbOn()?"14px 20px":"12px 18px",alignItems:"center",borderBottom:i<filtered.length-1?"1px solid var(--border)":"none",transition:"background 0.12s",background:overdue&&!nbOn()?"#ef444408":"",cursor:"pointer"}}
               onClick={()=>setSelectedLead(lead)}
-              onMouseEnter={e=>e.currentTarget.style.background="var(--surface2)"}
-              onMouseLeave={e=>e.currentTarget.style.background=overdue?"#ef444408":""}>
+              onMouseEnter={e=>e.currentTarget.style.background=nbOn()?"#F6F6F6":"var(--surface2)"}
+              onMouseLeave={e=>e.currentTarget.style.background=overdue&&!nbOn()?"#ef444408":""}>
                 <div>
                   <p style={{fontWeight:600,fontSize:13}}>{lead.name}</p>
                   {lead.company&&<p style={{fontSize:11,color:"var(--text3)"}}>{lead.company}</p>}
                 </div>
-                <Badge label={status.label} color={status.color} xs/>
+                {nbOn()?<span style={{justifySelf:"start",fontSize:12,fontWeight:600,padding:"3px 10px",borderRadius:99,background:status.key==="won"?"#E6F2EC":status.key==="lost"||status.key==="not_qualified"?"#FDE8E5":status.key==="new"?"#E9F0FE":"#EEEEEE",color:status.key==="won"?"#05944F":status.key==="lost"||status.key==="not_qualified"?"#E11900":status.key==="new"?"#276EF1":"#000"}}>{status.label}</span>:<Badge label={status.label} color={status.color} xs/>}
                 <span style={{fontSize:12,color:"var(--text2)",textTransform:"capitalize"}}>{lead.source||"—"}</span>
                 <span style={{fontSize:12,color:overdue?"#ef4444":"var(--text2)"}}>{lead.followup_date?`${overdue?" ":""}${fmtFollowup(lead.followup_date)}`:"—"}</span>
-                <span style={{fontWeight:700,fontSize:13,color:"#10b981"}}>{lead.value?`$${lead.value.toLocaleString()}`:"—"}</span>
+                <span style={{fontWeight:nbOn()?600:700,fontSize:13,color:nbOn()?"#000":"#10b981"}}>{lead.value?`$${lead.value.toLocaleString()}`:"—"}</span>
                 <span style={{fontSize:11,color:"var(--text2)"}}>{assignee?.name?.split(" ")[0]||"—"}</span>
-                <Btn size="sm" variant="ghost" onClick={e=>{e.stopPropagation();setSelectedLead(lead);}}>View</Btn>
+                {nbOn()?<span style={{justifySelf:"end",color:"#A6A6A6",fontSize:16}}>›</span>:<Btn size="sm" variant="ghost" onClick={e=>{e.stopPropagation();setSelectedLead(lead);}}>View</Btn>}
               </div>
             );
           })}
