@@ -52946,6 +52946,7 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
     }, 800);
     return ()=>clearTimeout(t);
   },[chatSessions]);
+  useEffect(()=>{ window.__sfProPendingId = pendingSession ? pendingSession.id : ""; },[pendingSession]);
   useEffect(()=>{
     if(pendingSession && pendingSession.id===activeChatId) return;
     saveActiveChatId(activeChatId, currentUser?.email);
@@ -52969,7 +52970,10 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
           if(JSON.stringify(parsed)!==JSON.stringify(chatSessions)) setChatSessions(parsed);
         }
         const aid = localStorage.getItem(PRO_CHAT_ACTIVE_KEY(currentUser?.email))||"";
-        if(aid!==activeChatId) setActiveChatId(aid);
+        // A fresh (not yet sent) chat is never written to storage, so don't let the
+        // stored id pull the screen back to the previous conversation.
+        const pend = window.__sfProPendingId;
+        if(aid!==activeChatId && !(pend && pend===activeChatId)) setActiveChatId(aid);
       }catch{}
     }, 1500);
     return ()=>clearInterval(t);
