@@ -37190,7 +37190,7 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
       {(()=>{
         const GROUPS = [
           {k:"general", label:"General", subs:[["branding","Branding"],["flags","Feature Flags"]]},
-          {k:"connections", label:"Connections", subs:[["integrations","Integrations"],["email","Email"]]},
+          {k:"connections", label:"Connections", subs:[["integrations","Integrations"],["email","Email"],["notify_rules","Notifications"]]},
           {k:"ai", label:"AI & Tasks", subs:[["ai_model","AI Agents"],["durations","Task Estimates"]]},
           {k:"reports", label:"Reports", subs:[["daily_report","Daily Reports"]]},
           {k:"people", label:"People & Policy", subs:[["contract","Contract & Policy"],["points","Reward Points"]]},
@@ -37219,6 +37219,7 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
         );
       })()}
 
+      {settingsTab==="notify_rules"&&currentUser?.role==="admin"&&<NotifyRulesPanel appSettings={appSettings} onSaveSettings={onSaveSettings}/>}
       {settingsTab==="points"&&<PointsSettings appSettings={appSettings} onSaveSettings={onSaveSettings}/>}
       {/* ── BRANDING TAB ── */}
       {settingsTab==="branding"&&(
@@ -38333,7 +38334,6 @@ function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange
       )}
 
       {/* ─── NOTIFICATIONS TAB ─── */}
-      {tab==="notifications"&&currentUser?.role==="admin"&&<NotifyRulesPanel appSettings={appSettings} onSaveSettings={onSaveSettings}/>}
       {tab==="notifications"&&<NotificationPrefsTab notifPrefs={notifPrefs} onSaveNotifPrefs={onSaveNotifPrefs} currentUser={currentUser} rolePermsMap={rolePermsMap}/>}
 
       {/* ─── ATTENDANCE & LEAVE TAB ─── */}
