@@ -16530,6 +16530,15 @@ function TasksPage({posts,projects,team,onPostClick,onAdd,clientTasks=[],onUpdat
   return (
     <div style={{display:"flex",flexDirection:"column",gap:20}} className="fade-in">
 
+      {NBP ? (()=>{ const pl=(on)=>({height:36,padding:"0 14px",borderRadius:99,fontSize:13,fontWeight:600,whiteSpace:"nowrap",flexShrink:0,background:on?"#000":"#F3F3F3",color:on?"#fff":"#000"}); const extraActive=[clientF,assigneeF,platF].filter(v=>v!=="all").length; return (
+        <NbHeaderSlot>
+          {[["all","All"],["mine","Mine"],["overdue",`Overdue · ${overdueN}`]].map(([k,l])=><button key={k} onClick={()=>setQuickF(k)} style={pl(quickF===k)}>{l}</button>)}
+          <span style={{width:1,height:22,background:"#E2E2E2",margin:"0 4px",flexShrink:0}}/>
+          {[["kanban","Board"],["list","List"],["calendar","Calendar"]].map(([v,l])=><button key={v} onClick={()=>setView(v)} style={pl(view===v)}>{l}</button>)}
+          <span style={{width:1,height:22,background:"#E2E2E2",margin:"0 4px",flexShrink:0}}/>
+          <button onClick={()=>setShowMoreFilters(v=>!v)} style={pl(showMoreFilters||extraActive>0||stageF!=="all")}>Filters{(extraActive+(stageF!=="all"?1:0))>0?` · ${extraActive+(stageF!=="all"?1:0)}`:""}</button>
+          <NbExpandSearch value={search} onChange={setSearch} placeholder="Search posts…" width={220}/>
+        </NbHeaderSlot>); })() : <>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
         <div><h2 style={{fontFamily:"'Montserrat',sans-serif",fontSize:24,fontWeight:800}}>All Posts & Tasks</h2>
           <p style={{fontSize:13,color:"var(--text2)",marginTop:2}}>{posts.length} total</p></div>
@@ -16540,10 +16549,6 @@ function TasksPage({posts,projects,team,onPostClick,onAdd,clientTasks=[],onUpdat
       </div>
       {/* ── Toolbar: always-visible controls ── all same height (38px) and
           fully-rounded pill shape, matching the Filters button. */}
-      {NBP&&<div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-        {[["all","All clients"],["mine","Mine"],["overdue",`Overdue · ${overdueN}`]].map(([k,l])=>(
-          <button key={k} onClick={()=>setQuickF(k)} style={{height:36,padding:"0 16px",borderRadius:99,fontSize:13,fontWeight:600,background:quickF===k?"#000":"#F3F3F3",color:quickF===k?"#fff":"#000"}}>{l}</button>))}
-      </div>}
       <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
         {/* Search */}
         <div style={{position:"relative",flex:1,minWidth:180,maxWidth:280,height:38}}>
@@ -16585,9 +16590,15 @@ function TasksPage({posts,projects,team,onPostClick,onAdd,clientTasks=[],onUpdat
           );
         })()}
       </div>
+      </>}
       {/* ── Expanded extra filters panel ── */}
       {showMoreFilters&&(
         <div className="fade-in" style={{display:"flex",gap:8,flexWrap:"wrap",padding:"12px 14px",background:"var(--surface2)",borderRadius:"var(--rs)",border:"1px solid var(--border)"}}>
+          {NBP&&<select value={stageF} onChange={e=>setStageF(e.target.value)} style={{...inputSt,width:"auto",height:38,minHeight:38,padding:"0 14px",fontSize:12,borderRadius:99,flex:1,minWidth:140}}>
+            <option value="all">All Stages</option>
+            <option value="__review">Waiting internal review (all)</option>
+            {STAGES.map(s=><option key={s.key} value={s.key}>{s.label}</option>)}
+          </select>}
           <select value={clientF} onChange={e=>setClientF(e.target.value)} style={{...inputSt,width:"auto",height:38,minHeight:38,padding:"0 14px",fontSize:12,borderRadius:99,flex:1,minWidth:140}}>
             <option value="all">All Clients</option>
             {allClients.map(c=><option key={c} value={c}>{c}</option>)}
@@ -38614,24 +38625,45 @@ function NotificationPrefsTab({notifPrefs, onSaveNotifPrefs, currentUser, rolePe
 // USER MENU DROPDOWN (bottom of sidebar)
 // ════════════════════════════════════════════════════════════════
 // Top-bar page search (new design beta)
+// Expandable search field: an icon that opens into an input.
+function NbExpandSearch({value, onChange, placeholder="Search…", width=260, onKeyDown, autoOpen=false}){
+  const [open,setOpen]=useState(autoOpen||!!value);
+  const ref=useRef(null);
+  useEffect(()=>{ if(open&&ref.current) ref.current.focus(); },[open]);
+  return open ? (
+    <div style={{display:"flex",alignItems:"center",gap:8,height:40,width,maxWidth:"100%",borderRadius:8,background:"#F3F3F3",padding:"0 12px",color:"#757575",flexShrink:1}}>
+      <Ico d={Icons.search} size={15}/>
+      <input ref={ref} value={value} onChange={e=>onChange(e.target.value)} onKeyDown={e=>{ if(e.key==="Escape"){ onChange(""); setOpen(false);} onKeyDown&&onKeyDown(e); }}
+        onBlur={()=>{ if(!value) setTimeout(()=>setOpen(false),150); }} placeholder={placeholder} style={{flex:1,minWidth:0,fontSize:14,color:"#000",background:"transparent",border:"none",outline:"none"}}/>
+      {value&&<button onMouseDown={e=>{e.preventDefault();onChange("");}} style={{color:"#757575",fontSize:16,lineHeight:1}}>×</button>}
+    </div>
+  ) : (
+    <button onClick={()=>setOpen(true)} title={placeholder} style={{width:40,height:40,borderRadius:8,background:"#F3F3F3",display:"flex",alignItems:"center",justifyContent:"center",color:"#000",flexShrink:0}}><Ico d={Icons.search} size={16}/></button>
+  );
+}
+// Pages put their filters into the top bar with this (new design only).
+function NbHeaderSlot({children}){
+  const [el,setEl]=useState(null);
+  useEffect(()=>{ let t; const find=()=>{ const e=document.getElementById("nb-hslot"); if(e) setEl(e); else t=setTimeout(find,50); }; find(); return ()=>clearTimeout(t); },[]);
+  return el ? ReactDOM.createPortal(children, el) : null;
+}
 function NbTopSearch({names, onGo, title}){
   const [q,setQ]=useState(""); const [open,setOpen]=useState(false);
   const res = q.trim() ? Object.entries(names).filter(([k,v])=>String(v).toLowerCase().includes(q.trim().toLowerCase())).slice(0,8) : [];
   const go=k=>{ onGo(k); setQ(""); setOpen(false); };
   return (
-    <><div style={{flex:1,minWidth:0}}><p style={{fontWeight:700,fontSize:15,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{title}</p></div><div style={{flex:"0 1 440px",minWidth:200}}><div style={{position:"relative"}}>
-      <div style={{display:"flex",alignItems:"center",gap:8,height:40,borderRadius:8,background:"#F3F3F3",padding:"0 14px",color:"#757575"}}>
-        <Ico d={Icons.search} size={15}/>
-        <input value={q} onChange={e=>{setQ(e.target.value);setOpen(true);}} onFocus={()=>setOpen(true)} onBlur={()=>setTimeout(()=>setOpen(false),150)}
-          onKeyDown={e=>{ if(e.key==="Enter"&&res[0]) go(res[0][0]); if(e.key==="Escape"){setQ("");setOpen(false);} }}
-          placeholder="Search pages…" style={{flex:1,fontSize:14,color:"#000",background:"transparent",border:"none",outline:"none"}}/>
+    <>
+      <p style={{fontWeight:700,fontSize:15,whiteSpace:"nowrap",flexShrink:0,marginRight:12}}>{title}</p>
+      <div id="nb-hslot" style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:8,overflowX:"auto",scrollbarWidth:"none"}}/>
+      <div style={{position:"relative",flexShrink:0}} onFocus={()=>setOpen(true)} onBlur={()=>setTimeout(()=>setOpen(false),150)}>
+        <NbExpandSearch value={q} onChange={v=>{setQ(v);setOpen(true);}} placeholder="Search pages…" width={240} onKeyDown={e=>{ if(e.key==="Enter"&&res[0]) go(res[0][0]); }}/>
+        {open&&res.length>0&&(
+          <div style={{position:"absolute",top:46,right:0,width:260,background:"#fff",border:"1px solid #E2E2E2",borderRadius:8,padding:6,zIndex:500,boxShadow:"0 8px 24px rgba(0,0,0,0.08)"}}>
+            {res.map(([k,v])=><button key={k} onMouseDown={()=>go(k)} style={{display:"block",width:"100%",textAlign:"left",padding:"8px 10px",borderRadius:6,fontSize:14}}>{v}</button>)}
+          </div>
+        )}
       </div>
-      {open&&res.length>0&&(
-        <div style={{position:"absolute",top:46,left:0,right:0,background:"#fff",border:"1px solid #E2E2E2",borderRadius:8,padding:6,zIndex:500,boxShadow:"0 8px 24px rgba(0,0,0,0.08)"}}>
-          {res.map(([k,v])=><button key={k} onMouseDown={()=>go(k)} style={{display:"block",width:"100%",textAlign:"left",padding:"8px 10px",borderRadius:6,fontSize:14}}>{v}</button>)}
-        </div>
-      )}
-    </div></div><div style={{flex:1}}/></>
+    </>
   );
 }
 
@@ -59060,7 +59092,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
               position:"sticky",top:0,zIndex:100,
               height:(page==="home"&&!isMobile)?0:56,
               boxSizing:"content-box",
-              overflow:"hidden",
+              overflow:nbOn()&&!isMobile?"visible":"hidden",
               background:isMobile?"var(--bg)":"var(--surface)",
               borderBottom:(page==="home"||isMobile)?"none":"1px solid var(--border)",
               display:(page==="home"&&!isMobile)?"none":"flex",alignItems:"center",
