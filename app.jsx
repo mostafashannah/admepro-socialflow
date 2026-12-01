@@ -16490,6 +16490,8 @@ function TasksPage({posts,projects,team,onPostClick,onAdd,clientTasks=[],onUpdat
   const [showAdd,setShowAdd] = useState(false);
   useEffect(()=>{ if(window.__sfNewPost){ window.__sfNewPost=false; setShowAdd(true); } const f=()=>{ window.__sfNewPost=false; setShowAdd(true); }; window.addEventListener("sf-new-post",f); return ()=>window.removeEventListener("sf-new-post",f); },[]);
   const [showMoreFilters,setShowMoreFilters] = useState(false);
+  const [quickF,setQuickF] = useState("all");
+  const NBP = nbOn();
 
   // Derived filter options
   const allClients = [...new Set(projects.map(p=>p.client_name).filter(Boolean))].sort();
@@ -16509,7 +16511,7 @@ function TasksPage({posts,projects,team,onPostClick,onAdd,clientTasks=[],onUpdat
     return !!(myClientNames && clientName && myClientNames.has(clientName));
   };
 
-  const filtered = posts.filter(p=>{
+  let filtered = posts.filter(p=>{
     if(!canSeeClientRequest(p)) return false;
     if(stageF==="__review"){ if(!["internal_review","design_review"].includes(p.stage)) return false; }
     else if(stageF!=="all"&&p.stage!==stageF) return false;
@@ -16522,18 +16524,26 @@ function TasksPage({posts,projects,team,onPostClick,onAdd,clientTasks=[],onUpdat
     if(search&&!p.title.toLowerCase().includes(search.toLowerCase())) return false;
     return true;
   });
+  const overdueN = filtered.filter(isOverduePost).length;
+  if(quickF==="mine") filtered = filtered.filter(p=>p.assigned_to===currentUser?.email);
+  if(quickF==="overdue") filtered = filtered.filter(isOverduePost);
   return (
     <div style={{display:"flex",flexDirection:"column",gap:20}} className="fade-in">
 
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
         <div><h2 style={{fontFamily:"'Montserrat',sans-serif",fontSize:24,fontWeight:800}}>All Posts & Tasks</h2>
           <p style={{fontSize:13,color:"var(--text2)",marginTop:2}}>{posts.length} total</p></div>
+        {NBP ? <button onClick={()=>setShowAdd(true)} style={{height:40,padding:"0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14}}>+ New post</button> :
         <button onClick={()=>setShowAdd(true)} aria-label="New Post" style={{width:38,height:38,borderRadius:"50%",border:"1px solid var(--accent)",background:"var(--accent)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,cursor:"pointer"}}>
           <Ico d={Icons.plus} size={15} stroke="#fff"/>
-        </button>
+        </button>}
       </div>
       {/* ── Toolbar: always-visible controls ── all same height (38px) and
           fully-rounded pill shape, matching the Filters button. */}
+      {NBP&&<div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+        {[["all","All clients"],["mine","Mine"],["overdue",`Overdue · ${overdueN}`]].map(([k,l])=>(
+          <button key={k} onClick={()=>setQuickF(k)} style={{height:36,padding:"0 16px",borderRadius:99,fontSize:13,fontWeight:600,background:quickF===k?"#000":"#F3F3F3",color:quickF===k?"#fff":"#000"}}>{l}</button>))}
+      </div>}
       <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
         {/* Search */}
         <div style={{position:"relative",flex:1,minWidth:180,maxWidth:280,height:38}}>
