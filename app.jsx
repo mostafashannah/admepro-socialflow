@@ -54259,7 +54259,7 @@ RULES:
     // Voice mode: put the language/length rule right on the latest user turn — the model follows it far more reliably there.
     if(window.__sfVoiceModeOn && apiHistory.length){
       const li=apiHistory.length-1, lm=apiHistory[li];
-      const note = window.__sfVoiceLang==="ar" ? "\n\n[رد بالعامية المصرية فقط، من غير أيوه يا مصطفى أو معاك أو أي مقدمة، ادخل في الإجابة على طول، جملة أو جملتين كاملين وواضحين. جاوب على سؤالي ده بالظبط من الداتا اللي عندك، ولو الاسم اللي قلته شخص في الفريق اتكلم عن شغله هو مش عن عميل. لو مش متأكد قول كده واسألني. ملحوظة: كلامي جاي من تحويل صوت لنص فممكن الكلمات الإنجليزي تتكتب غلط، خمّن المقصود من سياق SocialFlow (مثلاً Lette/ليت = leads، Love/لوج = logs، بوست = post، كلاينت = client) وجاوب على الأقرب.]" : "\n\n[Voice reply: 1-2 short spoken sentences, then ask what I want next]";
+      const note = window.__sfVoiceLang==="ar" ? "\n\n[رد بالعامية المصرية فقط، من غير أيوه يا مصطفى أو معاك أو أي مقدمة، ادخل في الإجابة على طول، من جملتين لأربع جمل كاملين: المعلومة، معناها، واقتراحك العملي للحل. جاوب على سؤالي ده بالظبط من الداتا اللي عندك، ولو الاسم اللي قلته شخص في الفريق اتكلم عن شغله هو مش عن عميل. لو مش متأكد قول كده واسألني. ملحوظة: كلامي جاي من تحويل صوت لنص فممكن الكلمات الإنجليزي تتكتب غلط، خمّن المقصود من سياق SocialFlow (مثلاً Lette/ليت = leads، Love/لوج = logs، بوست = post، كلاينت = client) وجاوب على الأقرب.]" : "\n\n[Voice reply: 1-2 short spoken sentences, then ask what I want next]";
       if(lm && lm.role==="user"){
         const nc = typeof lm.content==="string" ? lm.content+note : (Array.isArray(lm.content)?[...lm.content,{type:"text",text:note}]:lm.content);
         apiHistory[li]={...lm,content:nc};
@@ -54270,6 +54270,13 @@ RULES:
       let sysPrompt="";
       try {
         sysPrompt = CHATBOT_SYSTEM_PROMPT(currentUser,"home",data, activeClient?.id||null, userMsg, activePersona);
+        sysPrompt += `\n\n═══ BE AN ADVISOR, NOT A DATA READER ═══
+You are the agency's operations manager, not a dashboard. Every time you give numbers:
+1. Say what they MEAN (good/bad, compared to yesterday/last week/the team average, what's behind it).
+2. Point out the problem or risk (overdue work piling up on one person, a client with no posts this week, low website traffic, leads not followed up, someone with very few hours logged).
+3. Suggest 1-3 concrete next steps with names and dates (who should do what, by when), and offer to do it yourself (create the task, reassign, remind the person, draft the message).
+REPORTS: when asked for a report (تقرير / report / summary), build a real report from the data: headline, key numbers with comparison, what's going well, what's off-track, and recommended actions. In voice mode give the 2-3 most important points and the top recommendation, then offer to write the full report in the chat.
+Only use data this user's role can see (sections above are already filtered).`;
         // Live website visits + team working hours (server filters by role).
         try{
           const now=Date.now();
@@ -54291,7 +54298,7 @@ RULES:
             sysPrompt += `\n\n═══ WEBSITE TRAFFIC (live, from SocialFlow website tracking) ═══\n${w}${srcs?`\nadmepro website visitor sources today: ${srcs}`:""}${w?"":"No website traffic data available to this user (no tracked websites, or role has no access)."}\n\n═══ TEAM WORKING HOURS (from time tracking) ═══\n${h||"No time tracked yet in the last 7 days (or this role can only see their own hours)."}`;
           }
         }catch(_){}
-        if(window.__sfVoiceModeOn) sysPrompt += "\n\nVOICE MODE: the user is talking to you out loud and will hear your reply spoken. Reply in 1-2 short spoken sentences, no lists, no markdown, no links. Never dump everything: give the headline (e.g. counts) and ask what they want to dig into (e.g. 'You have 3 posts waiting approval and 2 new leads — which one do you want?'). Match the user's language; for Arabic use natural Egyptian Arabic. Do NOT open with greetings or fillers (no greeting, no name, no filler) — go straight to the answer. Follow the PERMISSIONS rules above exactly: only speak about data their role can see, never read out finance, salaries or leads they have no access to.";
+        if(window.__sfVoiceModeOn) sysPrompt += "\n\nVOICE MODE: the user is talking to you out loud and will hear your reply spoken. Reply in 2-4 short spoken sentences (the fact, what it means, your concrete suggestion), no lists, no markdown, no links. Never dump everything: give the headline (e.g. counts) and ask what they want to dig into (e.g. 'You have 3 posts waiting approval and 2 new leads — which one do you want?'). Match the user's language; for Arabic use natural Egyptian Arabic. Do NOT open with greetings or fillers (no greeting, no name, no filler) — go straight to the answer. Follow the PERMISSIONS rules above exactly: only speak about data their role can see, never read out finance, salaries or leads they have no access to.";
         if(window.__sfVoiceModeOn && window.__sfVoiceLang==='ar') sysPrompt += "\nThe user chose ARABIC voice: always reply in natural Egyptian Arabic (عامية مصرية), even if their words came through in English.";
         if(activeClient){
           const ck = (data?.clientKnowledge||[]).find(k=>k.client_id===activeClient.id);
