@@ -38074,7 +38074,7 @@ function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange
   ];
 
   return (
-    <div style={{display:"flex",flexDirection:"column",gap:24,maxWidth:"min(700px,100%)"}} className="fade-in">
+    <div style={{display:"flex",flexDirection:"column",gap:24,maxWidth:"min(1100px,100%)"}} className="fade-in">
       {/* Header */}
       <div style={{display:"flex",alignItems:"center",gap:20}}>
         <ProfilePhoto photoUrl={photo} name={currentUser?.name} role={currentUser?.role} size={72}/>
