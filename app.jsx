@@ -3819,6 +3819,11 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
+.nb-client-head{border:none!important;padding:0!important;background:transparent!important}
+.nb-client-head h2{font-size:30px!important;font-weight:700!important;letter-spacing:-0.02em}
+.nb-client-head button[aria-label]{border-radius:8px!important;border:none!important;background:#F3F3F3!important;width:40px!important;height:40px!important}
+.nb-client-head button[aria-label="Add"]{background:#000!important}
+.nb-pchips>*{background:#F3F3F3!important;color:#000!important;border-color:transparent!important;font-weight:600!important}
 .nb-search-in,.nb-search-in:focus,.nb-search-in:focus-visible{outline:none!important;box-shadow:none!important;border:none!important}
 [aria-label="New Client"],[aria-label="New Project"],[aria-label="Add Lead"],[aria-label="New Subscription"],[aria-label="New Invoice"],[aria-label="Add Transaction"],[aria-label="New Template"]{position:absolute!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important;overflow:hidden!important}
 img[src="/favicon.svg"]{content:url(/brand/socialflow/socialflow-icon.svg);border-radius:0!important}
@@ -15158,7 +15163,8 @@ function ClientDetailPage({client,projects,posts,assets,onBack,onPostClick,onAdd
   }
   return (
     <div style={{display:"flex",flexDirection:"column",gap:20,maxWidth:"100%"}} className="fade-in">
-      <div style={{display:"flex",alignItems:"center",gap:8}}>
+      {nbOn()&&<NbHeaderSlot><span style={{color:"#A6A6A6"}}>/</span><button onClick={onBack} style={{fontSize:15,fontWeight:700,color:"#000",whiteSpace:"nowrap"}}>{client.name}</button></NbHeaderSlot>}
+      <div style={{display:nbOn()?"none":"flex",alignItems:"center",gap:8}}>
         <button onClick={onBack} style={{fontSize:13,color:"var(--text2)",display:"flex",alignItems:"center",gap:4}}>
           <Ico d={Icons.chevL} size={14}/> Clients
         </button>
@@ -15166,10 +15172,10 @@ function ClientDetailPage({client,projects,posts,assets,onBack,onPostClick,onAdd
         <span style={{fontSize:13,fontWeight:700}}>{client.name}</span>
       </div>
       {/* Header */}
-      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:isMobile?20:30,display:"flex",flexDirection:"column",gap:16,maxWidth:"100%",boxSizing:"border-box"}}>
+      <div className="nb-client-head" style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:isMobile?20:30,display:"flex",flexDirection:"column",gap:16,maxWidth:"100%",boxSizing:"border-box"}}>
         <div style={{display:"flex",alignItems:isMobile?"flex-start":"center",justifyContent:"space-between",flexWrap:"wrap",gap:14}}>
           <div style={{display:"flex",alignItems:"center",gap:14}}>
-            <Avatar name={client.name} size={isMobile?44:56} photoUrl={client.logo_url}/>
+            <Avatar name={client.name} size={isMobile?44:(nbOn()?64:56)} photoUrl={client.logo_url}/>
             <div style={{minWidth:0}}>
               <h2 style={{fontFamily:"'Montserrat',sans-serif",fontSize:isMobile?18:24,fontWeight:800,overflowWrap:"anywhere"}}>{client.name}</h2>
               <p style={{fontSize:12,color:"var(--text2)",marginTop:2,overflowWrap:"anywhere"}}>{client.industry} · {client.email}</p>
@@ -15232,7 +15238,7 @@ function ClientDetailPage({client,projects,posts,assets,onBack,onPostClick,onAdd
           </div>
         </div>
         </div>
-        <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+        <div className="nb-pchips" style={{display:"flex",gap:6,flexWrap:"wrap"}}>
           {normPlatforms([...(client.platforms||[]), ...((integrations||[]).some(i=>i.app_key==="website" && i.client_id===client.id) ? ["website"] : [])]).map(p=>{
             const isConnected = (integrations||[]).some(i=>i.app_key===p && i.status==="active" && (i.client_id===client.id || !i.client_id));
             return <PChip key={p} platform={p} connected={isConnected}/>;
@@ -19375,9 +19381,17 @@ No markdown, no explanation, just the JSON array.`;
 
   return (
     <div style={{display:"flex",flexDirection:"column",gap:16}} className="fade-in">
+      {nbOn() ? (
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",border:"1px solid #EEEEEE",borderRadius:12,overflow:"hidden"}}>
+          {kpis.map((k,i)=><div key={k.label} style={{padding:"16px 22px",borderLeft:i?"1px solid #EEEEEE":"none"}}>
+            <p style={{fontSize:13,fontWeight:500,color:"#757575"}}>{k.label}</p>
+            <p style={{fontSize:30,fontWeight:700,letterSpacing:"-0.03em",marginTop:6,color:"#000",lineHeight:1.1}}>{k.value}</p>
+          </div>)}
+        </div>
+      ) : (
       <div className="grid-4" style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(180px,1fr))",gap:12}}>
         {kpis.map(k=><StatCard key={k.label} label={k.label} value={k.value} color={k.color}/>)}
-      </div>
+      </div>)}
 
       <ClientPerformanceTrend clientId={client.id} posts={cPosts}/>
 
@@ -59933,7 +59947,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
     {toast&&<Toast message={toast} onDone={()=>setToast(null)}/>}
 
     {/* AI Chatbot — global floating bubble; hidden on home page where the full Pro workspace already shows */}
-    {!isMobile && page!=="home" && !sidebarOpen && <Chatbot
+    {!isMobile && page!=="home" && !sidebarOpen && !nbOn() && <Chatbot
       currentUser={currentUser}
       currentPage={page}
       data={{...data, appSettings}}
