@@ -4418,8 +4418,11 @@ function nbPhotoFor(name){
 }
 function nbBrandAvatar(name){ let h=0; const t=String(name||"?"); for(let i=0;i<t.length;i++) h=(h*31+t.charCodeAt(i))>>>0; return `/brand/illustrations/v2/avatar-${(h%8)+1}.svg`; }
 function Avatar({name,size=32,role,photoUrl:photoIn}) {
-  const isPerson = !!role || (window.__sfTeamNames||{})[String(name||"").trim().toLowerCase()];
-  const photoUrl = photoIn || nbPhotoFor(name) || (isPerson ? nbBrandAvatar(name) : null);
+  const _nk = String(name||"").trim().toLowerCase();
+  const clientLogo = (window.__sfClientLogos||{})[_nk];
+  const isClientName = (window.__sfClientLogos||{}).hasOwnProperty(_nk);
+  const isPerson = !isClientName && (!!role || (window.__sfTeamNames||{})[_nk]);
+  const photoUrl = photoIn || clientLogo || (isClientName ? null : nbPhotoFor(name)) || (isPerson ? nbBrandAvatar(name) : null);
   const c = role ? (ROLES[role]?.color||clr(name)) : clr(name);
   // A broken/expired photo URL used to just render nothing (a failed <img>
   // takes up no visible space unless given explicit dimensions elsewhere),
@@ -59551,7 +59554,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
   );
 
   // Main app
-  try{ const tp={}; (data.team||[]).forEach(m=>{ const u=m.avatar_url||m.photo_url; if(u&&m.name) tp[String(m.name).trim().toLowerCase()]=u; }); window.__sfTeamPhotos=tp; const tn={}; [...(data.team||[]),...(data.clientUsers||[])].forEach(m=>{ if(m.name) tn[String(m.name).trim().toLowerCase()]=1; const u=m.avatar_url||m.photo_url; if(u&&m.name&&!tp[String(m.name).trim().toLowerCase()]) tp[String(m.name).trim().toLowerCase()]=u; }); window.__sfTeamNames=tn; }catch(_){}
+  try{ const tp={}; (data.team||[]).forEach(m=>{ const u=m.avatar_url||m.photo_url; if(u&&m.name) tp[String(m.name).trim().toLowerCase()]=u; }); window.__sfTeamPhotos=tp; const tn={}; [...(data.team||[]),...(data.clientUsers||[])].forEach(m=>{ if(m.name) tn[String(m.name).trim().toLowerCase()]=1; const u=m.avatar_url||m.photo_url; if(u&&m.name&&!tp[String(m.name).trim().toLowerCase()]) tp[String(m.name).trim().toLowerCase()]=u; }); window.__sfTeamNames=tn; const cl={}; (data.clients||[]).forEach(c=>{ if(c.name) cl[String(c.name).trim().toLowerCase()]=c.logo_url||""; }); window.__sfClientLogos=cl; }catch(_){}
   const postComments = selectedPost ? data.comments.filter(c=>c.post_id===selectedPost.id) : [];
 
   return (
