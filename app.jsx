@@ -37999,7 +37999,7 @@ function ProfilePhoto({photoUrl, name, role, size=56, onClick}) {
 // ════════════════════════════════════════════════════════════════
 // MY ACCOUNT PAGE
 // ════════════════════════════════════════════════════════════════
-function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange, wallpaper, notifPrefs, onSaveNotifPrefs, rolePermsMap, teamMember, attendanceRecords=[], leaveRequests=[], onSubmitLeaveRequest}) {
+function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange, wallpaper, notifPrefs, onSaveNotifPrefs, rolePermsMap, teamMember, attendanceRecords=[], leaveRequests=[], onSubmitLeaveRequest, appSettings, onSaveSettings}) {
   const [tab, setTab] = usePersistentState("sf_tab_account","profile");
   // Bio/Title falls back to the title set on this person's Team Management
   // record (member.title) when they haven't overridden it here themselves —
@@ -59796,6 +59796,8 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
             attendanceRecords={data.attendanceRecords||[]}
             leaveRequests={data.leaveRequests||[]}
             onSubmitLeaveRequest={submitLeaveRequest}
+            appSettings={appSettings}
+            onSaveSettings={saveAppSettings}
           />
         )}
         {page==="settings"&&currentUser?.role==="admin"&&(
