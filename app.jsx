@@ -49365,7 +49365,8 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
   // ── Logo block ────────────────────────────────────────────────
   const LogoBlock = ({compact=false, showClose=false}) => (
     <div style={{
-      padding: compact ? "14px 0" : "max(16px,env(safe-area-inset-top)) 14px 12px",
+      padding: NB_ON&&!showClose ? (compact?"0":"0 10px 0 14px") : compact ? "14px 0" : "max(16px,env(safe-area-inset-top)) 14px 12px",
+      ...(NB_ON&&!showClose?{height:57}:{}),
       borderBottom:"1px solid var(--border)",
       display:"flex", alignItems:"center",
       justifyContent: compact ? "center" : "space-between",
