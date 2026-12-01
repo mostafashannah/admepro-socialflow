@@ -53269,15 +53269,16 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   const sendRef=useRef(onSend); sendRef.current=onSend; const phaseRef=useRef("listening"); phaseRef.current=phase;
   const recRef=useRef(null), lastBotRef=useRef(null), aliveRef=useRef(true), mediaRef=useRef(null);
   const SR = typeof window!=="undefined" && (window.SpeechRecognition||window.webkitSpeechRecognition);
+  const botKey=(ms)=>{ const b=(ms||[]).filter(m=>m.role!=="user"); const l=b[b.length-1]; return b.length+"|"+String(l?.content||"").slice(0,60); };
   const clean=(t)=>String(t||"").replace(/```[\s\S]*?```/g," ").replace(/https?:\/\/\S+/g," link ").replace(/[*_#`>|\[\]]/g,"").replace(/\s+/g," ").trim().slice(0,1500);
   const stopAll=()=>{ try{recRef.current&&recRef.current.abort();}catch(e){} try{window.speechSynthesis.cancel();}catch(e){} try{mediaRef.current&&mediaRef.current.state==="recording"&&mediaRef.current.stop();}catch(e){} };
   const listen=()=>{
     if(!aliveRef.current) return;
     setHeard(""); setPhase("listening");
     if(SR){
-      const r=new SR(); recRef.current=r; r.lang=lang; r.interimResults=true; r.continuous=false;
-      let finalText="";
-      r.onresult=(e)=>{ let t=""; for(let i=0;i<e.results.length;i++){ t+=e.results[i][0].transcript; } finalText=t; setHeard(t); };
+      const r=new SR(); recRef.current=r; r.lang=lang; r.interimResults=true; r.continuous=true;
+      let finalText=""; let silT=null; const arm=()=>{ clearTimeout(silT); silT=setTimeout(()=>{ try{r.stop();}catch(e){} }, 1600); };
+      r.onresult=(e)=>{ let t=""; for(let i=0;i<e.results.length;i++){ t+=e.results[i][0].transcript; } finalText=t; setHeard(t); arm(); };
       r.onerror=()=>{ setPhase("idle"); };
       r.onend=()=>{ const t=finalText.trim(); if(!aliveRef.current) return; if(t){ setPhase("thinking"); sendRef.current(t); } else setPhase("idle"); };
       try{ r.start(); }catch(e){ setPhase("idle"); }
@@ -53301,11 +53302,11 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     u.onend=()=>{ if(aliveRef.current) listen(); }; u.onerror=()=>{ if(aliveRef.current) setPhase("idle"); };
     window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
   };
-  useEffect(()=>{ const last=[...(messages||[])].reverse().find(m=>m.role!=="user"); lastBotRef.current=last?.id||null; listen(); return ()=>{ aliveRef.current=false; stopAll(); }; },[]);
+  useEffect(()=>{ lastBotRef.current=botKey(messages); listen(); return ()=>{ aliveRef.current=false; stopAll(); }; },[]);
   useEffect(()=>{
     if(typing) return;
-    const last=[...(messages||[])].reverse().find(m=>m.role!=="user");
-    if(last && last.id!==lastBotRef.current){ lastBotRef.current=last.id; if(phaseRef.current==="thinking") speak(last.content); }
+    const k=botKey(messages);
+    if(k!==lastBotRef.current){ lastBotRef.current=k; const last=[...(messages||[])].reverse().find(m=>m.role!=="user"); if(last&&phaseRef.current==="thinking") speak(last.content); }
   },[messages,typing]);
   useEffect(()=>{ if(phase!=="thinking") return; const t=setTimeout(()=>{ if(phaseRef.current==="thinking") setPhase("idle"); },45000); return ()=>clearTimeout(t); },[phase]);
   // Live mic level → voice-wave bars that move only while you speak.
