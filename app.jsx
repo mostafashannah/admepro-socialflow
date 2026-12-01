@@ -53331,7 +53331,11 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   useEffect(()=>{
     if(typing) return;
     const k=botKey(messages);
-    if(k!==lastBotRef.current){ lastBotRef.current=k; const last=[...(messages||[])].reverse().find(m=>m.role!=="user"); if(last&&phaseRef.current==="thinking") speak(last.content); }
+    if(k!==lastBotRef.current){ lastBotRef.current=k;
+      // Only a real reply: a bot message AFTER the user's latest message (never the welcome text of a fresh chat).
+      const ms=messages||[]; let lu=-1; for(let x=ms.length-1;x>=0;x--){ if(ms[x].role==="user"){ lu=x; break; } }
+      const reply=lu>=0?ms.slice(lu+1).filter(m=>m.role!=="user").pop():null;
+      if(reply&&phaseRef.current==="thinking") speak(reply.content); }
   },[messages,typing]);
   useEffect(()=>{ if(phase!=="thinking") return; const t=setTimeout(()=>{ if(phaseRef.current==="thinking"){ lastBotRef.current=botKey(messagesRef.current); speak(langRef.current.startsWith("ar")?"معلش اتأخرت، تحب تسألني تاني؟":"Sorry, that took too long. Want to ask again?"); } },30000); return ()=>clearTimeout(t); },[phase]);
   // Live mic level → voice-wave bars that move only while you speak.
