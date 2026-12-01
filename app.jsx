@@ -53075,8 +53075,9 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
     }
     // SPA navigation back to Pro Home with nothing active → resume most recent, or a
     // fresh pending welcome if there's no history yet.
-    if(activeChatId && (chatSessions.find(s=>s.id===activeChatId) || (pendingSession && pendingSession.id===activeChatId))) return;
-    if(chatSessions.length>0){ setActiveChatId(chatSessions[0].id); return; }
+    if(activeChatId && (chatSessions.find(s=>s.id===activeChatId) || (pendingSession && pendingSession.id===activeChatId) || window.__sfProPendingId===activeChatId)) return;
+    // New design: Pro always opens on a new chat; old ones are picked by hand.
+    if(chatSessions.length>0 && !nbOn()){ setActiveChatId(chatSessions[0].id); return; }
     const fresh = makeChatSession({user_id:currentUser.email||""});
     fresh.messages = [{role:"bot", content:`Hi ${name} I'm **Pro** — your AI workspace inside SocialFlow. Tell me what you want to do and I'll handle it.\n\nYou can say things like:\n• "Create a task for Nova Digital"\n• "Add a new client"\n• "Show me all overdue posts"\n• "Generate a calendar plan for TechStart"`, id:uid(), type:"welcome", chat_id:fresh.id, sender:"pro", created_at:new Date().toISOString()}];
     setPendingSession(fresh);
