@@ -54259,7 +54259,7 @@ RULES:
     // Voice mode: put the language/length rule right on the latest user turn — the model follows it far more reliably there.
     if(window.__sfVoiceModeOn && apiHistory.length){
       const li=apiHistory.length-1, lm=apiHistory[li];
-      const note = window.__sfVoiceLang==="ar" ? "\n\n[رد بالعامية المصرية فقط، جملة أو جملتين كاملين وواضحين. جاوب على سؤالي ده بالظبط من الداتا اللي عندك، ولو الاسم اللي قلته شخص في الفريق اتكلم عن شغله هو مش عن عميل. لو مش متأكد قول كده واسألني.]" : "\n\n[Voice reply: 1-2 short spoken sentences, then ask what I want next]";
+      const note = window.__sfVoiceLang==="ar" ? "\n\n[رد بالعامية المصرية فقط، جملة أو جملتين كاملين وواضحين. جاوب على سؤالي ده بالظبط من الداتا اللي عندك، ولو الاسم اللي قلته شخص في الفريق اتكلم عن شغله هو مش عن عميل. لو مش متأكد قول كده واسألني. ملحوظة: كلامي جاي من تحويل صوت لنص فممكن الكلمات الإنجليزي تتكتب غلط، خمّن المقصود من سياق SocialFlow (مثلاً Lette/ليت = leads، Love/لوج = logs، بوست = post، كلاينت = client) وجاوب على الأقرب.]" : "\n\n[Voice reply: 1-2 short spoken sentences, then ask what I want next]";
       if(lm && lm.role==="user"){
         const nc = typeof lm.content==="string" ? lm.content+note : (Array.isArray(lm.content)?[...lm.content,{type:"text",text:note}]:lm.content);
         apiHistory[li]={...lm,content:nc};
