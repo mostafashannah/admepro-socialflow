@@ -54270,6 +54270,19 @@ RULES:
       let sysPrompt="";
       try {
         sysPrompt = CHATBOT_SYSTEM_PROMPT(currentUser,"home",data, activeClient?.id||null, userMsg, activePersona);
+        // Live website visits + team working hours (server filters by role).
+        try{
+          const now=Date.now();
+          if(!window.__sfProInsights || now-window.__sfProInsights.t>60000){
+            const r=await fetch(window.location.origin+"/pro-insights.php"); if(r.ok) window.__sfProInsights={t:now,d:await r.json()};
+          }
+          const ins=window.__sfProInsights?.d;
+          if(ins){
+            const w=(ins.website||[]).map(x=>`- ${x.client}: today ${x.today} visitors, yesterday ${x.yesterday}, last 7 days ${x.last_7_days}, last 30 days ${x.last_30_days} (${x.pageviews_30_days} page views)`).join("\n");
+            const h=(ins.hours||[]).map(x=>`- ${x.name}: ${x.hours_today}h today, ${x.hours_last_7_days}h last 7 days`).join("\n");
+            sysPrompt += `\n\n═══ WEBSITE TRAFFIC (live, from SocialFlow website tracking) ═══\n${w||"No website traffic data available to this user (no tracked websites, or role has no access)."}\n\n═══ TEAM WORKING HOURS (from time tracking) ═══\n${h||"No time tracked yet in the last 7 days (or this role can only see their own hours)."}`;
+          }
+        }catch(_){}
         if(window.__sfVoiceModeOn) sysPrompt += "\n\nVOICE MODE: the user is talking to you out loud and will hear your reply spoken. Reply in 1-2 short spoken sentences, no lists, no markdown, no links. Never dump everything: give the headline (e.g. counts) and ask what they want to dig into (e.g. 'You have 3 posts waiting approval and 2 new leads — which one do you want?'). Match the user's language; for Arabic use natural Egyptian Arabic. Address the user by first name and follow the PERMISSIONS rules above exactly: only speak about data their role can see, never read out finance, salaries or leads they have no access to.";
         if(window.__sfVoiceModeOn && window.__sfVoiceLang==='ar') sysPrompt += "\nThe user chose ARABIC voice: always reply in natural Egyptian Arabic (عامية مصرية), even if their words came through in English.";
         if(activeClient){
