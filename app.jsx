@@ -3819,6 +3819,7 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
+.nb-widget .nb-widget-tools{opacity:0;transition:opacity .12s}.nb-widget:hover .nb-widget-tools{opacity:1}
 [style*="rgba(236, 72, 153"]:is([style*="background: rgba(236, 72, 153"],[style*="background-color: rgba(236, 72, 153"]){background-color:#F6F6F6!important}
 [style*="solid rgba(236, 72, 153"]{border-color:#EEEEEE!important}
 [style^="color: rgb(236, 72, 153)"],[style*="; color: rgb(236, 72, 153)"]{color:#000!important}
@@ -26301,6 +26302,83 @@ function PortalMyProfile({isNamedUser, me, client, displayName}){
     </div>
   );
 }
+// Client portal home (new design): widgets the client can add, remove and drag to reorder.
+const PORTAL_WIDGETS = {approvals:"Waiting for you", stats:"Numbers", performance:"Performance", upcoming:"Coming up", recent:"Recently published", best:"Best posts", leads:"Latest leads"};
+function PortalHome({client, displayName, allCPosts, dashStats, integrations, upcomingPosts, recentPublished, clientLeads=[], setSel, setView, stageLabel, stageColor, clientVisStage=(x=>x), isMobile}){
+  const key="sf_portal_widgets_"+client.id;
+  const DEF=["approvals","stats","performance","upcoming"];
+  const [order,setOrder]=useState(()=>{ try{ const v=JSON.parse(localStorage.getItem(key)||"null"); return Array.isArray(v)&&v.length?v.filter(k=>PORTAL_WIDGETS[k]):DEF; }catch(_){ return DEF; } });
+  const save=n=>{ setOrder(n); try{ localStorage.setItem(key, JSON.stringify(n)); }catch(_){} };
+  const [drag,setDrag]=useState(null); const [over,setOver]=useState(null); const [addOpen,setAddOpen]=useState(false);
+  const first=String(displayName||"").split(" ")[0];
+  const waiting=allCPosts.filter(p=>p.stage==="client_approval").sort((a,b)=>new Date(a.scheduled_date||a.due_date||0)-new Date(b.scheduled_date||b.due_date||0));
+  const thumb=p=>{ const u=Array.isArray(p.design_urls)?p.design_urls:parseJ(p.design_urls||"[]"); const a=Array.isArray(p.design_assets)?p.design_assets:parseJ(p.design_assets||"[]"); const x=(a[a.length-1]&&(a[a.length-1].url||a[a.length-1].file_url))||u[u.length-1]; return typeof x==="string"?x:null; };
+  const plats=p=>{ const l=Array.isArray(p.platforms)?p.platforms:parseJ(p.platforms||"[]"); return (l.length?l:[p.platform]).filter(Boolean).map(x=>String(x).replace(/^./,c=>c.toUpperCase())).join(" · "); };
+  const fmt=d=>d?new Date(d).toLocaleDateString("en-US",{day:"numeric",month:"short"}):"";
+  const box={border:"1px solid #EEEEEE",borderRadius:12,padding:20,background:"#fff"};
+  const postList=(list,empty)=> list.length===0 ? <p style={{fontSize:13,color:"#757575",marginTop:10}}>{empty}</p> : list.map((p,i)=>{ const t=thumb(p); const st=clientVisStage(p.stage); return (
+    <div key={p.id} onClick={()=>setSel(p)} style={{display:"flex",alignItems:"center",gap:12,padding:"10px 0",borderTop:i?"1px solid #F3F3F3":"none",marginTop:i?0:10,cursor:"pointer"}}>
+      <div style={{width:40,height:40,borderRadius:8,flexShrink:0,background:t?`#F6F6F6 url("${t}") center/cover`:"#F3F3F3"}}/>
+      <div style={{flex:1,minWidth:0}}><p style={{fontSize:14,fontWeight:600,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{p.title}</p><p style={{fontSize:12,color:"#757575",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{plats(p)}{p.scheduled_date?` · ${fmt(p.scheduled_date)}`:""}</p></div>
+      <Badge label={stageLabel[st]||p.stage} color={stageColor[st]||"#888"} xs/>
+    </div>); });
+  const W = {
+    approvals: ()=> waiting.length===0 ? <div style={{...box,display:"flex",alignItems:"center",gap:12}}><span style={{width:8,height:8,borderRadius:99,background:"#05944F"}}/><span style={{fontSize:14}}>Nothing waiting for your approval.</span></div> : <div>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}><b style={{fontSize:17}}>Waiting for you · {waiting.length}</b>{waiting.length>4&&<button onClick={()=>setView("posts")} style={{fontSize:13,fontWeight:600}}>See all →</button>}</div>
+      <div style={{display:"grid",gridTemplateColumns:isMobile?"1fr":"repeat(auto-fill,minmax(240px,1fr))",gap:16}}>
+        {waiting.slice(0,4).map(p=>{ const t=thumb(p); return (
+          <div key={p.id} style={{border:"1px solid #EEEEEE",borderRadius:14,overflow:"hidden",background:"#fff",display:"flex",flexDirection:"column"}}>
+            <div onClick={()=>setSel(p)} style={{height:170,background:t?`#F6F6F6 url("${t}") center/cover no-repeat`:"#F6F6F6",cursor:"pointer"}}/>
+            <div style={{padding:14,display:"flex",flexDirection:"column",gap:4,flex:1}}>
+              <div style={{display:"flex",justifyContent:"space-between",gap:8}}><b style={{fontSize:14.5,fontWeight:600,lineHeight:1.3}}>{p.title}</b>{(p.scheduled_date||p.due_date)&&<span style={{fontSize:12,fontWeight:600,padding:"3px 9px",borderRadius:99,background:"#FFF3D9",color:"#8A5A00",whiteSpace:"nowrap",height:"fit-content"}}>{fmt(p.scheduled_date||p.due_date)}</span>}</div>
+              <p style={{fontSize:12,color:"#757575"}}>{plats(p)}</p>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginTop:"auto",paddingTop:6}}>
+                <button onClick={()=>setSel(p)} style={{height:40,borderRadius:8,background:"#EEEEEE",fontWeight:600,fontSize:13}}>Ask for change</button>
+                <button onClick={()=>setSel(p)} style={{height:40,borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:13}}>Approve</button>
+              </div></div></div>); })}
+      </div></div>,
+    stats: ()=> <div style={{display:"grid",gridTemplateColumns:isMobile?"repeat(2,1fr)":"repeat(4,1fr)",border:"1px solid #EEEEEE",borderRadius:12,overflow:"hidden",background:"#fff"}}>
+      {[["Waiting for you",dashStats.pendingApproval,"#FFC043"],["Scheduled",dashStats.scheduled,"#276EF1"],["Published",dashStats.published,"#05944F"],["Active projects",dashStats.activeProjects,"#000"]].map(([l,v,c],i)=>(
+        <div key={l} style={{padding:"16px 20px",borderLeft:(isMobile?i%2:i)?"1px solid #EEEEEE":"none",borderTop:isMobile&&i>1?"1px solid #EEEEEE":"none"}}><p style={{fontSize:13,color:"#757575",fontWeight:500,display:"flex",alignItems:"center",gap:7}}><span style={{width:7,height:7,borderRadius:99,background:c}}/>{l}</p><p style={{fontSize:28,fontWeight:700,letterSpacing:"-0.02em",marginTop:4}}>{v}</p></div>))}</div>,
+    performance: ()=> (integrations||[]).length>0 ? <ClientPerformanceTrend clientId={client.id} posts={allCPosts}/> : <div style={box}><b>Performance</b><p style={{fontSize:13,color:"#757575",marginTop:6}}>Connect your platforms to see results here.</p></div>,
+    upcoming: ()=> <div style={box}><div style={{display:"flex",justifyContent:"space-between"}}><b style={{fontSize:16}}>Coming up</b><button onClick={()=>setView("posts")} style={{fontSize:13,fontWeight:600,color:"#545454"}}>All content →</button></div>{postList(upcomingPosts.filter(p=>p.stage!=="client_approval"),"Nothing scheduled yet.")}</div>,
+    recent: ()=> <div style={box}><b style={{fontSize:16}}>Recently published</b>{postList(recentPublished,"Nothing published yet.")}</div>,
+    best: ()=> <BestPerformingPosts posts={allCPosts} onOpen={setSel}/>,
+    leads: ()=> <div style={box}><div style={{display:"flex",justifyContent:"space-between"}}><b style={{fontSize:16}}>Latest leads</b><button onClick={()=>setView("leads")} style={{fontSize:13,fontWeight:600,color:"#545454"}}>All leads →</button></div>
+      {clientLeads.length===0?<p style={{fontSize:13,color:"#757575",marginTop:10}}>No leads yet.</p>:[...clientLeads].sort((a,b)=>new Date(b.created_at||0)-new Date(a.created_at||0)).slice(0,5).map((l,i)=>(
+        <div key={l.id} style={{display:"flex",alignItems:"center",gap:12,padding:"10px 0",borderTop:i?"1px solid #F3F3F3":"none",marginTop:i?0:10}}>
+          <Avatar name={l.name||"?"} size={34} photoUrl={nbBrandAvatar(l.name||l.phone)}/>
+          <div style={{flex:1,minWidth:0}}><p style={{fontSize:14,fontWeight:600}}>{l.name||l.phone}</p><p style={{fontSize:12,color:"#757575"}}>{l.source||""}{l.created_at?` · ${fmt(l.created_at)}`:""}</p></div>
+          {l.phone&&<a href={`tel:${String(l.phone).replace(/\s/g,"")}`} onClick={e=>e.stopPropagation()} style={{fontSize:12,fontWeight:600,padding:"6px 12px",borderRadius:8,background:"#F3F3F3",color:"#000",textDecoration:"none"}}>Call</a>}
+        </div>))}</div>,
+  };
+  const hidden=Object.keys(PORTAL_WIDGETS).filter(k=>!order.includes(k));
+  const move=(from,to)=>{ if(from===to||from==null||to==null) return; const n=[...order]; const [x]=n.splice(from,1); n.splice(to,0,x); save(n); };
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:24,width:"100%"}}>
+      <div style={{display:"flex",alignItems:"flex-end",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
+        <div>
+          <p className="nb-keep" style={{fontSize:isMobile?28:36,fontWeight:700,letterSpacing:"-0.025em",lineHeight:1.1}}>Hi {first}</p>
+          <p style={{fontSize:15,color:"#757575",marginTop:6}}>{waiting.length?`${waiting.length} post${waiting.length!==1?"s":""} need${waiting.length===1?"s":""} your approval`:"You're all caught up. Nothing waiting for you."}</p>
+        </div>
+        <div style={{position:"relative"}}>
+          <button onClick={()=>setAddOpen(o=>!o)} disabled={!hidden.length} style={{height:40,padding:"0 14px",borderRadius:8,background:"#F3F3F3",fontWeight:600,fontSize:13,opacity:hidden.length?1:0.5}}>+ Add widget</button>
+          {addOpen&&hidden.length>0&&<div style={{position:"absolute",right:0,top:46,minWidth:220,background:"#fff",border:"1px solid #E2E2E2",borderRadius:10,padding:6,zIndex:50,boxShadow:"0 8px 24px rgba(0,0,0,0.08)"}}>
+            {hidden.map(k=><button key={k} onClick={()=>{ save([...order,k]); setAddOpen(false); }} style={{display:"block",width:"100%",textAlign:"left",padding:"9px 12px",borderRadius:6,fontSize:14}}>{PORTAL_WIDGETS[k]}</button>)}
+          </div>}
+        </div>
+      </div>
+      {order.map((k,idx)=>(
+        <div key={k} draggable onDragStart={e=>{ setDrag(idx); e.dataTransfer.effectAllowed="move"; }} onDragOver={e=>{ e.preventDefault(); setOver(idx); }} onDragEnd={()=>{ setDrag(null); setOver(null); }} onDrop={e=>{ e.preventDefault(); move(drag,idx); setDrag(null); setOver(null); }}
+          className="nb-widget" style={{position:"relative",opacity:drag===idx?0.4:1,outline:over===idx&&drag!==idx?"2px dashed #A6A6A6":"none",outlineOffset:4,borderRadius:14}}>
+          <div className="nb-widget-tools" style={{position:"absolute",top:-12,right:8,display:"flex",gap:4,zIndex:5}}>
+            <span title="Drag to move" style={{cursor:"grab",height:26,padding:"0 8px",borderRadius:6,background:"#fff",border:"1px solid #E2E2E2",fontSize:13,display:"flex",alignItems:"center"}}>⋮⋮</span>
+            <button title="Remove widget" onClick={()=>save(order.filter(x=>x!==k))} style={{height:26,width:26,borderRadius:6,background:"#fff",border:"1px solid #E2E2E2",fontSize:14}}>×</button>
+          </div>
+          {W[k]()}
+        </div>))}
+    </div>);
+}
 // Portal tabs (new design): a few main tabs, the rest under "More".
 function PortalTabs({items, view, setView}){
   const MAIN=["dashboard","posts","tasks","inbox","leads"];
@@ -26445,7 +26523,7 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
             {nbOn() ? <>
               <img src="/brand/socialflow/socialflow-wordmark-black.svg" alt="socialflow" style={{height:isMobile?18:22,width:"auto"}}/>
               <span style={{width:1,height:22,background:"#E2E2E2",margin:"0 4px"}}/>
-              <span style={{fontSize:isMobile?13:14,fontWeight:600,color:"#000",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:isMobile?140:260}}>{client.name}</span>
+              <span style={{fontSize:isMobile?13:14,fontWeight:600,color:"#000",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:isMobile?140:260,marginRight:isMobile?0:28}}>{client.name}</span>
             </> : <>
             <img src="/favicon.svg" width={32} height={32} style={{borderRadius:8,flexShrink:0}} alt="logo"/>
             <div>
@@ -26731,54 +26809,7 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
       <div style={{padding:isMobile?"16px 16px 80px":"32px 24px"}}>
 
         {/* DASHBOARD VIEW */}
-        {view==="dashboard"&&nbOn()&&(()=>{
-          const first=String(displayName||"").split(" ")[0];
-          const waiting=allCPosts.filter(p=>p.stage==="client_approval").sort((a,b)=>new Date(a.scheduled_date||a.due_date||0)-new Date(b.scheduled_date||b.due_date||0));
-          const thumb=p=>{ const u=Array.isArray(p.design_urls)?p.design_urls:parseJ(p.design_urls||"[]"); const a=Array.isArray(p.design_assets)?p.design_assets:parseJ(p.design_assets||"[]"); const x=(a[a.length-1]&&(a[a.length-1].url||a[a.length-1].file_url))||u[u.length-1]; return typeof x==="string"?x:null; };
-          const plats=p=>{ const l=Array.isArray(p.platforms)?p.platforms:parseJ(p.platforms||"[]"); return (l.length?l:[p.platform]).filter(Boolean).map(x=>String(x).replace(/^./,c=>c.toUpperCase())).join(" · "); };
-          const fmt=d=>d?new Date(d).toLocaleDateString("en-US",{day:"numeric",month:"short"}):"";
-          return (
-          <div style={{display:"flex",flexDirection:"column",gap:28,maxWidth:1200,margin:"0 auto"}}>
-            <div>
-              <p className="nb-keep" style={{fontSize:isMobile?28:36,fontWeight:700,letterSpacing:"-0.025em",lineHeight:1.1}}>Hi {first}</p>
-              <p style={{fontSize:15,color:"#757575",marginTop:6}}>{waiting.length?`${waiting.length} post${waiting.length!==1?"s":""} need${waiting.length===1?"s":""} your approval`:"You're all caught up. Nothing waiting for you."}</p>
-            </div>
-            {waiting.length>0&&<div>
-              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}><b style={{fontSize:17}}>Waiting for you</b>{waiting.length>3&&<button onClick={()=>setView("posts")} style={{fontSize:13,fontWeight:600}}>See all {waiting.length} →</button>}</div>
-              <div style={{display:"grid",gridTemplateColumns:isMobile?"1fr":"repeat(3,minmax(0,1fr))",gap:16}}>
-                {waiting.slice(0,3).map(p=>{ const t=thumb(p); return (
-                  <div key={p.id} style={{border:"1px solid #EEEEEE",borderRadius:14,overflow:"hidden",background:"#fff",display:"flex",flexDirection:"column"}}>
-                    <div onClick={()=>setSel(p)} style={{height:180,background:t?`#F6F6F6 url("${t}") center/cover no-repeat`:"#F6F6F6",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>{!t&&<img src="/brand/illustrations/v2/empty-posts.svg" alt="" style={{height:120,opacity:.9}}/>}</div>
-                    <div style={{padding:14,display:"flex",flexDirection:"column",gap:4,flex:1}}>
-                      <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"flex-start"}}><b style={{fontSize:14.5,lineHeight:1.3,fontWeight:600}}>{p.title}</b>{(p.scheduled_date||p.due_date)&&<span style={{fontSize:12,fontWeight:600,padding:"3px 9px",borderRadius:99,background:"#FFF3D9",color:"#8A5A00",whiteSpace:"nowrap"}}>{fmt(p.scheduled_date||p.due_date)}</span>}</div>
-                      <p style={{fontSize:12,color:"#757575"}}>{plats(p)}</p>
-                      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginTop:"auto",paddingTop:6}}>
-                        <button onClick={()=>setSel(p)} style={{height:40,borderRadius:8,background:"#EEEEEE",color:"#000",fontWeight:600,fontSize:13}}>Ask for change</button>
-                        <button onClick={()=>setSel(p)} style={{height:40,borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:13}}>Approve</button>
-                      </div>
-                    </div>
-                  </div>); })}
-              </div>
-            </div>}
-            <div style={{display:"grid",gridTemplateColumns:isMobile?"repeat(2,1fr)":"repeat(4,1fr)",border:"1px solid #EEEEEE",borderRadius:12,overflow:"hidden"}}>
-              {[["Waiting for you",dashStats.pendingApproval,"#FFC043"],["Scheduled",dashStats.scheduled,"#276EF1"],["Published",dashStats.published,"#05944F"],["Active projects",dashStats.activeProjects,"#000"]].map(([l,v,c],i)=>(
-                <div key={l} style={{padding:"16px 20px",borderLeft:(isMobile?i%2:i)?"1px solid #EEEEEE":"none",borderTop:isMobile&&i>1?"1px solid #EEEEEE":"none"}}><p style={{fontSize:13,color:"#757575",fontWeight:500,display:"flex",alignItems:"center",gap:7}}><span style={{width:7,height:7,borderRadius:99,background:c}}/>{l}</p><p style={{fontSize:28,fontWeight:700,letterSpacing:"-0.02em",marginTop:4}}>{v}</p></div>))}
-            </div>
-            {(integrations||[]).length>0&&<ClientPerformanceTrend clientId={client.id} posts={allCPosts}/>}
-            <div style={{display:"grid",gridTemplateColumns:"1fr",gap:16}}>
-              {[["Coming up",upcomingPosts.filter(p=>p.stage!=="client_approval"),"Nothing scheduled yet."]].map(([title,list,empty])=>(
-                <div key={title} style={{border:"1px solid #EEEEEE",borderRadius:12,padding:20}}>
-                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><b style={{fontSize:16}}>{title}</b><button onClick={()=>setView("posts")} style={{fontSize:13,fontWeight:600,color:"#545454"}}>All content →</button></div>
-                  {list.length===0&&<p style={{fontSize:13,color:"#757575",marginTop:10}}>{empty}</p>}
-                  {list.map((p,i)=>{ const t=thumb(p); const st=clientVisStage(p.stage); return (
-                    <div key={p.id} onClick={()=>setSel(p)} style={{display:"flex",alignItems:"center",gap:12,padding:"10px 0",borderTop:i?"1px solid #F3F3F3":"none",marginTop:i?0:10,cursor:"pointer"}}>
-                      <div style={{width:40,height:40,borderRadius:8,flexShrink:0,background:t?`#F6F6F6 url("${t}") center/cover`:"#F3F3F3"}}/>
-                      <div style={{flex:1,minWidth:0}}><p style={{fontSize:14,fontWeight:600,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{p.title}</p><p style={{fontSize:12,color:"#757575"}}>{plats(p)}{p.scheduled_date?` · ${fmt(p.scheduled_date)}`:""}</p></div>
-                      <Badge label={stageLabel[st]||p.stage} color={stageColor[st]||"#888"} xs/>
-                    </div>); })}
-                </div>))}
-            </div>
-          </div>); })()}
+        {view==="dashboard"&&nbOn()&&<PortalHome client={client} displayName={displayName} allCPosts={allCPosts} dashStats={dashStats} integrations={integrations} upcomingPosts={upcomingPosts} recentPublished={recentPublished} clientLeads={clientLeads} setSel={setSel} setView={setView} stageLabel={stageLabel} stageColor={stageColor} clientVisStage={clientVisStage} isMobile={isMobile}/>}
         {view==="dashboard"&&!nbOn()&&(
           <div style={{display:"flex",flexDirection:"column",gap:20}}>
             <div>
