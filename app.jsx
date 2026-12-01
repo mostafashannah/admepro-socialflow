@@ -53266,7 +53266,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   const [phase,setPhase]=useState("listening"); // listening | thinking | speaking | idle
   const [heard,setHeard]=useState("");
   const [lang,setLang]=useState(()=>{try{return localStorage.getItem("sf_voice_lang")||"en-US";}catch(e){return "en-US";}});
-  const sendRef=useRef(onSend); sendRef.current=onSend; const phaseRef=useRef("listening"); phaseRef.current=phase;
+  const missRef=useRef(0); const messagesRef=useRef(messages); messagesRef.current=messages; const sendRef=useRef(onSend); sendRef.current=onSend; const phaseRef=useRef("listening"); phaseRef.current=phase;
   const audioRef=useRef(null); const recRef=useRef(null), lastBotRef=useRef(null), aliveRef=useRef(true), mediaRef=useRef(null);
   const SR = typeof window!=="undefined" && (window.SpeechRecognition||window.webkitSpeechRecognition);
   const botKey=(ms)=>{ const b=(ms||[]).filter(m=>m.role!=="user"); const l=b[b.length-1]; return b.length+"|"+String(l?.content||"").slice(0,60); };
@@ -53279,8 +53279,8 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
       const r=new SR(); recRef.current=r; r.lang=lang; r.interimResults=true; r.continuous=true;
       let finalText=""; let silT=null; const arm=()=>{ clearTimeout(silT); silT=setTimeout(()=>{ try{r.stop();}catch(e){} }, 1600); };
       r.onresult=(e)=>{ let t=""; for(let i=0;i<e.results.length;i++){ t+=e.results[i][0].transcript; } finalText=t; setHeard(t); arm(); };
-      r.onerror=()=>{ setPhase("idle"); };
-      r.onend=()=>{ const t=finalText.trim(); if(!aliveRef.current) return; if(t){ setPhase("thinking"); sendRef.current(t); } else setPhase("idle"); };
+      r.onerror=(e)=>{ if(e&&e.error==="aborted") return; };
+      r.onend=()=>{ const t=finalText.trim(); if(!aliveRef.current) return; if(t){ missRef.current=0; setPhase("thinking"); sendRef.current(t); } else askAgain(); };
       try{ r.start(); }catch(e){ setPhase("idle"); }
     } else {
       // Fallback: record ~8s and transcribe on the server.
@@ -53293,6 +53293,12 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
         mr.start(); setTimeout(()=>{ try{ mr.state==="recording"&&mr.stop(); }catch(e){} }, 8000);
       }).catch(()=>setPhase("idle"));
     }
+  };
+  const askAgain=()=>{
+    if(!aliveRef.current) return;
+    if(missRef.current>=2){ missRef.current=0; setPhase("idle"); return; }
+    missRef.current++;
+    speak(lang.startsWith("ar")?"معلش مسمعتكش كويس، ممكن تقول تاني؟":"Sorry, I didn't catch that. Can you say it again?");
   };
   const speak=(text)=>{
     const t=clean(text); if(!t||!window.speechSynthesis){ listen(); return; }
@@ -53321,7 +53327,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     const k=botKey(messages);
     if(k!==lastBotRef.current){ lastBotRef.current=k; const last=[...(messages||[])].reverse().find(m=>m.role!=="user"); if(last&&phaseRef.current==="thinking") speak(last.content); }
   },[messages,typing]);
-  useEffect(()=>{ if(phase!=="thinking") return; const t=setTimeout(()=>{ if(phaseRef.current==="thinking") setPhase("idle"); },45000); return ()=>clearTimeout(t); },[phase]);
+  useEffect(()=>{ if(phase!=="thinking") return; const t=setTimeout(()=>{ if(phaseRef.current==="thinking"){ lastBotRef.current=botKey(messagesRef.current); speak(lang.startsWith("ar")?"معلش اتأخرت، تحب تسألني تاني؟":"Sorry, that took too long. Want to ask again?"); } },30000); return ()=>clearTimeout(t); },[phase]);
   // Live mic level → voice-wave bars that move only while you speak.
   const [level,setLevel]=useState(0);
   useEffect(()=>{
@@ -54277,7 +54283,7 @@ RULES:
 
       const aiPrefs = getAIPrefs();
       const {d, model:usedModel} = await callProModel(m => ({
-        model:m, max_tokens:speedTokens(aiPrefs.speed,16000), system:sysPrompt, messages:apiHistory, tools:[{type:"web_search_20250305", name:"web_search", max_uses:3}],
+        model:m, max_tokens:window.__sfVoiceModeOn?700:speedTokens(aiPrefs.speed,16000), system:sysPrompt, messages:apiHistory, ...(window.__sfVoiceModeOn?{}:{tools:[{type:"web_search_20250305", name:"web_search", max_uses:3}]}),
       }), aiPrefs);
       trackAIUsage(d.usage, usedModel); setLastModelUsed(usedModel);
       const botText = (d.content?.map(b=>b.text||"").join("")||"").trim() || "I'm not sure — could you rephrase?";
