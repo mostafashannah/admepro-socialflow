@@ -3820,6 +3820,14 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
+.nb-tlb{background-image:none!important;box-shadow:none!important;border:1px solid transparent!important;border-left-width:4px!important}
+.nb-tlb[data-tone="blue"]{background:#E9F0FE!important;border-color:#C9DAFB!important;border-left-color:#276EF1!important}
+.nb-tlb[data-tone="green"]{background:#E6F2EC!important;border-color:#C5E2D2!important;border-left-color:#05944F!important}
+.nb-tlb[data-tone="red"]{background:#FDE8E5!important;border-color:#F7C8C1!important;border-left-color:#E11900!important}
+.nb-tlb[data-tone="amber"]{background:#FFF3D9!important;border-color:#FBE0A6!important;border-left-color:#FFC043!important}
+.nb-tlb,.nb-tlb *{color:#000!important}
+.nb-tlb span+span,.nb-tlb div>span:not(:first-child){color:#545454!important}
+.nb-tail{opacity:.45}
 [style*="background: rgb(168, 85, 247)"],[style*="background-color: rgb(168, 85, 247)"]{background-color:#276EF1!important}[style*="background: rgba(168, 85, 247,"]{background-color:#E9F0FE!important}[style^="color: rgb(168, 85, 247)"],[style*="; color: rgb(168, 85, 247)"]{color:#276EF1!important}
 [style*="background: rgb(124, 58, 237)"],[style*="background-color: rgb(124, 58, 237)"]{background-color:#276EF1!important}[style*="background: rgba(124, 58, 237,"]{background-color:#E9F0FE!important}[style^="color: rgb(124, 58, 237)"],[style*="; color: rgb(124, 58, 237)"]{color:#276EF1!important}
 [style*="background: rgb(147, 51, 234)"],[style*="background-color: rgb(147, 51, 234)"]{background-color:#276EF1!important}[style*="background: rgba(147, 51, 234,"]{background-color:#E9F0FE!important}[style^="color: rgb(147, 51, 234)"],[style*="; color: rgb(147, 51, 234)"]{color:#276EF1!important}
@@ -45575,7 +45583,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                           setCopiedTask({postId:post.id, durationMins: slot.end_mins-slot.start_mins});
                           setToast(` "${post.title}" copied — right-click a free slot (any day) to move it there`);
                         }:undefined}
-                        style={{...(post?.projected?{opacity:0.55,outline:"2px dashed rgba(255,255,255,0.7)",outlineOffset:-3}:{}),position:"absolute",zIndex:2,left:`${leftPct}%`,width:`${_pastDayStretch?_stretchedPct:widthPct}%`,top:slot.lane*(laneH+3)+3,height:laneH-6,background:(post?.leader_review_status==="pending"&&!slot.completed_today&&!slot.snapshot&&!slot.ghost)?"#eab308":slot.overdue?"#ef4444":slot.completed_today?"#22c55e":(stage?.color||"var(--accent)"),borderRadius:8,backgroundImage:"linear-gradient(180deg, rgba(255,255,255,0.16), rgba(0,0,0,0.08))",boxShadow:slot.overdue?"0 0 0 1.5px #b91c1c inset, 0 2px 6px rgba(0,0,0,0.2)":"0 2px 6px rgba(0,0,0,0.18)",cursor:post?(canMove?"grab":"pointer"):"default",display:"flex",flexDirection:"column",justifyContent:"center",overflow:"hidden",padding:"0 8px"}}>
+                        data-tone={(post?.leader_review_status==="pending"&&!slot.completed_today&&!slot.snapshot&&!slot.ghost)?"amber":slot.overdue?"red":slot.completed_today?"green":"blue"} className="nb-tlb" style={{...(post?.projected?{opacity:0.55,outline:"2px dashed rgba(255,255,255,0.7)",outlineOffset:-3}:{}),position:"absolute",zIndex:2,left:`${leftPct}%`,width:`${_pastDayStretch?_stretchedPct:widthPct}%`,top:slot.lane*(laneH+3)+3,height:laneH-6,background:(post?.leader_review_status==="pending"&&!slot.completed_today&&!slot.snapshot&&!slot.ghost)?"#eab308":slot.overdue?"#ef4444":slot.completed_today?"#22c55e":(stage?.color||"var(--accent)"),borderRadius:8,backgroundImage:"linear-gradient(180deg, rgba(255,255,255,0.16), rgba(0,0,0,0.08))",boxShadow:slot.overdue?"0 0 0 1.5px #b91c1c inset, 0 2px 6px rgba(0,0,0,0.2)":"0 2px 6px rgba(0,0,0,0.18)",cursor:post?(canMove?"grab":"pointer"):"default",display:"flex",flexDirection:"column",justifyContent:"center",overflow:"hidden",padding:"0 8px"}}>
                         <div style={{display:"flex",alignItems:"center",gap:6,minWidth:0}}>
                           {post&&<TaskThumb post={post} team={team} size={34}/>}
                           <div style={{display:"flex",flexDirection:"column",minWidth:0,flex:1,lineHeight:1.2,gap:2}}>
@@ -45585,7 +45593,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                           </div>
                         </div>
                       </div>
-                      {_tailW>0 && !_pastDayStretch && <div title={`Delay since the due time (${slot.end_time})`} style={{position:"absolute",left:`${(_tailStart-WORKING_START*60)/WORKING_MINS*100}%`,width:`${_tailW}%`,top:slot.lane*(laneH+3)+3,height:laneH-6,borderRadius:"0 8px 8px 0",background:"repeating-linear-gradient(135deg, rgba(220,38,38,0.35) 0, rgba(220,38,38,0.35) 6px, rgba(220,38,38,0.15) 6px, rgba(220,38,38,0.15) 12px)",border:"1px dashed #dc2626",borderLeft:"none",pointerEvents:"none",zIndex:1}}/>}
+                      {_tailW>0 && !_pastDayStretch && <div className="nb-tail" title={`Delay since the due time (${slot.end_time})`} style={{position:"absolute",left:`${(_tailStart-WORKING_START*60)/WORKING_MINS*100}%`,width:`${_tailW}%`,top:slot.lane*(laneH+3)+3,height:laneH-6,borderRadius:"0 8px 8px 0",background:"repeating-linear-gradient(135deg, rgba(220,38,38,0.35) 0, rgba(220,38,38,0.35) 6px, rgba(220,38,38,0.15) 6px, rgba(220,38,38,0.15) 12px)",border:"1px dashed #dc2626",borderLeft:"none",pointerEvents:"none",zIndex:1}}/>}
                       </React.Fragment>
                     );
                   })}
