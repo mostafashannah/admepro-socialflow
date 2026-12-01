@@ -3819,6 +3819,7 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
+[aria-label="New Client"],[aria-label="New Project"],[aria-label="Add Lead"],[aria-label="New Subscription"],[aria-label="New Invoice"],[aria-label="Add Transaction"],[aria-label="New Template"]{position:absolute!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important;overflow:hidden!important}
 img[src="/favicon.svg"]{content:url(/brand/socialflow/socialflow-icon.svg);border-radius:0!important}
 [style*="background: rgb(16, 185, 129)"],[style*="background-color: rgb(16, 185, 129)"],[style*="background: rgb(34, 197, 94)"],[style*="background-color: rgb(34, 197, 94)"],[style*="background: rgb(22, 163, 74)"],[style*="background-color: rgb(22, 163, 74)"],[style*="background: rgb(5, 150, 105)"],[style*="background-color: rgb(5, 150, 105)"]{background-color:#05944F!important}
 [style^="color: rgb(16, 185, 129)"],[style*="; color: rgb(16, 185, 129)"],[style^="color: rgb(34, 197, 94)"],[style*="; color: rgb(34, 197, 94)"],[style^="color: rgb(22, 163, 74)"],[style*="; color: rgb(22, 163, 74)"],[style^="color: rgb(5, 150, 105)"],[style*="; color: rgb(5, 150, 105)"]{color:#05944F!important}
@@ -59199,7 +59200,10 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
 
                 {nbOn()&&!isMobile&&<>
                   <button onClick={()=>{ window.__sfProList=true; if(page==="home") window.dispatchEvent(new Event("sf-pro-list")); else {setPage("home");setSelectedClientId(null);} }} style={{height:40,padding:"0 16px",borderRadius:8,background:"#EEEEEE",color:"#000",fontWeight:600,fontSize:14,whiteSpace:"nowrap"}}>Ask Pro</button>
-                  <button onClick={()=>{ window.__sfNewPost=true; if(page==="tasks") window.dispatchEvent(new Event("sf-new-post")); else {setPage("tasks");setSelectedClientId(null);} }} style={{height:40,padding:"0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14,whiteSpace:"nowrap",margin:"0 6px"}}>+ New post</button>
+                  {(()=>{ const NBADD={clients:["+ New client","New Client"],projects:["+ New project","New Project"],leads:["+ Add lead","Add Lead"],growth:["+ Add lead","Add Lead"],subscriptions:["+ New subscription","New Subscription"],invoices:["+ New invoice","New Invoice"],finance:["+ Add transaction","Add Transaction"],templates:["+ New template","New Template"]};
+                    const cfg=NBADD[page];
+                    const click=()=>{ if(cfg){ const el=document.querySelector(`[aria-label="${cfg[1]}"]`); if(el){ el.click(); return; } } window.__sfNewPost=true; if(page==="tasks") window.dispatchEvent(new Event("sf-new-post")); else {setPage("tasks");setSelectedClientId(null);} };
+                    return <button onClick={click} style={{height:40,padding:"0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14,whiteSpace:"nowrap",margin:"0 6px"}}>{cfg?cfg[0]:"+ New post"}</button>; })()}
                 </>}
                 {/* Notifications dropdown */}
                 <NotifBell notifications={data.notifications} currentUser={currentUser} onNavigate={setPage} circle={isMobile}/>
