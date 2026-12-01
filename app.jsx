@@ -53308,7 +53308,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
       fetch(window.location.origin+"/tts.php",{method:"POST",headers:{"Content-Type":"application/json","apikey":SB_KEY},body:JSON.stringify({text:t,gender:genderRef.current})})
         .then(r=>{ if(!r.ok) throw 0; return r.blob(); })
         .then(b=>{ if(!aliveRef.current) return; const a=window.__sfVoiceAudio||new Audio(); window.__sfVoiceAudio=a; audioRef.current=a;
-          a.src=URL.createObjectURL(b); a.playbackRate=1.5; a.defaultPlaybackRate=1.5; try{a.preservesPitch=true;}catch(e){} a.onended=()=>{ if(aliveRef.current) listen(); }; a.onerror=()=>{ if(aliveRef.current) setPhase("idle"); };
+          a.src=URL.createObjectURL(b); a.playbackRate=rateRef.current; a.defaultPlaybackRate=rateRef.current; try{a.preservesPitch=true;}catch(e){} a.onended=()=>{ if(aliveRef.current) listen(); }; a.onerror=()=>{ if(aliveRef.current) setPhase("idle"); };
           a.play().catch(()=>browserSpeak(t)); })
         .catch(()=>browserSpeak(t));
       return;
@@ -53316,7 +53316,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     browserSpeak(t);
   };
   const browserSpeak=(t)=>{
-    const u=new SpeechSynthesisUtterance(t); u.rate=1.5; const ar=/[؀-ۿ]/.test(t); u.lang=ar?"ar-EG":"en-US";
+    const u=new SpeechSynthesisUtterance(t); u.rate=rateRef.current; const ar=/[؀-ۿ]/.test(t); u.lang=ar?"ar-EG":"en-US";
     const vs=(window.speechSynthesis.getVoices()||[]).filter(x=>x.lang&&x.lang.toLowerCase().startsWith(ar?"ar":"en"));
     const male=/male|daniel|alex|fred|aaron|arthur|rishi|tarik|maged|majed|hamed|naayf|david|mark|guy|george/i, fem=/female|samantha|karen|victoria|moira|tessa|zira|susan|laila|mariam|salma|hoda|zariyah|aria|jenny|serena/i;
     const want=genderRef.current==="male"?male:fem;
@@ -53353,6 +53353,8 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
       <div style={{position:"absolute",top:"calc(env(safe-area-inset-top) + 18px)",left:20,right:20,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
         <div style={{display:"flex",gap:6}}>
           {[["female","♀"],["male","♂"]].map(([k,l])=><button key={k} title={k==="male"?"Male voice":"Female voice"} onClick={()=>{setGender(k);try{localStorage.setItem("sf_voice_gender",k);}catch(e){}}} style={{padding:"6px 12px",borderRadius:99,border:"1px solid var(--border)",background:gender===k?"var(--text)":"transparent",color:gender===k?"var(--bg)":"var(--text)",fontSize:13,fontWeight:600,cursor:"pointer"}}>{l} {k==="male"?"Male":"Female"}</button>)}
+          <span style={{width:8}}/>
+          <button title="Speaking speed" onClick={()=>{ const steps=[1,1.25,1.5,1.75,2]; const n=steps[(steps.indexOf(rate)+1)%steps.length]; setRate(n); try{localStorage.setItem("sf_voice_rate",String(n));}catch(e){} try{ if(audioRef.current) audioRef.current.playbackRate=n; }catch(e){} }} style={{padding:"6px 12px",borderRadius:99,border:"1px solid var(--border)",background:"transparent",color:"var(--text)",fontSize:13,fontWeight:600,cursor:"pointer"}}>{rate}×</button>
           <span style={{width:8}}/>
           {[["en-US","EN"],["ar-EG","عربي"]].map(([k,l])=><button key={k} onClick={()=>{setLang(k);try{localStorage.setItem("sf_voice_lang",k);}catch(e){}}} style={{padding:"6px 12px",borderRadius:99,border:"1px solid var(--border)",background:lang===k?"var(--text)":"transparent",color:lang===k?"var(--bg)":"var(--text)",fontSize:12,fontWeight:600,cursor:"pointer"}}>{l}</button>)}
         </div>
