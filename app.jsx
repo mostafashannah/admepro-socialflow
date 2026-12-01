@@ -26685,26 +26685,27 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
               <div style={{display:"grid",gridTemplateColumns:isMobile?"1fr":"repeat(3,minmax(0,1fr))",gap:16}}>
                 {waiting.slice(0,3).map(p=>{ const t=thumb(p); return (
                   <div key={p.id} style={{border:"1px solid #EEEEEE",borderRadius:14,overflow:"hidden",background:"#fff",display:"flex",flexDirection:"column"}}>
-                    <div onClick={()=>setSel(p)} style={{height:200,background:t?`#F6F6F6 url("${t}") center/cover no-repeat`:"#F6F6F6",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>{!t&&<img src="/brand/illustrations/v2/empty-posts.svg" alt="" style={{height:120,opacity:.9}}/>}</div>
-                    <div style={{padding:16,display:"flex",flexDirection:"column",gap:6,flex:1}}>
-                      <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"flex-start"}}><b style={{fontSize:15,lineHeight:1.3}}>{p.title}</b>{(p.scheduled_date||p.due_date)&&<span style={{fontSize:12,fontWeight:600,padding:"3px 9px",borderRadius:99,background:"#FFF3D9",color:"#8A5A00",whiteSpace:"nowrap"}}>{fmt(p.scheduled_date||p.due_date)}</span>}</div>
-                      {p.caption&&<p style={{fontSize:13,color:"#545454",lineHeight:1.5,display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical",overflow:"hidden"}}>{p.caption}</p>}
+                    <div onClick={()=>setSel(p)} style={{height:180,background:t?`#F6F6F6 url("${t}") center/cover no-repeat`:"#F6F6F6",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}>{!t&&<img src="/brand/illustrations/v2/empty-posts.svg" alt="" style={{height:120,opacity:.9}}/>}</div>
+                    <div style={{padding:14,display:"flex",flexDirection:"column",gap:4,flex:1}}>
+                      <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"flex-start"}}><b style={{fontSize:14.5,lineHeight:1.3,fontWeight:600}}>{p.title}</b>{(p.scheduled_date||p.due_date)&&<span style={{fontSize:12,fontWeight:600,padding:"3px 9px",borderRadius:99,background:"#FFF3D9",color:"#8A5A00",whiteSpace:"nowrap"}}>{fmt(p.scheduled_date||p.due_date)}</span>}</div>
                       <p style={{fontSize:12,color:"#757575"}}>{plats(p)}</p>
-                      <button onClick={()=>setSel(p)} style={{marginTop:"auto",height:42,borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14}}>Review &amp; approve</button>
+                      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginTop:"auto",paddingTop:6}}>
+                        <button onClick={()=>setSel(p)} style={{height:40,borderRadius:8,background:"#EEEEEE",color:"#000",fontWeight:600,fontSize:13}}>Ask for change</button>
+                        <button onClick={()=>setSel(p)} style={{height:40,borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:13}}>Approve</button>
+                      </div>
                     </div>
                   </div>); })}
               </div>
             </div>}
             <div style={{display:"grid",gridTemplateColumns:isMobile?"repeat(2,1fr)":"repeat(4,1fr)",border:"1px solid #EEEEEE",borderRadius:12,overflow:"hidden"}}>
-              {[["Active projects",dashStats.activeProjects],["Scheduled",dashStats.scheduled],["Published",dashStats.published],["Total content",dashStats.totalPosts]].map(([l,v],i)=>(
-                <div key={l} style={{padding:"16px 20px",borderLeft:(isMobile?i%2:i)?"1px solid #EEEEEE":"none",borderTop:isMobile&&i>1?"1px solid #EEEEEE":"none"}}><p style={{fontSize:13,color:"#757575",fontWeight:500}}>{l}</p><p style={{fontSize:28,fontWeight:700,letterSpacing:"-0.02em",marginTop:4}}>{v}</p></div>))}
+              {[["Waiting for you",dashStats.pendingApproval,"#FFC043"],["Scheduled",dashStats.scheduled,"#276EF1"],["Published",dashStats.published,"#05944F"],["Active projects",dashStats.activeProjects,"#000"]].map(([l,v,c],i)=>(
+                <div key={l} style={{padding:"16px 20px",borderLeft:(isMobile?i%2:i)?"1px solid #EEEEEE":"none",borderTop:isMobile&&i>1?"1px solid #EEEEEE":"none"}}><p style={{fontSize:13,color:"#757575",fontWeight:500,display:"flex",alignItems:"center",gap:7}}><span style={{width:7,height:7,borderRadius:99,background:c}}/>{l}</p><p style={{fontSize:28,fontWeight:700,letterSpacing:"-0.02em",marginTop:4}}>{v}</p></div>))}
             </div>
             {(integrations||[]).length>0&&<ClientPerformanceTrend clientId={client.id} posts={allCPosts}/>}
-            <BestPerformingPosts posts={allCPosts} onOpen={setSel}/>
-            <div style={{display:"grid",gridTemplateColumns:isMobile?"1fr":"1fr 1fr",gap:16}}>
-              {[["Coming up",upcomingPosts,"Nothing scheduled yet."],["Recently published",recentPublished,"Nothing published yet."]].map(([title,list,empty])=>(
+            <div style={{display:"grid",gridTemplateColumns:"1fr",gap:16}}>
+              {[["Coming up",upcomingPosts.filter(p=>p.stage!=="client_approval"),"Nothing scheduled yet."]].map(([title,list,empty])=>(
                 <div key={title} style={{border:"1px solid #EEEEEE",borderRadius:12,padding:20}}>
-                  <b style={{fontSize:16}}>{title}</b>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><b style={{fontSize:16}}>{title}</b><button onClick={()=>setView("posts")} style={{fontSize:13,fontWeight:600,color:"#545454"}}>All content →</button></div>
                   {list.length===0&&<p style={{fontSize:13,color:"#757575",marginTop:10}}>{empty}</p>}
                   {list.map((p,i)=>{ const t=thumb(p); const st=clientVisStage(p.stage); return (
                     <div key={p.id} onClick={()=>setSel(p)} style={{display:"flex",alignItems:"center",gap:12,padding:"10px 0",borderTop:i?"1px solid #F3F3F3":"none",marginTop:i?0:10,cursor:"pointer"}}>
