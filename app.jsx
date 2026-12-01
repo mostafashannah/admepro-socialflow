@@ -11778,8 +11778,8 @@ function AdminControlCenter({data, setPage, onDecideLeaveRequest, onOpenPost, on
     const ok = ints.filter(i=>i.status==="active"&&i.last_run_status!=="error").length, bad = ints.length-ok;
     const daysSince = last ? Math.floor((Date.now()-new Date(last+"T12:00:00"))/864e5) : null;
     const flag = next7===0 ? "Nothing scheduled next 7 days" : daysSince!=null && daysSince>7 ? `No post for ${daysSince} days` : bad ? "Platform connection failing" : null;
-    return {c, pubM, next7, last, ok, bad, flag};
-  }).sort((a,b)=>(b.flag?1:0)-(a.flag?1:0)||b.pubM-a.pubM);
+    return {c, pubM, next7, last, ok, bad, flag, connected: ints.length>0};
+  }).filter(h=>h.connected).sort((a,b)=>(b.flag?1:0)-(a.flag?1:0)||b.pubM-a.pubM);
   // ── UI helpers
   const card = {background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,padding:18,minWidth:0};
   const head = (t, sub, icon, grad, right) => (
