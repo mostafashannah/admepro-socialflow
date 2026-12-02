@@ -3820,6 +3820,7 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
+@media (max-width:760px){.sf-member-page{padding:14px 12px!important}.sf-member-page [style*="grid-template-columns"]{grid-template-columns:1fr!important}.sf-member-page .sf-mrow{gap:12px;align-items:baseline}.sf-member-page .sf-mrow-l{flex:0 0 42%;min-width:0}.sf-member-page .sf-mrow-v{flex:1;min-width:0;text-align:right;word-break:break-word}}
 @media(max-width:768px){
   .main-content{padding-bottom:calc(76px + env(safe-area-inset-bottom))!important}
   .main-content.mc-scroll{padding-top:6px!important}
@@ -24235,14 +24236,14 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
     });
   },[member.source_application_id]);
   const row = (label,value) => value==null||value===""?null:(
-    <div style={{display:"flex",justifyContent:"space-between",padding:"9px 0",borderBottom:"1px solid var(--border)"}}>
-      <span style={{fontSize:12,color:"var(--text2)"}}>{label}</span>
-      <span style={{fontSize:13,fontWeight:600,color:"var(--text)"}}>{value}</span>
+    <div className="sf-mrow" style={{display:"flex",justifyContent:"space-between",padding:"9px 0",borderBottom:"1px solid var(--border)"}}>
+      <span className="sf-mrow-l" style={{fontSize:12,color:"var(--text2)"}}>{label}</span>
+      <span className="sf-mrow-v" style={{fontSize:13,fontWeight:600,color:"var(--text)"}}>{value}</span>
     </div>
   );
 
   return (
-    <div style={{padding:"24px",width:"100%",display:"flex",flexDirection:"column",gap:16}} className="fade-in">
+    <div style={{padding:"24px",width:"100%",display:"flex",flexDirection:"column",gap:16}} className="fade-in sf-member-page">
       {onBack&&(
         <button onClick={onBack} style={{display:"flex",alignItems:"center",gap:6,fontSize:13,fontWeight:700,color:"var(--text2)",background:"none",border:"none",cursor:"pointer",width:"fit-content"}}>
           <Ico d={Icons.chevL} size={15} stroke="var(--text2)"/> Back to Team Members
