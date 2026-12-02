@@ -22374,7 +22374,7 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
           {(team||[]).filter(m=>(m.status||"active")===memberStatusFilter).map(m=>(
             <div key={m.id} onClick={()=>setViewingMember(m)} data-clickable style={{background:"var(--surface)",borderRadius:12,padding:"14px 18px",display:"flex",alignItems:"center",gap:14,border:"1px solid var(--border)",cursor:"pointer",...(umMobile?{flexWrap:"wrap",padding:"12px 14px",gap:"8px 12px"}:{})}}>
               <div style={{width:40,height:40,borderRadius:"50%",background:"var(--accent)",display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontWeight:700,fontSize:15,flexShrink:0,overflow:"hidden"}}>
-                {m.avatar_url?<img src={m.avatar_url} style={{width:"100%",height:"100%",objectFit:"cover"}} alt=""/>:m.name?.[0]?.toUpperCase()||"?"}
+                <img src={m.avatar_url||nbPhotoFor(m.name)||nbBrandAvatar(m.name)} style={{width:"100%",height:"100%",objectFit:"cover"}} alt="" onError={e=>{e.currentTarget.src=nbBrandAvatar(m.name);}}/>
               </div>
               <div style={{flex:1,...(umMobile?{minWidth:0,flexBasis:"calc(100% - 56px)"}:{})}}>
                 <div style={{fontWeight:600,fontSize:14,color:"var(--text)"}}>{m.name}</div>
