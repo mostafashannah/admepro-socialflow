@@ -50308,7 +50308,7 @@ ${publishedLib?`▼ PUBLISHED CONTENT LIBRARY (what actually went live — full 
 ${docSearchBlock}`.trim();
   }).join("\n\n");
 
-  const teamList = allTeam.slice(0,20).map(m=>`- ${m.name} <${m.email}> [${m.role}]`).join("\n");
+  const teamList = allTeam.slice(0,40).map(m=>`- ${m.name} <${m.email}> [${m.role}] — ${m.status==="inactive"?"NOT ACTIVE (left / not on payroll — exclude from salaries, payroll and workload)":"ACTIVE"}`).join("\n") + `\nActive members: ${allTeam.filter(m=>m.status!=="inactive").length}, not active: ${allTeam.filter(m=>m.status==="inactive").length}. Payroll, salary totals and workload count ACTIVE members only.`;
   const projList = activeProj.slice(0,20).map(p=>`- ${p.title||p.name} (id:${p.id}, client:${p.client_name})`).join("\n");
 
   // ── Permission-gated data blocks — each area only enters Pro's context if
@@ -50393,7 +50393,7 @@ Top candidates by AI score: ${apps.filter(a=>a.ai_score!=null).sort((a,b)=>(b.ai
 Pending leave/WFH requests: ${pendingLeaves.length} (${pendingLeaves.slice(0,10).map(l=>`[id:${l.id}] ${l.member_name||l.member_email}: ${l.type||"leave"} ${l.start_date||"?"}→${l.end_date||"?"}${l.reason?` — ${String(l.reason).slice(0,80)}`:""}`).join(" ; ")||"none"})${can("hr.approve_leave")?`\nYou CAN approve or reject these. When the user asks, emit: [ACTION:{"action":"decide_leave_request","request_id":"<id>","member_name":"<name>","decision":"approve or reject","note":"(optional)"}] (add "all":true to decide every matching request). Never say you cannot approve requests.`:""}`;
   }
   if(can("hr.view_salary")) {
-    hrBlock += `\nSalaries (confidential — only share with users who can see salaries): ${allTeam.filter(m=>m.salary).map(m=>`${m.name}: ${m.salary}`).join(" ; ")||"none recorded"}`;
+    hrBlock += `\nSalaries (confidential — only share with users who can see salaries; ACTIVE members only): ${allTeam.filter(m=>m.salary&&m.status!=="inactive").map(m=>`${m.name}: ${m.salary}`).join(" ; ")||"none recorded"} | Total active payroll: ${allTeam.filter(m=>m.status!=="inactive").reduce((s,m)=>s+(Number(m.salary)||0),0)}\nNot active (no salary): ${allTeam.filter(m=>m.status==="inactive").map(m=>m.name).join(", ")||"none"}`;
   }
 
   return `${persona.intro}

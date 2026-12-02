@@ -2229,8 +2229,9 @@ ${re?`\u25BC PUBLISHED CONTENT LIBRARY (what actually went live \u2014 full capt
 ${re}`:""}
 ${Fe}`.trim()}).join(`
 
-`),$=p.slice(0,20).map(C=>`- ${C.name} <${C.email}> [${C.role}]`).join(`
-`),I=y.slice(0,20).map(C=>`- ${C.title||C.name} (id:${C.id}, client:${C.client_name})`).join(`
+`),$=p.slice(0,40).map(C=>`- ${C.name} <${C.email}> [${C.role}] \u2014 ${C.status==="inactive"?"NOT ACTIVE (left / not on payroll \u2014 exclude from salaries, payroll and workload)":"ACTIVE"}`).join(`
+`)+`
+Active members: ${p.filter(C=>C.status!=="inactive").length}, not active: ${p.filter(C=>C.status==="inactive").length}. Payroll, salary totals and workload count ACTIVE members only.`,I=y.slice(0,20).map(C=>`- ${C.title||C.name} (id:${C.id}, client:${C.client_name})`).join(`
 `),W=buildRolePermsMap(r==null?void 0:r.rolePermissions),O=t(C=>hasPerm(e,W,C),"can"),B=O("crm.leads"),H=B?b:[],D=H.slice(0,40).map(C=>`- ${C.name||"(no name)"} | phone:${C.phone||"-"} | status:${C.status||"new"} | source:${C.source||"-"}${C.client_name?` | client:${C.client_name}`:""}`).join(`
 `),j=O("finance.full"),V=O("finance.quotes")||j;let A="";if(j){const C=(r==null?void 0:r.invoices)||[],X=(r==null?void 0:r.expenses)||[],Z=(r==null?void 0:r.subscriptions)||[],se=C.filter(Se=>!["paid"].includes(Se.status)),ne=new Date().toISOString().slice(0,10),q=ne.slice(0,7),G=t(Se=>(Se.type||"out")==="in","isIn"),F=X.filter(G),Q=X.filter(Se=>!G(Se)),re=F.filter(Se=>(Se.date||"").startsWith(q)),te=Q.filter(Se=>(Se.date||"").startsWith(q)),ye=F.filter(Se=>Se.date===ne),xe=Q.filter(Se=>Se.date===ne),Ne=t((Se,Ge)=>Se.reduce((De,Fe)=>De+(Number(Fe[Ge])||0),0),"sumBy"),Ue=t(Se=>`- ${Se.date||"?"} | ${Se.description||Se.category||"?"} | ${Se.currency||""} ${Se.amount||0} | ${Se.category||"-"}${Se.client_name?` | ${Se.client_name}`:""}`,"fmtRow");A=`\u2550\u2550\u2550 FINANCE (you have full finance access) \u2550\u2550\u2550
 IMPORTANT: every expense/transaction record has a direction \u2014 type:"in" = MONEY IN (income/client payment received), type:"out" = MONEY OUT (expense/withdrawal). Never sum these together or call a "type:in" row an expense \u2014 always separate income from outgoing spend and label each row correctly.
@@ -2261,7 +2262,8 @@ All applications (newest first, with apply date): ${X.slice(0,40).map(q=>`${q.ca
 Top candidates by AI score: ${X.filter(q=>q.ai_score!=null).sort((q,G)=>(G.ai_score||0)-(q.ai_score||0)).slice(0,8).map(q=>`${q.candidate_name} (${q.ai_score}/100, ${q.job_title||"?"}, applied:${Z(q)||"?"}, status:${q.status})${q.ai_summary?` \u2014 ${(q.ai_summary||"").slice(0,120)}`:""}`).join(" ; ")||"none scored yet"}`}let L="";if(O("hr.approve_leave")||O("hr.view_team")){const X=((r==null?void 0:r.leaveRequests)||[]).filter(Z=>Z.status==="pending");L=`\u2550\u2550\u2550 HR \u2550\u2550\u2550
 Pending leave/WFH requests: ${X.length} (${X.slice(0,10).map(Z=>`[id:${Z.id}] ${Z.member_name||Z.member_email}: ${Z.type||"leave"} ${Z.start_date||"?"}\u2192${Z.end_date||"?"}${Z.reason?` \u2014 ${String(Z.reason).slice(0,80)}`:""}`).join(" ; ")||"none"})${O("hr.approve_leave")?`
 You CAN approve or reject these. When the user asks, emit: [ACTION:{"action":"decide_leave_request","request_id":"<id>","member_name":"<name>","decision":"approve or reject","note":"(optional)"}] (add "all":true to decide every matching request). Never say you cannot approve requests.`:""}`}return O("hr.view_salary")&&(L+=`
-Salaries (confidential \u2014 only share with users who can see salaries): ${p.filter(C=>C.salary).map(C=>`${C.name}: ${C.salary}`).join(" ; ")||"none recorded"}`),`${i.intro}
+Salaries (confidential \u2014 only share with users who can see salaries; ACTIVE members only): ${p.filter(C=>C.salary&&C.status!=="inactive").map(C=>`${C.name}: ${C.salary}`).join(" ; ")||"none recorded"} | Total active payroll: ${p.filter(C=>C.status!=="inactive").reduce((C,X)=>C+(Number(X.salary)||0),0)}
+Not active (no salary): ${p.filter(C=>C.status==="inactive").map(C=>C.name).join(", ")||"none"}`),`${i.intro}
 
 IDENTITY: Always call yourself "${i.name}". Never say "chatbot", "AI assistant", "I'm an AI".
 LANGUAGE: Auto-detect language from user's message. Respond in the same language (supports English and Arabic).
