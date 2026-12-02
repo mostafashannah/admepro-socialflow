@@ -7,6 +7,7 @@ register_shutdown_function(function(){ $e = error_get_last(); if ($e && in_array
 require_once 'config.php';
 require_once __DIR__ . '/auth-lib.php';
 require_once __DIR__ . '/pro-lib.php';
+require_once __DIR__ . '/system-health-lib.php';
 header('Content-Type: application/json');
 $a = authResolve();
 if (!$a || ($a['kind'] === 'session' && ($a['session']['user_type'] ?? '') !== 'team')) { http_response_code(401); echo '{"error":"auth"}'; exit; }
@@ -21,6 +22,8 @@ if (in_array($r, ['admin', 'accountant'], true)) {
 if (in_array($r, ['admin', 'account_director'], true)) {
     $tools = array_merge($tools, array_values(array_filter(reportTools(), fn($t) => $r === 'admin' || $t['name'] !== 'business_snapshot')));
 }
+if ($r === 'admin') $tools[] = ['name' => 'system_health_report', 'description' => 'Run the live system-health check: data-accuracy problems (missing salaries/start dates, members with no hours logged, uncategorised transactions, overdue tasks, unfollowed or duplicate leads, pending requests, recent system errors) with who should fix what. Use when the admin asks about system health, data accuracy, or how to improve the system; then add your own improvement ideas.',
+    'input_schema' => ['type' => 'object', 'properties' => new stdClass()]];
 // Every team member: send something to their OWN WhatsApp (text, or a voice note + text).
 $tools[] = ['name' => 'send_to_my_whatsapp', 'description' => 'Send a message to the CURRENT USER\'s own WhatsApp (the number on their team profile). Use when they ask to get something on WhatsApp, e.g. "send me this as a voice note on WhatsApp". Write the text in the user\'s language, ready to read/listen (no markdown). Set as_voice true for a voice note (the text is also sent).',
     'input_schema' => ['type' => 'object', 'properties' => ['text' => ['type' => 'string', 'description' => 'The message content'], 'as_voice' => ['type' => 'boolean', 'description' => 'true = voice note (plus the text)']], 'required' => ['text']]];
@@ -43,6 +46,7 @@ if (!in_array($tool, array_column($tools, 'name'), true)) { http_response_code(4
 $name = null; $id = null;
 if ($a['kind'] === 'session') { $id = $a['session']['user_id'] ?? null; try { $st = $pdo->prepare("SELECT name FROM team_members WHERE id = ?"); $st->execute([$id]); $name = $st->fetchColumn() ?: null; } catch (Throwable $e) {} }
 $input = is_array($in['input'] ?? null) ? $in['input'] : [];
+if ($tool === 'system_health_report') { $rep = sfSystemHealthReport($pdo, false); while (ob_get_level()) ob_end_clean(); echo json_encode(['issues' => $rep['issues'], 'count' => count($rep['issues'])], JSON_UNESCAPED_UNICODE); exit; }
 if ($tool === 'send_to_my_whatsapp') {
     $num = '';
     try { $st = $pdo->prepare("SELECT whatsapp_number FROM team_members WHERE id = ? OR email = ? LIMIT 1"); $st->execute([$id, $a['session']['email'] ?? '']); $num = (string)$st->fetchColumn(); } catch (Throwable $e) {}
