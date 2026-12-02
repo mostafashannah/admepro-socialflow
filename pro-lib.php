@@ -2435,6 +2435,19 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                   . "literal text to the user; when calling add_transaction for a transaction that file represents, "
                   . "pass that URL as photo_url so the receipt stays attached to the record.";
 
+        // Team roster with Active / Not active (same rule as in-app Pro): payroll and workload count ACTIVE members only.
+        if ($isTeam) {
+            try {
+                $rows = $pdo->query("SELECT name, role, status, salary FROM team_members WHERE role <> 'client' ORDER BY status, name")->fetchAll(PDO::FETCH_ASSOC);
+                $seeSalary = in_array($senderRole, ['team:admin', 'team:accountant'], true);
+                $act = array_values(array_filter($rows, fn($m) => ($m['status'] ?? 'active') !== 'inactive'));
+                $ina = array_values(array_filter($rows, fn($m) => ($m['status'] ?? '') === 'inactive'));
+                $system .= "\n\nTEAM ROSTER — ACTIVE (" . count($act) . "): " . implode('; ', array_map(fn($m) => $m['name'] . ' [' . $m['role'] . ']' . ($seeSalary && $m['salary'] ? ' salary ' . $m['salary'] : ''), $act))
+                         . "\nNOT ACTIVE (" . count($ina) . ", left / not on payroll — exclude from salaries, payroll totals and workload): " . (implode(', ', array_column($ina, 'name')) ?: 'none');
+                if ($seeSalary) $system .= "\nTotal monthly payroll of ACTIVE members: " . array_sum(array_map(fn($m) => (float)$m['salary'], $act));
+            } catch (Throwable $e) {}
+        }
+
         // Recruitment tools follow the app's own Roles & Permissions
         // (hr.manage_recruitment) rather than a hardcoded role list — same
         // check the app UI itself uses to show/hide the Recruitment page.
