@@ -53295,6 +53295,15 @@ function sessionTitle(msgs) {
 
 
 // ── Pro voice mode (free: browser speech recognition + browser voices) ──
+// Each AI teammate has her/his own voice and name tag in the chat.
+const PRO_AGENTS = {
+  pro:   {name:"Pro",   voice:"onyx",    color:"#000"},
+  sara:  {name:"Sara",  voice:"nova",    color:"#10b981", re:/(^|\s)(يا\s*)?(سارة|ساره|sara|sarah)([\s,،:!?؟]|$)/i},
+  mai:   {name:"Mai",   voice:"shimmer", color:"#a855f7", re:/(^|\s)(يا\s*(مي|ماي)|mai|^مي\s)([\s,،:!?؟]|$)/i},
+  yahia: {name:"Yahia", voice:"ash",     color:"#0ea5e9", re:/(^|\s)(يا\s*)?(يحيى|يحيي|yahia|yahya)([\s,،:!?؟]|$)/i},
+  nour:  {name:"Nour",  voice:"sage",    color:"#059669", re:/(^|\s)(يا\s*نور|nour\b)/i},
+  karim: {name:"Karim", voice:"echo",    color:"#f97316", re:/(^|\s)(يا\s*)?(كريم|karim|kareem)([\s,،:!?؟]|$)/i},
+};
 function ProVoiceMode({messages, typing, onSend, onClose}){
   const [phase,setPhase]=useState("listening"); // listening | thinking | speaking | idle
   const [heard,setHeard]=useState("");
@@ -53360,7 +53369,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
       parts.forEach(p=>{ if((cur+" "+p).length>220 && cur){ chunks.push(cur); cur=p; } else cur=cur?cur+" "+p:p; });
       if(cur) chunks.push(cur);
       if(chunks.length>1 && chunks[0].length>90){ /* keep first chunk short for a quick start */ }
-      const fetchOnce=(txt)=>fetch(window.location.origin+"/tts.php",{method:"POST",headers:{"Content-Type":"application/json","apikey":SB_KEY},body:JSON.stringify({text:txt})}).then(r=>{ if(!r.ok) throw 0; return r.blob(); });
+      const fetchOnce=(txt)=>fetch(window.location.origin+"/tts.php",{method:"POST",headers:{"Content-Type":"application/json","apikey":SB_KEY},body:JSON.stringify({text:txt,voice:window.__sfLastProVoice||"onyx"})}).then(r=>{ if(!r.ok) throw 0; return r.blob(); });
       const fetchTts=(txt)=>fetchOnce(txt).catch(()=>new Promise(r=>setTimeout(r,600)).then(()=>fetchOnce(txt))).catch(()=>new Promise(r=>setTimeout(r,1200)).then(()=>fetchOnce(txt))); // retry so Pro keeps ONE voice (no switching to the phone voice)
       const pending=chunks.map(()=>null);
       const get=(k)=>{ if(k>=chunks.length) return null; if(!pending[k]) pending[k]=fetchTts(chunks[k]); return pending[k]; };
@@ -53423,7 +53432,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
       <div className="sf-voice-chat" ref={el=>{ if(el) el.scrollTop=el.scrollHeight; }} style={{flex:1,overflowY:"auto",padding:"calc(env(safe-area-inset-top) + 70px) 20px 20px",borderRight:"1px solid var(--border)"}}>
         {(messages||[]).filter(m=>m.role==="user"||m.role==="bot"||m.role==="assistant").slice(-30).map((m,ix)=>(
           <div key={m.id||ix} dir="auto" style={{display:"flex",justifyContent:m.role==="user"?"flex-end":"flex-start",margin:"8px 0"}}>
-            <div style={{maxWidth:"85%",padding:m.role==="user"?"10px 14px":"4px 2px",borderRadius:16,background:m.role==="user"?"var(--border)":"transparent",color:"var(--text)",fontSize:14,lineHeight:1.6,whiteSpace:"pre-wrap"}}>{String(m.content||"").replace(/\[ACTION:[\s\S]*?\]\s*$/,"").replace(/[*_#`]/g,"").slice(0,6000)}{m.pendingAction?<div style={{marginTop:6,fontSize:12,color:"var(--text3)"}}>⏳ {langRef.current.startsWith("ar")?"قول أيوه أو لا":"Say yes or no"}</div>:null}</div>
+            <div style={{maxWidth:"85%",padding:m.role==="user"?"10px 14px":"4px 2px",borderRadius:16,background:m.role==="user"?"var(--border)":"transparent",color:"var(--text)",fontSize:14,lineHeight:1.6,whiteSpace:"pre-wrap"}}>{m.role!=="user"&&m.agent&&PRO_AGENTS[m.agent]?<div style={{fontSize:11,fontWeight:700,color:PRO_AGENTS[m.agent].color,marginBottom:2}}>{PRO_AGENTS[m.agent].name}</div>:null}{String(m.content||"").replace(/\[ACTION:[\s\S]*?\]\s*$/,"").replace(/[*_#`]/g,"").slice(0,6000)}{m.pendingAction?<div style={{marginTop:6,fontSize:12,color:"var(--text3)"}}>⏳ {langRef.current.startsWith("ar")?"قول أيوه أو لا":"Say yes or no"}</div>:null}</div>
           </div>))}
         {phase==="thinking"&&<div style={{margin:"8px 0"}}><NbTypingMark size={22}/></div>}
       </div>
@@ -54052,8 +54061,8 @@ RULES:
             msgs=[{role:"user",content:task},{role:"assistant",content:out},{role:"user",content:"Continue exactly where you stopped — no repetition, no intro."}];
           }
           out=out.trim();
-          addBotMsg(`**${name}** delivered:\n\n${out||"(no output)"}`,"success");
-          window.__sfLastProReply = `${name} finished: ${out.slice(0,300)}`;
+          setMessages(m=>[...m,{role:"bot",agent:who,content:`**${name}:**\n\n${out||"(no output)"}`,id:uid(),type:"success",ts:new Date().toISOString()}]);
+          window.__sfLastProReply = out.slice(0,1500); window.__sfLastProVoice = PRO_AGENTS[who]?.voice||"onyx";
         }
       } else if(act==="nav") {
         setPage(payload.page);
@@ -54239,6 +54248,29 @@ RULES:
   const sendMessage = async (text) => {
     window.__sfLastProReply = null;
     const userMsg = text || input.trim();
+    window.__sfLastProVoice = "onyx";
+    // Talking to a teammate by name ("يا سارة …", "Mai, …") → that agent answers in her/his own voice; otherwise Pro answers.
+    { const t=String(userMsg||"");
+      const who=Object.keys(PRO_AGENTS).find(k2=>k2!=="pro"&&PRO_AGENTS[k2].re&&PRO_AGENTS[k2].re.test(t.slice(0,40)));
+      if(who && !Object.keys(pendingActions||{}).length){
+        setInput(""); setMessages(m=>[...m,{role:"user",content:t,id:uid(),ts:new Date().toISOString()}]); setTyping(true);
+        try{
+          const A=PRO_AGENTS[who];
+          const personas={sara:(typeof SARA_PERSONA!=="undefined"?SARA_PERSONA.split("\n\nKeep it tight")[0]:"You are Sara, the agency's AI Senior Content Creator."),
+            yahia:(typeof YAHIA_PERSONA!=="undefined"?YAHIA_PERSONA.split("\n\nKeep it tight")[0]:"You are Yahia, the agency's AI Senior Graphic Designer."),
+            mai:"You are Mai, the agency's AI Account Executive: organised, warm, detail-oriented; you track client progress, approvals and follow-ups.",
+            nour:"You are Nour, the agency's AI SEO Growth Agent: curious and precise about Google, keywords and website growth.",
+            karim:"You are Karim, the agency's AI Sales Agent: energetic and practical about prospects, outreach and closing."};
+          const hist=messages.slice(-14).map(m=>`${m.role==="user"?(currentUser?.name||"User"):(m.agent?PRO_AGENTS[m.agent]?.name:"Pro")}: ${String(m.content||"").replace(/\[ACTION:[\s\S]*$/,"").slice(0,1500)}`).join("\n\n");
+          const sys=`${personas[who]}\n\nYou are in a group chat with ${currentUser?.name||"the team"} and Pro (your supervisor). ${currentUser?.name||"They"} is now talking to YOU directly. Reply as ${A.name}, in their language (Egyptian Arabic if they write Arabic), natural and human, with your own personality. Do the work if asked (write it fully). ${window.__sfVoiceModeOn?"This is a voice conversation: keep it to 2-4 spoken sentences unless they ask for a full piece; no markdown.":"Use light markdown."}\nToday (Cairo): ${new Date().toLocaleString("en-GB",{timeZone:"Africa/Cairo"})}\n\nRecent conversation:\n${hist}`;
+          const {d}=await callProModel(m=>({model:m, max_tokens:window.__sfVoiceModeOn?1500:8000, system:sys, messages:[{role:"user",content:t}]}), getAIPrefs());
+          const out=(d.content?.map(b2=>b2.text||"").join("")||"").trim()||"…";
+          setTyping(false);
+          setMessages(m=>[...m,{role:"bot",agent:who,content:`**${A.name}:** ${out}`,id:uid(),ts:new Date().toISOString()}]);
+          window.__sfLastProReply=out; window.__sfLastProVoice=A.voice;
+        }catch(e){ setTyping(false); addBotMsg(" "+(e.message||"Agent error"),"error"); }
+        return;
+      } }
     // Voice "yes"/"no" confirms or cancels the action Pro just proposed (the confirm button is hidden behind voice mode).
     if(window.__sfVoiceModeOn && userMsg){
       const ids=Object.keys(pendingActions||{});
@@ -54432,6 +54464,7 @@ REPORTS: when asked for a report (تقرير / report / summary), build a real r
 Only use data this user's role can see (sections above are already filtered).`;
         if(window.__sfRecruitTools===undefined){ try{ const rr=await fetch(window.location.origin+"/pro-recruit.php"); const rj=await rr.json(); window.__sfRecruitTools=(rj.tools||[]); }catch(_){ window.__sfRecruitTools=[]; } }
         if((window.__sfRecruitTools||[]).length) sysPrompt += `\n\n═══ LIVE SERVER TOOLS ═══\nYou have live tools for: ${(window.__sfRecruitTools||[]).map(t=>t.name).join(", ")}. The data blocks above are only a recent snapshot — for ANY finance question (a month, a client, income/expenses, profit), team report or hiring question, call the tools to get the FULL records for the exact period before answering; never say records are missing until the tool confirms it. If a tool returns an error, quote the exact error text to the user. Only add/edit/delete transactions when the user clearly asks. When the user asks to get something on WhatsApp (text or voice note), use send_to_my_whatsapp — never say you cannot send WhatsApp messages.\nYou can list and open job applications, change their status, add notes, send completion reminders, send interview invites (with times) and send job offers using your recruitment tools. Read with the tools before answering hiring questions. Only SEND an interview invite or job offer when the user has clearly asked for it and confirmed the details (who, times/salary/start date); if anything is missing, ask first.`;
+        sysPrompt += `\n\nGROUP CHAT: the user can talk to Sara, Yahia, Mai, Nour or Karim directly by name (they answer in their own voices). When you hand them work, say who is taking it.`;
         sysPrompt += `\n\n═══ YOUR AI TEAM — DELEGATE WORK ═══
 You supervise the AI agents and can hand any of them a task. When the user asks you to get an agent to do something (or the best way to help is an agent doing it), emit this action block exactly (the user confirms it, then the agent works and delivers the result in this chat):
 [ACTION:{"action":"delegate_to_agent","agent":"sara|yahia|mai|nour|karim","task":"clear, complete instruction with all details","client_name":"(optional)","country":"(karim only, optional)","count":"(karim only, optional)"}]
