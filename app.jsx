@@ -50352,6 +50352,15 @@ Money IN this month (${thisMonth}): ${mIn.length} records, total ${sumBy(mIn,"am
 Money OUT this month (${thisMonth}): ${mOut.length} records, total ${sumBy(mOut,"amount")} (mixed currencies possible)
 Recent money IN (income/client payments): ${moneyIn.slice(0,15).map(fmtRow).join("\n")||"none"}
 Recent money OUT (expenses/withdrawals): ${moneyOut.slice(0,15).map(fmtRow).join("\n")||"none"}`;
+    // Full month-by-month picture (last 12 months) + every record of any month the user names (or the last 3 months).
+    const months=[...new Set(expenses.map(e=>(e.date||"").slice(0,7)).filter(Boolean))].sort().reverse().slice(0,12);
+    const catSum=(arr)=>{ const m={}; arr.forEach(e=>{ const k=e.category||"other"; m[k]=(m[k]||0)+(Number(e.amount)||0); }); return Object.entries(m).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${k} ${Math.round(v)}`).join(", "); };
+    financeBlock += `\n\nMONTHLY TOTALS (complete, all records):\n${months.map(mo=>{ const i=moneyIn.filter(e=>(e.date||"").startsWith(mo)), o=moneyOut.filter(e=>(e.date||"").startsWith(mo)); return `- ${mo}: IN ${Math.round(sumBy(i,"amount"))} (${i.length} rec: ${catSum(i)}) | OUT ${Math.round(sumBy(o,"amount"))} (${o.length} rec: ${catSum(o)}) | NET ${Math.round(sumBy(i,"amount")-sumBy(o,"amount"))}`; }).join("\n")||"none"}`;
+    const um=String(userMessage||"").toLowerCase(); const MN={1:/(^|\D)1(\D|$)|يناير|january|jan/,2:/(^|\D)2(\D|$)|فبراير|february|feb/,3:/(^|\D)3(\D|$)|مارس|march/,4:/(^|\D)4(\D|$)|ابريل|أبريل|april/,5:/(^|\D)5(\D|$)|مايو|may/,6:/(^|\D)6(\D|$)|يونيو|june/,7:/(^|\D)7(\D|$)|يوليو|july/,8:/(^|\D)8(\D|$)|اغسطس|أغسطس|august/,9:/(^|\D)9(\D|$)|سبتمبر|september/,10:/(^|\D)10(\D|$)|اكتوبر|أكتوبر|october/,11:/(^|\D)11(\D|$)|نوفمبر|november/,12:/(^|\D)12(\D|$)|ديسمبر|december/};
+    let want=months.filter(mo=>{ const n=parseInt(mo.slice(5),10); return /شهر|month|تقرير|report|مالي|financ/.test(um) && MN[n] && MN[n].test(um); });
+    if(!want.length) want=months.slice(0,2);
+    want.slice(0,2).forEach(mo=>{ const rows=expenses.filter(e=>(e.date||"").startsWith(mo)).sort((a,b)=>(a.date||"").localeCompare(b.date||""));
+      financeBlock += `\n\nALL RECORDS FOR ${mo} (${rows.length}, complete — use these for any report on this month):\n${rows.slice(0,400).map(e=>`${isIn(e)?"IN ":"OUT"} ${fmtRow(e).slice(2)}`).join("\n")}`; });
   }
   if(canQuotes) {
     const quotes = (data?.quotes||[]);
