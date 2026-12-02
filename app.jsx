@@ -54357,6 +54357,8 @@ You are the agency's operations manager, not a dashboard. Every time you give nu
 3. Suggest 1-3 concrete next steps with names and dates (who should do what, by when), and offer to do it yourself (create the task, reassign, remind the person, draft the message).
 REPORTS: when asked for a report (تقرير / report / summary), build a real report from the data: headline, key numbers with comparison, what's going well, what's off-track, and recommended actions. In voice mode give the 2-3 most important points and the top recommendation, then offer to write the full report in the chat.
 Only use data this user's role can see (sections above are already filtered).`;
+        if(window.__sfRecruitTools===undefined){ try{ const rr=await fetch(window.location.origin+"/pro-recruit.php"); const rj=await rr.json(); window.__sfRecruitTools=(rj.tools||[]); }catch(_){ window.__sfRecruitTools=[]; } }
+        if((window.__sfRecruitTools||[]).length) sysPrompt += `\n\n═══ RECRUITMENT (you have live tools) ═══\nYou can list and open job applications, change their status, add notes, send completion reminders, send interview invites (with times) and send job offers using your recruitment tools. Read with the tools before answering hiring questions. Only SEND an interview invite or job offer when the user has clearly asked for it and confirmed the details (who, times/salary/start date); if anything is missing, ask first.`;
         sysPrompt += `\n\n═══ YOUR AI TEAM — DELEGATE WORK ═══
 You supervise the AI agents and can hand any of them a task. When the user asks you to get an agent to do something (or the best way to help is an agent doing it), emit this action block exactly (the user confirms it, then the agent works and delivers the result in this chat):
 [ACTION:{"action":"delegate_to_agent","agent":"sara|yahia|mai|nour|karim","task":"clear, complete instruction with all details","client_name":"(optional)","country":"(karim only, optional)","count":"(karim only, optional)"}]
@@ -54442,10 +54444,27 @@ RULES:
       const aiPrefs = getAIPrefs();
       // Voice mode answers on the fast model first (seconds, not tens of seconds); normal model if that fails.
       const vPrefs = window.__sfVoiceModeOn ? {...aiPrefs, model:"claude-sonnet-5-5", fallbackModel:null} : aiPrefs;
+      // Recruitment tools (same ones WhatsApp Pro uses) for users with recruitment permission.
+      if(window.__sfRecruitTools===undefined){ try{ const rr=await fetch(window.location.origin+"/pro-recruit.php"); const rj=await rr.json(); window.__sfRecruitTools=(rj.tools||[]); }catch(_){ window.__sfRecruitTools=[]; } }
+      const recTools=window.__sfRecruitTools||[];
+      let convo=[...apiHistory];
       const callIt = (pr) => callProModel(m => ({
-        model:m, max_tokens:window.__sfVoiceModeOn?2000:speedTokens(aiPrefs.speed,16000), system:sysPrompt, messages:apiHistory, ...(window.__sfVoiceModeOn?{}:{tools:[{type:"web_search_20250305", name:"web_search", max_uses:3}]}),
+        model:m, max_tokens:window.__sfVoiceModeOn?2000:speedTokens(aiPrefs.speed,16000), system:sysPrompt, messages:convo,
+        tools:[...(window.__sfVoiceModeOn?[]:[{type:"web_search_20250305", name:"web_search", max_uses:3}]), ...recTools],
       }), pr);
-      let _r; try{ _r = await callIt(vPrefs); }catch(ve){ if(vPrefs===aiPrefs) throw ve; _r = await callIt(aiPrefs); }
+      const callOnce = async()=>{ try{ return await callIt(vPrefs); }catch(ve){ if(vPrefs===aiPrefs) throw ve; return await callIt(aiPrefs); } };
+      let _r = await callOnce();
+      for(let step=0; step<6 && _r.d?.stop_reason==="tool_use"; step++){
+        const uses=(_r.d.content||[]).filter(b=>b.type==="tool_use" && recTools.some(t=>t.name===b.name));
+        if(!uses.length) break;
+        const results=[];
+        for(const u of uses){
+          let out; try{ const rr=await fetch(window.location.origin+"/pro-recruit.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tool:u.name,input:u.input||{}})}); out=await rr.json(); }catch(e){ out={error:String(e.message||e)}; }
+          results.push({type:"tool_result", tool_use_id:u.id, content:JSON.stringify(out).slice(0,30000)});
+        }
+        convo=[...convo,{role:"assistant",content:_r.d.content},{role:"user",content:results}];
+        _r = await callOnce();
+      }
       const {d, model:usedModel} = _r;
       trackAIUsage(d.usage, usedModel); setLastModelUsed(usedModel);
       // Strip any fake tool-call markup the model sometimes writes as text, and retry once on the normal model if nothing usable came back.
