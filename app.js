@@ -2571,7 +2571,7 @@ Never say you can't contact an agent \u2014 delegate instead.`;try{var Sa;const 
 `),$a=(Ea.admepro_sources_today||[]).map(pa=>`${pa.src}: ${pa.n}`).join(", "),sa=(Ea.hours||[]).map(pa=>`- ${pa.name}: ${pa.hours_today}h today, ${pa.hours_last_7_days}h last 7 days`).join(`
 `),va=new Date().toLocaleDateString("en-CA",{timeZone:"Africa/Cairo"}),ja=t(pa=>String(pa||"").slice(0,10)===va,"isT"),Ba=(e==null?void 0:e.role)==="admin"||/account/.test((e==null?void 0:e.role)||""),bn=Ba?((a==null?void 0:a.leads)||[]).filter(pa=>ja(pa.created_at)):[],rn={};bn.forEach(pa=>{const Ya=pa.client_name||"admepro";rn[Ya]=(rn[Ya]||0)+1});const ln=((a==null?void 0:a.posts)||[]).filter(pa=>pa.stage==="published"&&ja(pa.published_at||pa.updated_at)),nn=((a==null?void 0:a.posts)||[]).filter(pa=>pa.stage==="approved"&&ja(pa.updated_at));(Ea.payroll||[]).length&&(Yt+=`
 
-\u2550\u2550\u2550 PAYROLL (authoritative \u2014 start date + raises day-by-day + deductions + bonuses + commissions; active members only) \u2550\u2550\u2550${Ea.payroll.map(pa=>`
+\u2550\u2550\u2550 PAYROLL (authoritative \u2014 start date + probation salary until probation ends + raises day-by-day + deductions + bonuses + commissions; active members only) \u2550\u2550\u2550${Ea.payroll.map(pa=>`
 ${pa.month}: ${pa.rows.map(Ya=>`${Ya.name}: ${Ya.pay} (${Ya.note})`).join(" ; ")} | TOTAL ${pa.total}`).join("")}
 Use THESE figures for any salary/payroll question (they override the simpler prorated list in the HR section).`),Yt+=`
 

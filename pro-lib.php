@@ -2453,7 +2453,7 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                     foreach ([0, -1] as $off) {
                         $d = new DateTime('first day of this month', $tz); if ($off) $d->modify("$off month");
                         $pr = sfPayrollMonth($pdo, $d->format('Y-m'));
-                        $system .= "\nPAYROLL " . $pr['month'] . " (start date + raises + deductions + bonuses + commissions): " . implode('; ', array_map(fn($x) => $x['name'] . ': ' . $x['pay'] . ' (' . $x['note'] . ')', $pr['rows'])) . " | TOTAL " . $pr['total'];
+                        $system .= "\nPAYROLL " . $pr['month'] . " (start date + probation salary + raises + deductions + bonuses + commissions): " . implode('; ', array_map(fn($x) => $x['name'] . ': ' . $x['pay'] . ' (' . $x['note'] . ')', $pr['rows'])) . " | TOTAL " . $pr['total'];
                     }
                     $system .= "\nUse the prorated payroll above for any month's salary total; it excludes not-active members and pays new/re-joined members only from their start date.";
                 }
@@ -2979,7 +2979,7 @@ function sfPayrollMonth(PDO $pdo, string $ym) {
     $num = fn($v) => (float)preg_replace('/[^0-9.]/', '', (string)$v);
     [$y, $m] = array_map('intval', explode('-', $ym));
     $dim = (int)date('t', strtotime(sprintf('%04d-%02d-01', $y, $m)));
-    $rows = $pdo->query("SELECT id, name, salary, start_date FROM team_members WHERE status <> 'inactive' AND role <> 'client'")->fetchAll(PDO::FETCH_ASSOC);
+    $rows = $pdo->query("SELECT id, name, salary, start_date, probation_salary, probation_months FROM team_members WHERE status <> 'inactive' AND role <> 'client'")->fetchAll(PDO::FETCH_ASSOC);
     $ev = [];
     try {
         foreach ($pdo->query("SELECT team_member_id, event_type, effective_date, new_value, previous_value, amount FROM team_member_events WHERE event_type IN ('salary_raise','deduction')")->fetchAll(PDO::FETCH_ASSOC) as $e) $ev[$e['team_member_id']][] = $e;
@@ -2990,6 +2990,10 @@ function sfPayrollMonth(PDO $pdo, string $ym) {
         $raises = array_values(array_filter($ev[$r['id']] ?? [], fn($e) => $e['event_type'] === 'salary_raise' && $e['effective_date'] && $num($e['new_value']) > 0));
         usort($raises, fn($a, $b) => strcmp($a['effective_date'], $b['effective_date']));
         $st = substr((string)($r['start_date'] ?? ''), 0, 10);
+        // Probation: paid the probation salary from start date until start + probation_months.
+        $probSal = $num($r['probation_salary'] ?? 0); $probEnd = null;
+        if ($st && $probSal > 0 && (int)($r['probation_months'] ?? 0) > 0) { $pe = new DateTime($st); $pe->modify('+' . (int)$r['probation_months'] . ' month'); $probEnd = $pe->format('Y-m-d'); }
+        $probDays = 0;
         $base = 0; $days = 0;
         for ($d = 1; $d <= $dim; $d++) {
             $ds = sprintf('%04d-%02d-%02d', $y, $m, $d);
@@ -2997,6 +3001,7 @@ function sfPayrollMonth(PDO $pdo, string $ym) {
             $rate = $cur; $app = null;
             foreach ($raises as $rz) if (substr($rz['effective_date'], 0, 10) <= $ds) $app = $rz;
             if ($app) $rate = $num($app['new_value']); elseif ($raises && $num($raises[0]['previous_value']) > 0) $rate = $num($raises[0]['previous_value']);
+            if ($probEnd && $ds < $probEnd && !$app) { $rate = $probSal; $probDays++; }
             $base += $rate / $dim; $days++;
         }
         $ded = 0; foreach ($ev[$r['id']] ?? [] as $e) if ($e['event_type'] === 'deduction' && substr((string)$e['effective_date'], 0, 7) === $ym) $ded += $num($e['amount']);
@@ -3011,6 +3016,7 @@ function sfPayrollMonth(PDO $pdo, string $ym) {
         $pay = max(0, round($base - $ded + $bonus + $comm)); $total += $pay;
         $notes = [];
         if ($days < $dim) $notes[] = $days ? "started $st, $days/$dim days" : "starts $st";
+        if ($probDays) $notes[] = "probation salary $probSal for $probDays days (until $probEnd)";
         if ($raisedIn) $notes[] = 'raise on ' . implode(', ', array_map(fn($rz) => substr($rz['effective_date'], 0, 10) . ' to ' . $num($rz['new_value']), $raisedIn));
         if ($ded) $notes[] = "deduction -$ded";
         if ($bonus) $notes[] = "bonus +$bonus";
