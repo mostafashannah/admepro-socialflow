@@ -53286,7 +53286,15 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     if(SR){
       const r=new SR(); recRef.current=r; r.lang=langRef.current; r.interimResults=true; r.continuous=true;
       let finalText=""; let silT=null; const arm=()=>{ clearTimeout(silT); silT=setTimeout(()=>{ try{r.stop();}catch(e){} }, 1600); };
-      r.onresult=(e)=>{ let t=""; for(let i=0;i<e.results.length;i++){ t+=e.results[i][0].transcript; } finalText=t; setHeard(t); arm(); };
+      r.onresult=(e)=>{
+        // iPhone Safari repeats the same phrase as several results in continuous mode — keep each distinct piece once.
+        const parts=[]; for(let i=0;i<e.results.length;i++){ const p=String(e.results[i][0].transcript||"").trim(); if(!p) continue;
+          const last=parts[parts.length-1];
+          if(last && (p===last || p.startsWith(last))) parts[parts.length-1]=p; else if(last && last.startsWith(p)) {} else parts.push(p); }
+        let t=parts.join(" ").replace(/\s+/g," ").trim();
+        const h=t.length>>1; if(t.length>3 && t.length%2===0 && t.slice(0,h)===t.slice(h)) t=t.slice(0,h).trim();
+        const m=t.match(/^(.+?)\s*\1$/); if(m) t=m[1].trim();
+        finalText=t; setHeard(t); arm(); };
       r.onerror=(e)=>{ if(e&&e.error==="aborted") return; };
       r.onend=()=>{ const t=finalText.trim(); if(!aliveRef.current) return; if(t){ missRef.current=0; setPhase("thinking"); awaitReply(t); } else askAgain(); };
       try{ r.start(); }catch(e){ setPhase("idle"); }
