@@ -21,6 +21,9 @@ if (in_array($r, ['admin', 'accountant'], true)) {
 if (in_array($r, ['admin', 'account_director'], true)) {
     $tools = array_merge($tools, array_values(array_filter(reportTools(), fn($t) => $r === 'admin' || $t['name'] !== 'business_snapshot')));
 }
+// Every team member: send something to their OWN WhatsApp (text, or a voice note + text).
+$tools[] = ['name' => 'send_to_my_whatsapp', 'description' => 'Send a message to the CURRENT USER\'s own WhatsApp (the number on their team profile). Use when they ask to get something on WhatsApp, e.g. "send me this as a voice note on WhatsApp". Write the text in the user\'s language, ready to read/listen (no markdown). Set as_voice true for a voice note (the text is also sent).',
+    'input_schema' => ['type' => 'object', 'properties' => ['text' => ['type' => 'string', 'description' => 'The message content'], 'as_voice' => ['type' => 'boolean', 'description' => 'true = voice note (plus the text)']], 'required' => ['text']]];
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     // PHP encodes an empty array as [] — the API needs {} for "properties", so force objects there.
     $fix = function ($sch) use (&$fix) {
@@ -40,6 +43,20 @@ if (!in_array($tool, array_column($tools, 'name'), true)) { http_response_code(4
 $name = null; $id = null;
 if ($a['kind'] === 'session') { $id = $a['session']['user_id'] ?? null; try { $st = $pdo->prepare("SELECT name FROM team_members WHERE id = ?"); $st->execute([$id]); $name = $st->fetchColumn() ?: null; } catch (Throwable $e) {} }
 $input = is_array($in['input'] ?? null) ? $in['input'] : [];
+if ($tool === 'send_to_my_whatsapp') {
+    $num = '';
+    try { $st = $pdo->prepare("SELECT whatsapp_number FROM team_members WHERE id = ? OR email = ? LIMIT 1"); $st->execute([$id, $a['session']['email'] ?? '']); $num = (string)$st->fetchColumn(); } catch (Throwable $e) {}
+    $text = trim((string)($input['text'] ?? ''));
+    if (!$num) $res = ['error' => 'No WhatsApp number on your team profile.'];
+    elseif ($text === '') $res = ['error' => 'Nothing to send.'];
+    else {
+        $voiceOk = null;
+        if (!empty($input['as_voice'])) { try { $voiceOk = sendWhatsAppVoiceReply($num, $text); } catch (Throwable $e) { $voiceOk = false; } }
+        $textOk = sendWhatsAppReply($num, $text);
+        $res = ['ok' => true, 'sent_to' => substr($num, 0, 4) . '…' . substr($num, -3), 'voice_note' => $voiceOk, 'text' => (bool)$textOk];
+    }
+    while (ob_get_level()) ob_end_clean(); echo json_encode($res); exit;
+}
 try { $res = runProTool($pdo, $tool, $input, $role, $id, $name, null); }
 catch (Throwable $e) { $res = ['error' => $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')']; }
 while (ob_get_level()) ob_end_clean();
