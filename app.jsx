@@ -3820,7 +3820,7 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
-@media (max-width:760px){.modal-box{max-height:calc(var(--app-height,100vh) - env(safe-area-inset-top) - 14px)!important}.modal-header{padding-top:calc(env(safe-area-inset-top) + 14px)!important;background:var(--surface)!important;position:sticky;top:0;z-index:3}.modal-header button{min-height:36px}}
+@media (max-width:760px){.modal-box{max-height:calc(var(--app-height,100vh) - env(safe-area-inset-top) - 14px)!important}.modal-header{background:var(--surface)!important;position:sticky;top:0;z-index:3}.modal-header button{min-height:36px}}
 @media (max-width:760px){.sf-voice-wrap{flex-direction:column}.sf-voice-chat{border-right:none!important;border-bottom:1px solid var(--border);flex:1 1 50%!important}.sf-voice-side{flex:0 0 52%!important;gap:12px!important;padding:12px 16px calc(env(safe-area-inset-bottom) + 12px)!important;justify-content:flex-start!important}.sf-voice-side>div:first-child{position:static!important;width:100%;order:-1;margin-bottom:6px}.sf-voice-side>button{width:120px!important;height:120px!important}.sf-voice-chat{padding-top:calc(env(safe-area-inset-top) + 16px)!important}}
 @media (max-width:760px){.sf-member-page{padding:14px 12px!important}.sf-member-page [style*="grid-template-columns"]{grid-template-columns:1fr!important}.sf-member-page .sf-mrow{gap:12px;align-items:baseline}.sf-member-page .sf-mrow-l{flex:0 0 42%;min-width:0}.sf-member-page .sf-mrow-v{flex:1;min-width:0;text-align:right;word-break:break-word}}
 @media(max-width:768px){
@@ -51958,7 +51958,7 @@ RULES:
       else if(act==="add_comment") {
         const post = (data.posts||[]).find(p=>p.id===payload.post_id||(p.title||"").toLowerCase().includes((payload.post_title||"").toLowerCase()));
         if(!post) { addBotMsg(" Couldn't find that task.","error"); return; }
-        const commentData = {post_id:post.id,author:currentUser?.name,author_email:currentUser?.email,content:payload.comment_text,is_internal:true,created_date:new Date().toISOString()};
+        const commentData = {post_id:post.id,author_name:currentUser?.name,author_email:currentUser?.email,content:payload.comment_text,audience:"internal",created_date:new Date().toISOString()};
         if(onDirectAction) await onDirectAction("add_comment", commentData);
         addBotMsg(` Comment added to "${post.title}"!`,"success");
       }
@@ -53935,7 +53935,7 @@ RULES:
       } else if(act==="add_comment") {
         const post=(data.posts||[]).find(p=>(p.title||"").toLowerCase().includes((payload.post_title||"").toLowerCase()));
         if(!post){addBotMsg(" Couldn't find that task.","error");return;}
-        const commentData={post_id:post.id,author:currentUser?.name,author_email:currentUser?.email,content:payload.comment_text,is_internal:true,created_date:new Date().toISOString()};
+        const commentData={post_id:post.id,author_name:currentUser?.name,author_email:currentUser?.email,content:payload.comment_text,audience:"internal",created_date:new Date().toISOString()};
         if(onDirectAction) await onDirectAction("add_comment",commentData);
         addBotMsg(` Comment added to **"${post.title}"**!`,"success");
       } else if(act==="send_approval") {
