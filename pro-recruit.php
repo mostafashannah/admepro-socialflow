@@ -1,4 +1,6 @@
 <?php
+ob_start(); ini_set('display_errors', '0');
+register_shutdown_function(function(){ $e = error_get_last(); if ($e && in_array($e['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) { while (ob_get_level()) ob_end_clean(); http_response_code(200); header('Content-Type: application/json'); echo json_encode(['error' => 'Server error: ' . $e['message'] . ' (' . basename($e['file']) . ':' . $e['line'] . ')']); } });
 // In-app Pro's bridge to the server tools WhatsApp Pro already uses — recruitment, finance and team reports —
 // with the SAME role checks (runProTool / runRecruitmentTool enforce them again on every call).
 // GET -> tool definitions this user may use.  POST {tool, input} -> run one tool.
@@ -29,6 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         return $sch;
     };
     $out = array_map(fn($t) => ['name' => $t['name'], 'description' => $t['description'] ?? '', 'input_schema' => $fix($t['input_schema'] ?? ['type' => 'object', 'properties' => []])], $tools);
+    while (ob_get_level()) ob_end_clean();
     echo json_encode(['tools' => $out]); exit;
 }
 $in = json_decode(file_get_contents('php://input'), true) ?: [];
@@ -38,5 +41,6 @@ $name = null; $id = null;
 if ($a['kind'] === 'session') { $id = $a['session']['user_id'] ?? null; try { $st = $pdo->prepare("SELECT name FROM team_members WHERE id = ?"); $st->execute([$id]); $name = $st->fetchColumn() ?: null; } catch (Throwable $e) {} }
 $input = is_array($in['input'] ?? null) ? $in['input'] : [];
 try { $res = runProTool($pdo, $tool, $input, $role, $id, $name, null); }
-catch (Throwable $e) { $res = ['error' => $e->getMessage()]; }
-echo json_encode($res, JSON_UNESCAPED_UNICODE);
+catch (Throwable $e) { $res = ['error' => $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')']; }
+while (ob_get_level()) ob_end_clean();
+echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
