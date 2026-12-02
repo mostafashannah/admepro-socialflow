@@ -4476,6 +4476,9 @@ const NB_M_NAMES=/^(mostafa|mustafa|moustafa|eyad|iyad|ayad|sherif|shereef|moham
 function nbGenderFor(name){
   const k=String(name||"").trim().toLowerCase(); const g=(window.__sfTeamGender||{})[k];
   if(g==="male"||g==="female") return g;
+  // Confirmed by the admin — always wins over the name guess.
+  if(/(^|\s)(monay|موناي)(\s|$)/.test(k)) return "female";
+  if(/(^|\s)(shams|شمس)(\s|$)/.test(k)) return "male";
   const first=k.split(/\s+/)[0]||"";
   if(NB_F_NAMES.test(first)) return "female";
   if(NB_M_NAMES.test(first)) return "male";
