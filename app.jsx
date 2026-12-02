@@ -54461,14 +54461,16 @@ RULES:
         tools:[...(window.__sfVoiceModeOn?[]:[{type:"web_search_20250305", name:"web_search", max_uses:3}]), ...recTools],
       }), pr);
       const callOnce = async()=>{ try{ return await callIt(vPrefs); }catch(ve){ if(/tools\./.test(String(ve?.message||"")) && recTools.length){ recTools.length=0; window.__sfRecruitTools=[]; return await callIt(vPrefs); } if(vPrefs===aiPrefs) throw ve; return await callIt(aiPrefs); } };
+      window.__sfToolErrs=[]; window.__sfToolsUsed=[];
       let _r = await callOnce();
       for(let step=0; step<6 && _r.d?.stop_reason==="tool_use"; step++){
         const uses=(_r.d.content||[]).filter(b=>b.type==="tool_use" && recTools.some(t=>t.name===b.name));
+        uses.forEach(u=>window.__sfToolsUsed.push(u.name));
         if(!uses.length) break;
         const results=[];
         for(const u of uses){
           let out; try{ const rr=await fetch(window.location.origin+"/pro-recruit.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tool:u.name,input:u.input||{}})}); const tx=await rr.text(); try{ out=JSON.parse(tx); }catch(_){ out={error:`HTTP ${rr.status}: ${tx.replace(/<[^>]+>/g," ").trim().slice(0,400)}`}; } }catch(e){ out={error:String(e.message||e)}; }
-          if(out&&out.error) console.warn("[Pro tool]",u.name,out.error);
+          if(out&&out.error){ console.warn("[Pro tool]",u.name,out.error); (window.__sfToolErrs=window.__sfToolErrs||[]).push(u.name+": "+out.error); }
           results.push({type:"tool_result", tool_use_id:u.id, content:JSON.stringify(out).slice(0,30000)});
         }
         convo=[...convo,{role:"assistant",content:_r.d.content},{role:"user",content:results}];
@@ -54483,7 +54485,8 @@ RULES:
       const botText = rawText || (window.__sfVoiceLang==="ar"&&window.__sfVoiceModeOn ? "معلش مفهمتش، ممكن تقولها تاني بشكل تاني؟" : "I'm not sure — could you rephrase?");
 
       // Strip action block from display
-      const displayText = stripActionBlocks(botText);
+      const _dbg = (window.__sfToolErrs||[]).length ? `\n\n_⚠️ Tool error — ${window.__sfToolErrs.join(" | ").slice(0,400)}_` : "";
+      const displayText = stripActionBlocks(botText) + _dbg;
       window.__sfLastProReply = displayText;
       const actions = parseActionBlockHome(botText);
 
