@@ -53423,7 +53423,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
       <div className="sf-voice-chat" ref={el=>{ if(el) el.scrollTop=el.scrollHeight; }} style={{flex:1,overflowY:"auto",padding:"calc(env(safe-area-inset-top) + 70px) 20px 20px",borderRight:"1px solid var(--border)"}}>
         {(messages||[]).filter(m=>m.role==="user"||m.role==="bot"||m.role==="assistant").slice(-30).map((m,ix)=>(
           <div key={m.id||ix} dir="auto" style={{display:"flex",justifyContent:m.role==="user"?"flex-end":"flex-start",margin:"8px 0"}}>
-            <div style={{maxWidth:"85%",padding:m.role==="user"?"10px 14px":"4px 2px",borderRadius:16,background:m.role==="user"?"var(--border)":"transparent",color:"var(--text)",fontSize:14,lineHeight:1.6,whiteSpace:"pre-wrap"}}>{String(m.content||"").replace(/\[ACTION:[\s\S]*?\]\s*$/,"").replace(/[*_#`]/g,"").slice(0,1200)}{m.pendingAction?<div style={{marginTop:6,fontSize:12,color:"var(--text3)"}}>⏳ {langRef.current.startsWith("ar")?"قول أيوه أو لا":"Say yes or no"}</div>:null}</div>
+            <div style={{maxWidth:"85%",padding:m.role==="user"?"10px 14px":"4px 2px",borderRadius:16,background:m.role==="user"?"var(--border)":"transparent",color:"var(--text)",fontSize:14,lineHeight:1.6,whiteSpace:"pre-wrap"}}>{String(m.content||"").replace(/\[ACTION:[\s\S]*?\]\s*$/,"").replace(/[*_#`]/g,"").slice(0,6000)}{m.pendingAction?<div style={{marginTop:6,fontSize:12,color:"var(--text3)"}}>⏳ {langRef.current.startsWith("ar")?"قول أيوه أو لا":"Say yes or no"}</div>:null}</div>
           </div>))}
         {phase==="thinking"&&<div style={{margin:"8px 0"}}><NbTypingMark size={22}/></div>}
       </div>
@@ -53829,7 +53829,10 @@ RULES:
 
   const runOneAction = async (payload, session) => {
     try {
-      const act = payload.action;
+      // Accept "delegatetoagent", "Delegate-To-Agent" etc. — the model sometimes drops the underscores.
+      const _known=["delegate_to_agent","decide_leave_request","create_task","create_project","create_client","update_task","delete_task","add_lead","update_lead","assign_task","move_stage","add_comment"];
+      const _norm=x=>String(x||"").toLowerCase().replace(/[^a-z]/g,"");
+      const act = _known.find(k=>_norm(k)===_norm(payload.action)) || payload.action;
       if(act==="create_task") {
         const client = resolveEntity(payload.client_name, data.clients) || resolveEntity(payload.client_name, session?.clients||[]);
         const project = resolveEntity(payload.client_name, session?.projects||[], "client_name") || resolveEntity(payload.client_name, data.projects, "client_name");
@@ -54039,7 +54042,7 @@ RULES:
           const ctx = cl ? `Client: ${cl.name}\nIndustry: ${cl.industry||"-"}\nBrand notes: ${JSON.stringify(ck||{}).slice(0,4000)}\nRecent posts: ${(data.posts||[]).filter(p=>p.client_id===cl.id).slice(0,15).map(p=>`${p.title} [${p.stage}]`).join("; ")}` : "";
           const sys = persona.split("\n\nKeep it tight")[0] + `\n\nYou were given this task by Pro (the supervisor) on behalf of ${currentUser?.name||"the team"}. Do the work fully and deliver the finished result now (not a plan or questions): ready-to-use copy, captions, design brief with exact layout/colors/text, client update, etc. Use markdown. Match the language the task is written in.${who==="yahia"?" Deliver a detailed design brief plus a ready image-generation prompt in English.":""}\n\n${ctx}`;
           const aiPrefs=getAIPrefs();
-          const {d}=await callProModel(m=>({model:m, max_tokens:4000, system:sys, messages:[{role:"user",content:task}]}), aiPrefs);
+          const {d}=await callProModel(m=>({model:m, max_tokens:12000, system:sys, messages:[{role:"user",content:task}]}), aiPrefs);
           const out=(d.content?.map(b=>b.text||"").join("")||"").trim();
           addBotMsg(`**${name}** delivered:\n\n${out||"(no output)"}`,"success");
           window.__sfLastProReply = `${name} finished: ${out.slice(0,300)}`;
@@ -54512,7 +54515,7 @@ RULES:
       const recTools=[...(window.__sfRecruitTools||[])];
       let convo=[...apiHistory];
       const callIt = (pr) => callProModel(m => ({
-        model:m, max_tokens:window.__sfVoiceModeOn?900:speedTokens(aiPrefs.speed,16000), system:sysPrompt, messages:convo,
+        model:m, max_tokens:window.__sfVoiceModeOn?2500:speedTokens(aiPrefs.speed,16000), system:sysPrompt, messages:convo,
         tools:[...(window.__sfVoiceModeOn?[]:[{type:"web_search_20250305", name:"web_search", max_uses:3}]), ...recTools],
       }), pr);
       const callOnce = async()=>{ try{ return await callIt(vPrefs); }catch(ve){ if(/tools\./.test(String(ve?.message||"")) && recTools.length){ recTools.length=0; window.__sfRecruitTools=[]; return await callIt(vPrefs); } if(vPrefs===aiPrefs) throw ve; return await callIt(aiPrefs); } };
@@ -54553,7 +54556,7 @@ RULES:
       if(/^\s*\[CONFIRM\]/.test(_bt) && _lastP){ _bt=_bt.replace(/^\s*\[CONFIRM\]\s*/,""); _confirmed=true; }
       else if(/^\s*\[CANCEL\]/.test(_bt) && _lastP){ _bt=_bt.replace(/^\s*\[CANCEL\]\s*/,""); setPendingActions(p=>{ const n={...p}; delete n[_lastP]; return n; }); setMessages(m=>m.map(x=>x.id===_lastP?{...x,pendingAction:false,confirmData:null}:x)); }
       _bt=_bt.replace(/\[(CONFIRM|CANCEL)\]/g,"");
-      const displayText = stripActionBlocks(_bt) + _dbg;
+      const displayText = stripActionBlocks(_bt).replace(/\[ACTION:[\s\S]*$/,"").trim() + _dbg;
       window.__sfLastProReply = displayText;
       const actions = _confirmed ? [] : parseActionBlockHome(_bt);
       if(_confirmed){ setTyping(false); addBotMsg(stripActionBlocks(_bt).trim()||"تمام."); await executeAction(_lastP); window.__sfLastProReply = stripActionBlocks(_bt).trim() || (window.__sfVoiceLang==="ar"?"تمام، اتنفذ.":"Done."); return; }
