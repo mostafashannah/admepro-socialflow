@@ -53353,7 +53353,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   const speak=(text)=>{
     const t=clean(text); if(!t||!window.speechSynthesis){ listen(); return; }
     setPhase("speaking");
-    if(/[\u0600-\u06FF]/.test(t) || langRef.current.startsWith("ar")){
+    if(true){ // same server voice as WhatsApp Pro, in every language
       // Arabic: natural OpenAI voice from the server; browser voice only if that fails.
       fetch(window.location.origin+"/tts.php",{method:"POST",headers:{"Content-Type":"application/json","apikey":SB_KEY},body:JSON.stringify({text:t,gender:genderRef.current})})
         .then(r=>{ if(!r.ok) throw 0; return r.blob(); })
