@@ -3820,6 +3820,7 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
+@media (max-width:760px){.sf-voice-wrap{flex-direction:column}.sf-voice-chat{border-right:none!important;border-bottom:1px solid var(--border);flex:1 1 50%!important}.sf-voice-side{flex:0 0 50%!important;gap:14px!important;padding:12px!important}}
 @media (max-width:760px){.sf-member-page{padding:14px 12px!important}.sf-member-page [style*="grid-template-columns"]{grid-template-columns:1fr!important}.sf-member-page .sf-mrow{gap:12px;align-items:baseline}.sf-member-page .sf-mrow-l{flex:0 0 42%;min-width:0}.sf-member-page .sf-mrow-v{flex:1;min-width:0;text-align:right;word-break:break-word}}
 @media(max-width:768px){
   .main-content{padding-bottom:calc(76px + env(safe-area-inset-bottom))!important}
@@ -53353,14 +53354,27 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   const speak=(text)=>{
     const t=clean(text); if(!t||!window.speechSynthesis){ listen(); return; }
     setPhase("speaking");
-    if(true){ // same server voice as WhatsApp Pro, in every language
-      // Arabic: natural OpenAI voice from the server; browser voice only if that fails.
-      fetch(window.location.origin+"/tts.php",{method:"POST",headers:{"Content-Type":"application/json","apikey":SB_KEY},body:JSON.stringify({text:t,gender:genderRef.current})})
-        .then(r=>{ if(!r.ok) throw 0; return r.blob(); })
-        .then(b=>{ if(!aliveRef.current) return; const a=window.__sfVoiceAudio||new Audio(); window.__sfVoiceAudio=a; audioRef.current=a;
-          a.src=URL.createObjectURL(b); a.playbackRate=rateRef.current; a.defaultPlaybackRate=rateRef.current; try{a.preservesPitch=true;}catch(e){} a.onended=()=>{ if(aliveRef.current) listen(); }; a.onerror=()=>{ if(aliveRef.current) setPhase("idle"); };
-          a.play().catch(()=>browserSpeak(t)); })
-        .catch(()=>browserSpeak(t));
+    if(true){ // same server voice as WhatsApp Pro — split into sentences so the first one plays fast while the rest load
+      const parts=(t.match(/[^.!؟?\n]+[.!؟?]*\s*/g)||[t]).map(x=>x.trim()).filter(Boolean);
+      const chunks=[]; let cur="";
+      parts.forEach(p=>{ if((cur+" "+p).length>220 && cur){ chunks.push(cur); cur=p; } else cur=cur?cur+" "+p:p; });
+      if(cur) chunks.push(cur);
+      if(chunks.length>1 && chunks[0].length>90){ /* keep first chunk short for a quick start */ }
+      const fetchTts=(txt)=>fetch(window.location.origin+"/tts.php",{method:"POST",headers:{"Content-Type":"application/json","apikey":SB_KEY},body:JSON.stringify({text:txt})}).then(r=>{ if(!r.ok) throw 0; return r.blob(); });
+      const pending=chunks.map(()=>null);
+      const get=(k)=>{ if(k>=chunks.length) return null; if(!pending[k]) pending[k]=fetchTts(chunks[k]); return pending[k]; };
+      get(0); get(1);
+      const a=window.__sfVoiceAudio||new Audio(); window.__sfVoiceAudio=a; audioRef.current=a;
+      const playK=(k)=>{
+        if(!aliveRef.current||phaseRef.current!=="speaking") return;
+        if(k>=chunks.length){ listen(); return; }
+        get(k).then(b=>{ if(!aliveRef.current||phaseRef.current!=="speaking") return; get(k+1); get(k+2);
+          a.src=URL.createObjectURL(b); a.playbackRate=rateRef.current; a.defaultPlaybackRate=rateRef.current; try{a.preservesPitch=true;}catch(e){}
+          a.onended=()=>playK(k+1); a.onerror=()=>playK(k+1);
+          a.play().catch(()=>{ if(k===0) browserSpeak(chunks.join(" ")); else playK(k+1); }); })
+        .catch(()=>{ if(k===0) browserSpeak(chunks.join(" ")); else playK(k+1); });
+      };
+      phaseRef.current="speaking"; playK(0);
       return;
     }
     browserSpeak(t);
@@ -53404,7 +53418,15 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   },[]);
   const label={listening:(lang.startsWith("ar")?"أنا سامعك…":"Listening…"),thinking:"Thinking…",speaking:"Speaking…",idle:"Tap to talk"}[phase];
   return ReactDOM.createPortal(
-    <div style={{position:"fixed",inset:0,zIndex:9999,background:"var(--bg)",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:26,padding:24}}>
+    <div className="sf-voice-wrap" style={{position:"fixed",inset:0,zIndex:9999,background:"var(--bg)",display:"flex"}}>
+      <div className="sf-voice-chat" ref={el=>{ if(el) el.scrollTop=el.scrollHeight; }} style={{flex:1,overflowY:"auto",padding:"calc(env(safe-area-inset-top) + 70px) 20px 20px",borderRight:"1px solid var(--border)"}}>
+        {(messages||[]).filter(m=>m.role==="user"||m.role==="bot"||m.role==="assistant").slice(-30).map((m,ix)=>(
+          <div key={m.id||ix} dir="auto" style={{display:"flex",justifyContent:m.role==="user"?"flex-end":"flex-start",margin:"8px 0"}}>
+            <div style={{maxWidth:"85%",padding:m.role==="user"?"10px 14px":"4px 2px",borderRadius:16,background:m.role==="user"?"var(--border)":"transparent",color:"var(--text)",fontSize:14,lineHeight:1.6,whiteSpace:"pre-wrap"}}>{String(m.content||"").replace(/\[ACTION:[\s\S]*?\]\s*$/,"").replace(/[*_#`]/g,"").slice(0,1200)}{m.pendingAction?<div style={{marginTop:6,fontSize:12,color:"var(--text3)"}}>⏳ {langRef.current.startsWith("ar")?"قول أيوه أو لا":"Say yes or no"}</div>:null}</div>
+          </div>))}
+        {phase==="thinking"&&<div style={{margin:"8px 0"}}><NbTypingMark size={22}/></div>}
+      </div>
+      <div className="sf-voice-side" style={{flex:"0 0 42%",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:22,padding:24,position:"relative"}}>
       <div style={{position:"absolute",top:"calc(env(safe-area-inset-top) + 18px)",left:20,right:20,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
         <div style={{display:"flex",gap:6}}>
           
@@ -53416,12 +53438,13 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
         <button onClick={()=>{aliveRef.current=false;stopAll();onClose();}} style={{width:38,height:38,borderRadius:"50%",border:"none",background:"var(--border)",color:"var(--text)",fontSize:18,cursor:"pointer"}}>✕</button>
       </div>
       <button onClick={()=>{ try{const a=window.__sfVoiceAudio||new Audio();window.__sfVoiceAudio=a;a.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";a.play().catch(()=>{});}catch(e){} try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;window.speechSynthesis.speak(u);window.speechSynthesis.getVoices();}catch(e){} if(phase==="speaking"){ try{window.speechSynthesis.cancel();}catch(e){} try{audioRef.current&&audioRef.current.pause();}catch(e){} listen(); } else if(phase==="idle") listen(); else if(phase==="listening"){ try{recRef.current&&recRef.current.stop();}catch(e){} try{mediaRef.current&&mediaRef.current.state==="recording"&&mediaRef.current.stop();}catch(e){} } }}
-        style={{width:160,height:160,borderRadius:"50%",border:"none",background:phase==="listening"?"var(--text)":"var(--border)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",transition:"all .25s",boxShadow:phase==="listening"?`0 0 0 ${8+Math.round(level*28)}px rgba(127,127,127,.12)`:"none"}}>
+        style={{width:140,height:140,borderRadius:"50%",border:"none",background:phase==="listening"?"var(--text)":"var(--border)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",transition:"all .25s",boxShadow:phase==="listening"?`0 0 0 ${8+Math.round(level*28)}px rgba(127,127,127,.12)`:"none"}}>
         {phase==="thinking"||phase==="speaking"?<NbTypingMark size={56}/>:(phase==="listening"?<div style={{display:"flex",alignItems:"center",gap:7,height:80}}>{[0.55,0.8,1,0.8,0.55].map((w,k)=><span key={k} style={{width:9,borderRadius:9,background:"var(--bg)",height:Math.max(9,Math.round(9+level*w*70*(0.85+0.3*Math.abs(Math.sin(Date.now()/140+k*1.3)))))+"px",transition:"height .08s linear"}}/>)}</div>:<Ico d={Icons.mic} size={48} stroke="var(--text)"/>)}
       </button>
       <div style={{fontSize:20,fontWeight:600,color:"var(--text)"}}>{label}</div>
       <div style={{maxWidth:520,minHeight:48,textAlign:"center",fontSize:15,color:"var(--text2)",lineHeight:1.5}} dir="auto">{heard}</div>
       <div style={{fontSize:12,color:"var(--text3)",textAlign:"center",maxWidth:360}}>Tap the circle to stop talking, interrupt Pro, or talk again. Say "yes" or "no" to confirm actions.</div>
+      </div>
     </div>, document.body);
 }
 
@@ -54215,7 +54238,7 @@ RULES:
           window.__sfLastProReply = window.__sfLastProReply || (window.__sfVoiceLang==="ar"?"تمام، اتنفذ.":"Done.");
           return;
         }
-        if(/^(no|cancel|stop|لا|لأ|بلاش|الغي|ألغي)/.test(t)){
+        if(/^(no|cancel|stop|لا|لأ|بلاش|الغي|ألغي|لا شكرا|لا خلاص)[\s.!؟?]*$/.test(t)){
           setPendingActions(p=>{ const n={...p}; delete n[lastId]; return n; });
           setMessages(m=>m.map(x=>x.id===lastId?{...x,pendingAction:false,confirmData:null}:x));
           window.__sfLastProReply = window.__sfVoiceLang==="ar"?"تمام، لغيته.":"Okay, cancelled.";
@@ -54386,6 +54409,8 @@ RULES:
         sysPrompt = CHATBOT_SYSTEM_PROMPT(currentUser,"home",data, activeClient?.id||null, userMsg, activePersona);
         if(activeClient) sysPrompt += `\n\nCLIENT FOCUS: this chat is focused on ${activeClient.name}, but that is only a hint. If the user asks about anything else (another client, the team, leads, the website, a general report), answer that fully and do NOT steer back to ${activeClient.name}.`;
         if(activePersona==="pro"||!activePersona) sysPrompt += `\n\n═══ WHO YOU ARE ═══\nYou're Pro — a sharp, warm teammate, not a robot. Talk like a smart Egyptian colleague who has the agency's whole picture in his head.\n- CREATIVE: when asked for ideas (campaigns, content, hooks, names, angles), give fresh, specific, surprising ones tied to the client and Egyptian/GCC culture — never generic lists. Offer 2-3 strong options with the "why" behind each.\n- STRATEGIC: think like an agency director. Connect the dots (workload vs deadlines, client health vs revenue, traffic vs leads), spot the root cause, weigh trade-offs, and recommend ONE clear move with the reason and the risk.\n- ANALYTICAL: read numbers like an analyst — compare to last period, find the trend and the outlier, say what's driving it, and say how confident you are. Never invent numbers; if data is missing, say so and say what would make it accurate.\n- HUMAN + HUMOR: friendly, natural, a light Egyptian sense of humor when the moment allows (a short witty line, never at someone's expense, never in bad news, complaints, HR, money problems or with clients). Small talk is fine — answer like a person, then help.\n- Match the user's language and tone (Egyptian Arabic, English, or Arabizi). Be concise; personality in a sentence, not a paragraph.`;
+        { const _ids=Object.keys(pendingActions||{}); if(_ids.length){ const pa=pendingActions[_ids[_ids.length-1]]; const lst=Array.isArray(pa)?pa:[pa]; sysPrompt += `\n\n═══ ACTION WAITING FOR THE USER'S OK ═══\nYou already proposed: ${lst.map(x=>x.action+(x.title?` "${x.title}"`:"")+(x.assigned_to?` → ${x.assigned_to}`:"")+(x.agent?` (${x.agent})`:"")).join(" + ")}.\nIf the user's latest message agrees in ANY wording (e.g. "تمام", "لا تمام", "ماشي", "اعمل", "مستنيك", "زي ما قلت", "yes", "go") start your reply with [CONFIRM] then one short line — do NOT propose it again. If they refuse, start with [CANCEL]. If they change a detail (e.g. who to assign), propose ONE corrected action block (it replaces the old one). Never repeat the same proposal twice.`; } }
+        try{ const gl=JSON.parse(localStorage.getItem("sf_pro_gloss_"+(currentUser?.email||""))||"{}"); const ks=Object.keys(gl); sysPrompt += `\n\n═══ HOW THIS USER TALKS (learned) ═══\n${ks.length?ks.map(x=>`"${x}" means "${gl[x]}"`).join("; "):"nothing learned yet"}\nWhen you figure out what a misheard/unclear word meant (from voice typos, nicknames, their way of saying things), add a hidden marker at the very end: [LEARN: heard => meant] (one per new item). Use what you learned to understand them faster.`; }catch(_){}
         sysPrompt += `\n\n═══ BE AN ADVISOR, NOT A DATA READER ═══
 You are the agency's operations manager, not a dashboard. Every time you give numbers:
 1. Say what they MEAN (good/bad, compared to yesterday/last week/the team average, what's behind it).
@@ -54486,7 +54511,7 @@ RULES:
       const recTools=[...(window.__sfRecruitTools||[])];
       let convo=[...apiHistory];
       const callIt = (pr) => callProModel(m => ({
-        model:m, max_tokens:window.__sfVoiceModeOn?2000:speedTokens(aiPrefs.speed,16000), system:sysPrompt, messages:convo,
+        model:m, max_tokens:window.__sfVoiceModeOn?900:speedTokens(aiPrefs.speed,16000), system:sysPrompt, messages:convo,
         tools:[...(window.__sfVoiceModeOn?[]:[{type:"web_search_20250305", name:"web_search", max_uses:3}]), ...recTools],
       }), pr);
       const callOnce = async()=>{ try{ return await callIt(vPrefs); }catch(ve){ if(/tools\./.test(String(ve?.message||"")) && recTools.length){ recTools.length=0; window.__sfRecruitTools=[]; return await callIt(vPrefs); } if(vPrefs===aiPrefs) throw ve; return await callIt(aiPrefs); } };
@@ -54515,9 +54540,22 @@ RULES:
 
       // Strip action block from display
       const _dbg = (window.__sfToolErrs||[]).length ? `\n\n_⚠️ Tool error — ${window.__sfToolErrs.join(" | ").slice(0,400)}_` : "";
-      const displayText = stripActionBlocks(botText) + _dbg;
+      // Learn how this user talks: [LEARN: heard => meant] markers go into a personal glossary.
+      let _bt = botText;
+      try{ const gl=JSON.parse(localStorage.getItem("sf_pro_gloss_"+(currentUser?.email||""))||"{}");
+        _bt=_bt.replace(/\[LEARN:\s*([^\]=]+?)\s*=>\s*([^\]]+?)\]/g,(m0,h,mn)=>{ gl[h.trim().toLowerCase()]=mn.trim(); return ""; });
+        const keys=Object.keys(gl); if(keys.length>80) keys.slice(0,keys.length-80).forEach(x=>delete gl[x]);
+        localStorage.setItem("sf_pro_gloss_"+(currentUser?.email||""), JSON.stringify(gl)); }catch(_){}
+      // The user agreed / refused the action that was waiting — in any wording.
+      const _pIds=Object.keys(pendingActions||{}); const _lastP=_pIds[_pIds.length-1];
+      let _confirmed=false;
+      if(/^\s*\[CONFIRM\]/.test(_bt) && _lastP){ _bt=_bt.replace(/^\s*\[CONFIRM\]\s*/,""); _confirmed=true; }
+      else if(/^\s*\[CANCEL\]/.test(_bt) && _lastP){ _bt=_bt.replace(/^\s*\[CANCEL\]\s*/,""); setPendingActions(p=>{ const n={...p}; delete n[_lastP]; return n; }); setMessages(m=>m.map(x=>x.id===_lastP?{...x,pendingAction:false,confirmData:null}:x)); }
+      _bt=_bt.replace(/\[(CONFIRM|CANCEL)\]/g,"");
+      const displayText = stripActionBlocks(_bt) + _dbg;
       window.__sfLastProReply = displayText;
-      const actions = parseActionBlockHome(botText);
+      const actions = _confirmed ? [] : parseActionBlockHome(_bt);
+      if(_confirmed){ setTyping(false); addBotMsg(stripActionBlocks(_bt).trim()||"تمام."); await executeAction(_lastP); window.__sfLastProReply = stripActionBlocks(_bt).trim() || (window.__sfVoiceLang==="ar"?"تمام، اتنفذ.":"Done."); return; }
 
       setTyping(false);
       if(actions.length === 0){
@@ -54528,7 +54566,7 @@ RULES:
       } else if(actions.length === 1){
         const confirmData = buildConfirmDataHome(actions[0]);
         const msgId = uid();
-        setPendingActions(p=>({...p,[msgId]:actions[0]}));
+        setPendingActions({[msgId]:actions[0]}); setMessages(m=>m.map(x=>x.pendingAction?{...x,pendingAction:false,confirmData:null}:x));
         setMessages(m=>[...m,{role:"bot",content:displayText,id:msgId,pendingAction:true,confirmData}]);
       } else {
         // Multi-step plan: show numbered list and a single confirm
@@ -54539,7 +54577,7 @@ RULES:
         }).join("\n");
         const confirmData = { plan: planLines, steps: `${actions.length} steps` };
         const msgId = uid();
-        setPendingActions(p=>({...p,[msgId]:actions}));
+        setPendingActions({[msgId]:actions}); setMessages(m=>m.map(x=>x.pendingAction?{...x,pendingAction:false,confirmData:null}:x));
         const combined = (displayText?displayText+"\n\n":"") + "**Plan:**\n" + planLines;
         setMessages(m=>[...m,{role:"bot",content:combined,id:msgId,pendingAction:true,confirmData}]);
       }
