@@ -19,7 +19,18 @@ if (in_array($r, ['admin', 'accountant'], true)) {
 if (in_array($r, ['admin', 'account_director'], true)) {
     $tools = array_merge($tools, array_values(array_filter(reportTools(), fn($t) => $r === 'admin' || $t['name'] !== 'business_snapshot')));
 }
-if ($_SERVER['REQUEST_METHOD'] === 'GET') { echo json_encode(['tools' => $tools]); exit; }
+if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    // PHP encodes an empty array as [] — the API needs {} for "properties", so force objects there.
+    $fix = function ($sch) use (&$fix) {
+        if (!is_array($sch)) return $sch;
+        if (array_key_exists('properties', $sch)) { $p = []; foreach ((array)$sch['properties'] as $k => $v) $p[$k] = $fix($v); $sch['properties'] = (object)$p; }
+        if (isset($sch['items'])) $sch['items'] = $fix($sch['items']);
+        if (array_key_exists('required', $sch) && !$sch['required']) unset($sch['required']);
+        return $sch;
+    };
+    $out = array_map(fn($t) => ['name' => $t['name'], 'description' => $t['description'] ?? '', 'input_schema' => $fix($t['input_schema'] ?? ['type' => 'object', 'properties' => []])], $tools);
+    echo json_encode(['tools' => $out]); exit;
+}
 $in = json_decode(file_get_contents('php://input'), true) ?: [];
 $tool = (string)($in['tool'] ?? '');
 if (!in_array($tool, array_column($tools, 'name'), true)) { http_response_code(403); echo '{"error":"This tool is not available for your role."}'; exit; }

@@ -54454,13 +54454,13 @@ RULES:
       const vPrefs = window.__sfVoiceModeOn ? {...aiPrefs, model:"claude-sonnet-5-5", fallbackModel:null} : aiPrefs;
       // Recruitment tools (same ones WhatsApp Pro uses) for users with recruitment permission.
       if(window.__sfRecruitTools===undefined){ try{ const rr=await fetch(window.location.origin+"/pro-recruit.php"); const rj=await rr.json(); window.__sfRecruitTools=(rj.tools||[]); }catch(_){ window.__sfRecruitTools=[]; } }
-      const recTools=window.__sfRecruitTools||[];
+      const recTools=[...(window.__sfRecruitTools||[])];
       let convo=[...apiHistory];
       const callIt = (pr) => callProModel(m => ({
         model:m, max_tokens:window.__sfVoiceModeOn?2000:speedTokens(aiPrefs.speed,16000), system:sysPrompt, messages:convo,
         tools:[...(window.__sfVoiceModeOn?[]:[{type:"web_search_20250305", name:"web_search", max_uses:3}]), ...recTools],
       }), pr);
-      const callOnce = async()=>{ try{ return await callIt(vPrefs); }catch(ve){ if(vPrefs===aiPrefs) throw ve; return await callIt(aiPrefs); } };
+      const callOnce = async()=>{ try{ return await callIt(vPrefs); }catch(ve){ if(/tools\./.test(String(ve?.message||"")) && recTools.length){ recTools.length=0; window.__sfRecruitTools=[]; return await callIt(vPrefs); } if(vPrefs===aiPrefs) throw ve; return await callIt(aiPrefs); } };
       let _r = await callOnce();
       for(let step=0; step<6 && _r.d?.stop_reason==="tool_use"; step++){
         const uses=(_r.d.content||[]).filter(b=>b.type==="tool_use" && recTools.some(t=>t.name===b.name));
