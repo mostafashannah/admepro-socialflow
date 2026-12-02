@@ -90,10 +90,10 @@ if ($indexHtml && preg_match('/\/app\.js\?v=\d+/', $indexHtml, $m)) $appJsTag = 
 <meta name="twitter:title" content="<?= htmlspecialchars($pageTitle) ?>"/>
 <meta name="twitter:description" content="<?= htmlspecialchars($pageDescription) ?>"/>
 
-<link rel="icon" href="/sf-favicon-32.png?v=4" sizes="32x32" type="image/png"/>
-<link rel="icon" href="/sf-favicon.svg?v=4" type="image/svg+xml"/>
-<link rel="icon" href="/icon-192.png?v=3" sizes="192x192" type="image/png"/>
-<link rel="apple-touch-icon" href="/sf-touch-180.png?v=4"/>
+<link rel="icon" href="/sf5-32.png" sizes="32x32" type="image/png"/>
+<link rel="icon" href="/sf5.svg" type="image/svg+xml"/>
+<link rel="icon" href="/sf5-192.png" sizes="192x192" type="image/png"/>
+<link rel="apple-touch-icon" href="/sf5-180.png"/>
 <link rel="manifest" href="/manifest.json"/>
 <link rel="preconnect" href="https://unpkg.com" crossorigin>
 <link rel="preload" as="script" href="<?= htmlspecialchars($appJsTag) ?>">
@@ -157,7 +157,7 @@ img{max-width:100%;display:block}
 <div id="root">
   <!-- Real, crawlable content — replaced by the React app once app.js
        mounts, for visitors with JavaScript. -->
-  <div id="seo-loader" aria-hidden="true"><img src="/sf-favicon.svg?v=4" alt=""/><div class="bar"></div></div>
+  <div id="seo-loader" aria-hidden="true"><img src="/sf5.svg" alt=""/><div class="bar"></div></div>
   <noscript><style>#seo-loader{display:none}</style></noscript>
   <script>setTimeout(function(){var l=document.getElementById("seo-loader");if(l)l.style.display="none";},10000);</script>
   <div id="seo-content">

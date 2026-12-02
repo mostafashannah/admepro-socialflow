@@ -79,7 +79,7 @@ function mrPage(): string {
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#000000"><link rel="icon" type="image/png" sizes="32x32" href="/sf-favicon-32.png?v=4"><link rel="icon" href="/sf-favicon.svg?v=4" type="image/svg+xml"><link rel="apple-touch-icon" href="/sf-touch-180.png?v=4"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#000000"><link rel="icon" type="image/png" sizes="32x32" href="/sf5-32.png"><link rel="icon" href="/sf5.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/sf5-180.png"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <title>Your report · Mai</title>
 <style>
 :root{--bg:#F6F6F6;--card:#fff;--text:#1c1b1a;--muted:#78746e;--line:#EEEEEE;--accent:#000;--ok:#05944F;--okbg:#E6F2EC;--no:#8A5A00;--nobg:#FFF3D9}

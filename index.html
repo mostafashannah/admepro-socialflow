@@ -11,13 +11,13 @@
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: dark)"/>
 <title>SocialFlow</title>
 <link rel="manifest" href="/manifest.json"/>
-<link rel="icon" type="image/png" sizes="32x32" href="/sf-favicon-32.png?v=4"/>
-<link rel="icon" href="/sf-favicon.svg?v=4" type="image/svg+xml"/>
-<link rel="shortcut icon" href="/favicon.ico?v=3"/>
-<link rel="apple-touch-icon" href="/sf-touch-180.png?v=4"/>
-<link rel="mask-icon" href="/sf-favicon.svg?v=4" color="#000000"/>
-<link rel="icon" sizes="192x192" href="/icon-192.png?v=3"/>
-<link rel="icon" sizes="512x512" href="/icon-512.png?v=3"/>
+<link rel="icon" type="image/png" sizes="32x32" href="/sf5-32.png"/>
+<link rel="icon" href="/sf5.svg" type="image/svg+xml"/>
+<link rel="shortcut icon" href="/sf5.ico"/>
+<link rel="apple-touch-icon" href="/sf5-180.png"/>
+<link rel="mask-icon" href="/sf5.svg" color="#000000"/>
+<link rel="icon" sizes="192x192" href="/sf5-192.png"/>
+<link rel="icon" sizes="512x512" href="/sf5-512.png"/>
 <script>
 // Zernio sends the "connect an account" popup back here (?zernio_connected=1). Hand the result to the page that
 // opened it and close, instead of loading the whole app inside the little popup. Works even if the browser cut the
@@ -41,25 +41,25 @@
 // Careers pages (socialflow.admepro.com/careers…) use the admepro.com tab icon, like the website.
 (function(){try{if(!/^\/careers(\/|$)/.test(location.pathname))return;
 document.querySelectorAll('link[rel~="icon"],link[rel="apple-touch-icon"]').forEach(function(l){l.parentNode.removeChild(l);});
-[["icon","/sf-favicon-32.png?v=4","32x32","image/png"],["icon","/icon-192.png?v=3","192x192","image/png"],["apple-touch-icon","/sf-touch-180.png?v=4","180x180",""]].forEach(function(d){var l=document.createElement("link");l.rel=d[0];l.href=d[1];l.sizes=d[2];if(d[3])l.type=d[3];document.head.appendChild(l);});
+[["icon","/sf5-32.png","32x32","image/png"],["icon","/sf5-192.png","192x192","image/png"],["apple-touch-icon","/sf5-180.png","180x180",""]].forEach(function(d){var l=document.createElement("link");l.rel=d[0];l.href=d[1];l.sizes=d[2];if(d[3])l.type=d[3];document.head.appendChild(l);});
 }catch(e){}})();
 </script>
 <!-- Per-device splash images: without these, iOS can fall back to a generic
      default canvas size (e.g. the iPhone X's 375x812pt) for the standalone
      home-screen app's native container, instead of sizing to the real
      device — leaving dead space CSS/JS can't see or reach. -->
-<link rel="apple-touch-startup-image" href="/icon-512.png?v=2" media="(device-width: 320px) and (device-height: 568px)"/>
-<link rel="apple-touch-startup-image" href="/icon-512.png?v=2" media="(device-width: 375px) and (device-height: 667px)"/>
-<link rel="apple-touch-startup-image" href="/icon-512.png?v=2" media="(device-width: 414px) and (device-height: 736px)"/>
-<link rel="apple-touch-startup-image" href="/icon-512.png?v=2" media="(device-width: 375px) and (device-height: 812px)"/>
-<link rel="apple-touch-startup-image" href="/icon-512.png?v=2" media="(device-width: 414px) and (device-height: 896px)"/>
-<link rel="apple-touch-startup-image" href="/icon-512.png?v=2" media="(device-width: 390px) and (device-height: 844px)"/>
-<link rel="apple-touch-startup-image" href="/icon-512.png?v=2" media="(device-width: 428px) and (device-height: 926px)"/>
-<link rel="apple-touch-startup-image" href="/icon-512.png?v=2" media="(device-width: 393px) and (device-height: 852px)"/>
-<link rel="apple-touch-startup-image" href="/icon-512.png?v=2" media="(device-width: 430px) and (device-height: 932px)"/>
-<link rel="apple-touch-startup-image" href="/icon-512.png?v=2" media="(device-width: 360px) and (device-height: 780px)"/>
-<link rel="apple-touch-startup-image" href="/icon-512.png?v=2" media="(device-width: 402px) and (device-height: 874px)"/>
-<link rel="apple-touch-startup-image" href="/icon-512.png?v=3"/>
+<link rel="apple-touch-startup-image" href="/sf5-512.png" media="(device-width: 320px) and (device-height: 568px)"/>
+<link rel="apple-touch-startup-image" href="/sf5-512.png" media="(device-width: 375px) and (device-height: 667px)"/>
+<link rel="apple-touch-startup-image" href="/sf5-512.png" media="(device-width: 414px) and (device-height: 736px)"/>
+<link rel="apple-touch-startup-image" href="/sf5-512.png" media="(device-width: 375px) and (device-height: 812px)"/>
+<link rel="apple-touch-startup-image" href="/sf5-512.png" media="(device-width: 414px) and (device-height: 896px)"/>
+<link rel="apple-touch-startup-image" href="/sf5-512.png" media="(device-width: 390px) and (device-height: 844px)"/>
+<link rel="apple-touch-startup-image" href="/sf5-512.png" media="(device-width: 428px) and (device-height: 926px)"/>
+<link rel="apple-touch-startup-image" href="/sf5-512.png" media="(device-width: 393px) and (device-height: 852px)"/>
+<link rel="apple-touch-startup-image" href="/sf5-512.png" media="(device-width: 430px) and (device-height: 932px)"/>
+<link rel="apple-touch-startup-image" href="/sf5-512.png" media="(device-width: 360px) and (device-height: 780px)"/>
+<link rel="apple-touch-startup-image" href="/sf5-512.png" media="(device-width: 402px) and (device-height: 874px)"/>
+<link rel="apple-touch-startup-image" href="/sf5-512.png"/>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800&family=DM+Sans:wght@500;600;700&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
