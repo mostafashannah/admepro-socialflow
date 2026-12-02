@@ -3,6 +3,7 @@
 // Admin / account director / account manager see everyone; other members see only their own hours.
 require_once 'config.php';
 require_once __DIR__ . '/auth-lib.php';
+require_once __DIR__ . '/pro-lib.php';
 header('Content-Type: application/json');
 $a = authResolve();
 if (!$a || ($a['kind'] === 'session' && ($a['session']['user_type'] ?? '') !== 'team')) { http_response_code(401); echo '{"error":"auth"}'; exit; }
@@ -49,4 +50,8 @@ try {
 } catch (Throwable $e) {}
 try { foreach ($pdo->query("SELECT email, name FROM team_members")->fetchAll(PDO::FETCH_ASSOC) as $m) { $k = strtolower($m['email']); if (isset($hours[$k])) $hours[$k]['name'] = $m['name']; } } catch (Throwable $e) {}
 foreach ($hours as $k => $v) { if (!$all && $k !== $me) continue; $out['hours'][] = ['name' => $v['name'], 'hours_today' => round($v['today'], 1), 'hours_last_7_days' => round($v['week'], 1)]; }
+if (in_array($role, ['admin', 'accountant'], true)) {
+    try { $tz = new DateTimeZone('Africa/Cairo'); foreach ([0, -1] as $off) { $d = new DateTime('first day of this month', $tz); if ($off) $d->modify("$off month"); $out['payroll'][] = sfPayrollMonth($pdo, $d->format('Y-m')); } }
+    catch (Throwable $e) { $out['payroll_error'] = $e->getMessage(); }
+}
 echo json_encode($out);

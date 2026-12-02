@@ -2449,19 +2449,11 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                 if ($sd) $system .= "\nStart dates: " . implode('; ', array_map(fn($m) => $m['name'] . ' ' . substr($m['start_date'], 0, 10) . (($m['status'] ?? '') === 'inactive' ? ' (not active)' : ''), $sd));
                 if ($seeSalary) {
                     $system .= "\nTotal monthly payroll of ACTIVE members (full salaries): " . array_sum(array_map(fn($m) => $num($m['salary']), $act));
-                    // This month and last month, prorated by start date (paid only from the day they started / re-joined).
                     $tz = new DateTimeZone('Africa/Cairo');
                     foreach ([0, -1] as $off) {
                         $d = new DateTime('first day of this month', $tz); if ($off) $d->modify("$off month");
-                        $ym = $d->format('Y-m'); $dim = (int)$d->format('t'); $tot = 0; $parts = [];
-                        foreach ($act as $m) {
-                            $full = $num($m['salary']); if ($full <= 0) continue;
-                            $st = substr((string)($m['start_date'] ?? ''), 0, 10); $pay = $full; $note = 'full month';
-                            if ($st && substr($st, 0, 7) === $ym) { $day = (int)substr($st, 8, 2) ?: 1; $pay = round($full * ($dim - $day + 1) / $dim); $note = "started $st, " . ($dim - $day + 1) . "/$dim days"; }
-                            elseif ($st && $st > "$ym-$dim") { $pay = 0; $note = "starts $st"; }
-                            $tot += $pay; $parts[] = $m['name'] . ': ' . $pay . " ($note)";
-                        }
-                        $system .= "\nPAYROLL $ym prorated by start date: " . implode('; ', $parts) . " | TOTAL $tot";
+                        $pr = sfPayrollMonth($pdo, $d->format('Y-m'));
+                        $system .= "\nPAYROLL " . $pr['month'] . " (start date + raises + deductions): " . implode('; ', array_map(fn($x) => $x['name'] . ': ' . $x['pay'] . ' (' . $x['note'] . ')', $pr['rows'])) . " | TOTAL " . $pr['total'];
                     }
                     $system .= "\nUse the prorated payroll above for any month's salary total; it excludes not-active members and pays new/re-joined members only from their start date.";
                 }
@@ -2979,4 +2971,42 @@ function sendWhatsAppVoiceReply($to, $text) {
         CURLOPT_POSTFIELDS => json_encode(['messaging_product' => 'whatsapp', 'to' => '+' . $digits, 'type' => 'audio', 'audio' => ['id' => $mediaId]])]);
     curl_exec($ch); $ok = curl_getinfo($ch, CURLINFO_HTTP_CODE) === 200; curl_close($ch);
     return $ok;
+}
+
+// Payroll for one month (YYYY-MM): ACTIVE members only, paid from their start date, raises applied day by day
+// (same rule as the app's Salary tab), minus that month's deductions. Returns ['rows'=>[], 'total'=>n].
+function sfPayrollMonth(PDO $pdo, string $ym) {
+    $num = fn($v) => (float)preg_replace('/[^0-9.]/', '', (string)$v);
+    [$y, $m] = array_map('intval', explode('-', $ym));
+    $dim = (int)date('t', strtotime(sprintf('%04d-%02d-01', $y, $m)));
+    $rows = $pdo->query("SELECT id, name, salary, start_date FROM team_members WHERE status <> 'inactive' AND role <> 'client'")->fetchAll(PDO::FETCH_ASSOC);
+    $ev = [];
+    try {
+        foreach ($pdo->query("SELECT team_member_id, event_type, effective_date, new_value, previous_value, amount FROM team_member_events WHERE event_type IN ('salary_raise','deduction')")->fetchAll(PDO::FETCH_ASSOC) as $e) $ev[$e['team_member_id']][] = $e;
+    } catch (Throwable $e) {}
+    $out = []; $total = 0;
+    foreach ($rows as $r) {
+        $cur = $num($r['salary']); if ($cur <= 0) continue;
+        $raises = array_values(array_filter($ev[$r['id']] ?? [], fn($e) => $e['event_type'] === 'salary_raise' && $e['effective_date'] && $num($e['new_value']) > 0));
+        usort($raises, fn($a, $b) => strcmp($a['effective_date'], $b['effective_date']));
+        $st = substr((string)($r['start_date'] ?? ''), 0, 10);
+        $base = 0; $days = 0;
+        for ($d = 1; $d <= $dim; $d++) {
+            $ds = sprintf('%04d-%02d-%02d', $y, $m, $d);
+            if ($st && $ds < $st) continue;
+            $rate = $cur; $app = null;
+            foreach ($raises as $rz) if (substr($rz['effective_date'], 0, 10) <= $ds) $app = $rz;
+            if ($app) $rate = $num($app['new_value']); elseif ($raises && $num($raises[0]['previous_value']) > 0) $rate = $num($raises[0]['previous_value']);
+            $base += $rate / $dim; $days++;
+        }
+        $ded = 0; foreach ($ev[$r['id']] ?? [] as $e) if ($e['event_type'] === 'deduction' && substr((string)$e['effective_date'], 0, 7) === $ym) $ded += $num($e['amount']);
+        $raisedIn = array_filter($raises, fn($rz) => substr($rz['effective_date'], 0, 7) === $ym);
+        $pay = max(0, round($base - $ded)); $total += $pay;
+        $notes = [];
+        if ($days < $dim) $notes[] = $days ? "started $st, $days/$dim days" : "starts $st";
+        if ($raisedIn) $notes[] = 'raise on ' . implode(', ', array_map(fn($rz) => substr($rz['effective_date'], 0, 10) . ' to ' . $num($rz['new_value']), $raisedIn));
+        if ($ded) $notes[] = "deduction -$ded";
+        $out[] = ['name' => $r['name'], 'pay' => $pay, 'note' => $notes ? implode('; ', $notes) : 'full month'];
+    }
+    return ['month' => $ym, 'rows' => $out, 'total' => $total];
 }
