@@ -2952,7 +2952,7 @@ function sendWhatsAppVoiceReply($to, $text) {
     $ch = curl_init('https://api.openai.com/v1/audio/speech');
     curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60,
         CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . OPENAI_API_KEY],
-        CURLOPT_POSTFIELDS => json_encode(['model' => 'gpt-4o-mini-tts', 'voice' => 'onyx', 'input' => $speak, 'response_format' => 'opus', 'speed' => 1.25, 'instructions' => preg_match('/[\x{0600}-\x{06FF}]/u', $speak) ? 'Speak natural, warm Egyptian Arabic, friendly and clear, like a helpful colleague.' : 'Speak naturally and warmly, like a helpful colleague.'])]);
+        CURLOPT_POSTFIELDS => json_encode(['model' => 'gpt-4o-mini-tts', 'voice' => 'onyx', 'input' => $speak, 'response_format' => 'opus', 'speed' => 1.25, 'instructions' => 'You are Pro, the same calm, warm, confident male voice every time. ' . (preg_match('/[\x{0600}-\x{06FF}]/u', $speak) ? 'Speak natural Egyptian Arabic, friendly and clear, steady pace and tone.' : 'Speak natural English, friendly and clear, steady pace and tone.')])]);
     $audio = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
     if ($code !== 200 || !$audio) { error_log('[wa-voice] tts failed ' . $code); return false; }
     $tmp = tempnam(sys_get_temp_dir(), 'prov') . '.ogg'; file_put_contents($tmp, $audio);

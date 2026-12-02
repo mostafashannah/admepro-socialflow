@@ -53360,7 +53360,8 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
       parts.forEach(p=>{ if((cur+" "+p).length>220 && cur){ chunks.push(cur); cur=p; } else cur=cur?cur+" "+p:p; });
       if(cur) chunks.push(cur);
       if(chunks.length>1 && chunks[0].length>90){ /* keep first chunk short for a quick start */ }
-      const fetchTts=(txt)=>fetch(window.location.origin+"/tts.php",{method:"POST",headers:{"Content-Type":"application/json","apikey":SB_KEY},body:JSON.stringify({text:txt})}).then(r=>{ if(!r.ok) throw 0; return r.blob(); });
+      const fetchOnce=(txt)=>fetch(window.location.origin+"/tts.php",{method:"POST",headers:{"Content-Type":"application/json","apikey":SB_KEY},body:JSON.stringify({text:txt})}).then(r=>{ if(!r.ok) throw 0; return r.blob(); });
+      const fetchTts=(txt)=>fetchOnce(txt).catch(()=>new Promise(r=>setTimeout(r,600)).then(()=>fetchOnce(txt))).catch(()=>new Promise(r=>setTimeout(r,1200)).then(()=>fetchOnce(txt))); // retry so Pro keeps ONE voice (no switching to the phone voice)
       const pending=chunks.map(()=>null);
       const get=(k)=>{ if(k>=chunks.length) return null; if(!pending[k]) pending[k]=fetchTts(chunks[k]); return pending[k]; };
       get(0); get(1);
@@ -53371,8 +53372,8 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
         get(k).then(b=>{ if(!aliveRef.current||phaseRef.current!=="speaking") return; get(k+1); get(k+2);
           a.src=URL.createObjectURL(b); a.playbackRate=rateRef.current; a.defaultPlaybackRate=rateRef.current; try{a.preservesPitch=true;}catch(e){}
           a.onended=()=>playK(k+1); a.onerror=()=>playK(k+1);
-          a.play().catch(()=>{ if(k===0) browserSpeak(chunks.join(" ")); else playK(k+1); }); })
-        .catch(()=>{ if(k===0) browserSpeak(chunks.join(" ")); else playK(k+1); });
+          a.play().catch(()=>playK(k+1)); })
+        .catch(()=>{ if(k===0){ setPhase("idle"); } else playK(k+1); });
       };
       phaseRef.current="speaking"; playK(0);
       return;
