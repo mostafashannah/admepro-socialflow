@@ -54042,8 +54042,16 @@ RULES:
           const ctx = cl ? `Client: ${cl.name}\nIndustry: ${cl.industry||"-"}\nBrand notes: ${JSON.stringify(ck||{}).slice(0,4000)}\nRecent posts: ${(data.posts||[]).filter(p=>p.client_id===cl.id).slice(0,15).map(p=>`${p.title} [${p.stage}]`).join("; ")}` : "";
           const sys = persona.split("\n\nKeep it tight")[0] + `\n\nYou were given this task by Pro (the supervisor) on behalf of ${currentUser?.name||"the team"}. Do the work fully and deliver the finished result now (not a plan or questions): ready-to-use copy, captions, design brief with exact layout/colors/text, client update, etc. Use markdown. Match the language the task is written in.${who==="yahia"?" Deliver a detailed design brief plus a ready image-generation prompt in English.":""}\n\n${ctx}`;
           const aiPrefs=getAIPrefs();
-          const {d}=await callProModel(m=>({model:m, max_tokens:12000, system:sys, messages:[{role:"user",content:task}]}), aiPrefs);
-          const out=(d.content?.map(b=>b.text||"").join("")||"").trim();
+          // Long deliveries: keep going until the agent actually finishes (no cut-off scripts).
+          let out="", msgs=[{role:"user",content:task}];
+          for(let part=0; part<4; part++){
+            const {d}=await callProModel(m=>({model:m, max_tokens:12000, system:sys, messages:msgs}), aiPrefs);
+            const piece=(d.content?.map(b=>b.text||"").join("")||"");
+            out+=piece;
+            if(d.stop_reason!=="max_tokens") break;
+            msgs=[{role:"user",content:task},{role:"assistant",content:out},{role:"user",content:"Continue exactly where you stopped — no repetition, no intro."}];
+          }
+          out=out.trim();
           addBotMsg(`**${name}** delivered:\n\n${out||"(no output)"}`,"success");
           window.__sfLastProReply = `${name} finished: ${out.slice(0,300)}`;
         }
