@@ -2453,7 +2453,7 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                     foreach ([0, -1] as $off) {
                         $d = new DateTime('first day of this month', $tz); if ($off) $d->modify("$off month");
                         $pr = sfPayrollMonth($pdo, $d->format('Y-m'));
-                        $system .= "\nPAYROLL " . $pr['month'] . " (start date + raises + deductions): " . implode('; ', array_map(fn($x) => $x['name'] . ': ' . $x['pay'] . ' (' . $x['note'] . ')', $pr['rows'])) . " | TOTAL " . $pr['total'];
+                        $system .= "\nPAYROLL " . $pr['month'] . " (start date + raises + deductions + bonuses + commissions): " . implode('; ', array_map(fn($x) => $x['name'] . ': ' . $x['pay'] . ' (' . $x['note'] . ')', $pr['rows'])) . " | TOTAL " . $pr['total'];
                     }
                     $system .= "\nUse the prorated payroll above for any month's salary total; it excludes not-active members and pays new/re-joined members only from their start date.";
                 }
@@ -3001,11 +3001,20 @@ function sfPayrollMonth(PDO $pdo, string $ym) {
         }
         $ded = 0; foreach ($ev[$r['id']] ?? [] as $e) if ($e['event_type'] === 'deduction' && substr((string)$e['effective_date'], 0, 7) === $ym) $ded += $num($e['amount']);
         $raisedIn = array_filter($raises, fn($rz) => substr($rz['effective_date'], 0, 7) === $ym);
-        $pay = max(0, round($base - $ded)); $total += $pay;
+        // Bonuses and commissions are recorded as salary expense lines ("Bonus — …" / "Commission — …") on the member.
+        $bonus = 0; $comm = 0;
+        try {
+            $q = $pdo->prepare("SELECT description, amount FROM expenses WHERE team_member_id = ? AND DATE_FORMAT(date, '%Y-%m') = ? AND (description LIKE 'Bonus —%' OR description LIKE 'Commission —%')");
+            $q->execute([$r['id'], $ym]);
+            foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $x) { if (strpos($x['description'], 'Bonus') === 0) $bonus += $num($x['amount']); else $comm += $num($x['amount']); }
+        } catch (Throwable $e) {}
+        $pay = max(0, round($base - $ded + $bonus + $comm)); $total += $pay;
         $notes = [];
         if ($days < $dim) $notes[] = $days ? "started $st, $days/$dim days" : "starts $st";
         if ($raisedIn) $notes[] = 'raise on ' . implode(', ', array_map(fn($rz) => substr($rz['effective_date'], 0, 10) . ' to ' . $num($rz['new_value']), $raisedIn));
         if ($ded) $notes[] = "deduction -$ded";
+        if ($bonus) $notes[] = "bonus +$bonus";
+        if ($comm) $notes[] = "commission +$comm";
         $out[] = ['name' => $r['name'], 'pay' => $pay, 'note' => $notes ? implode('; ', $notes) : 'full month'];
     }
     return ['month' => $ym, 'rows' => $out, 'total' => $total];
