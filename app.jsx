@@ -54251,7 +54251,7 @@ RULES:
     window.__sfLastProVoice = "onyx";
     // Talking to a teammate by name ("يا سارة …", "Mai, …") → that agent answers in her/his own voice; otherwise Pro answers.
     { const t=String(userMsg||"");
-      const who=Object.keys(PRO_AGENTS).find(k2=>k2!=="pro"&&PRO_AGENTS[k2].re&&PRO_AGENTS[k2].re.test(t.slice(0,40)));
+      const who=PRO_AGENTS.sara.re.test(t.slice(0,40))?"sara":null; // only Sara is talked to directly; everything else goes to Pro
       if(who && !Object.keys(pendingActions||{}).length){
         setInput(""); setMessages(m=>[...m,{role:"user",content:t,id:uid(),ts:new Date().toISOString()}]); setTyping(true);
         try{
@@ -54464,7 +54464,7 @@ REPORTS: when asked for a report (تقرير / report / summary), build a real r
 Only use data this user's role can see (sections above are already filtered).`;
         if(window.__sfRecruitTools===undefined){ try{ const rr=await fetch(window.location.origin+"/pro-recruit.php"); const rj=await rr.json(); window.__sfRecruitTools=(rj.tools||[]); }catch(_){ window.__sfRecruitTools=[]; } }
         if((window.__sfRecruitTools||[]).length) sysPrompt += `\n\n═══ LIVE SERVER TOOLS ═══\nYou have live tools for: ${(window.__sfRecruitTools||[]).map(t=>t.name).join(", ")}. The data blocks above are only a recent snapshot — for ANY finance question (a month, a client, income/expenses, profit), team report or hiring question, call the tools to get the FULL records for the exact period before answering; never say records are missing until the tool confirms it. If a tool returns an error, quote the exact error text to the user. Only add/edit/delete transactions when the user clearly asks. When the user asks to get something on WhatsApp (text or voice note), use send_to_my_whatsapp — never say you cannot send WhatsApp messages.\nYou can list and open job applications, change their status, add notes, send completion reminders, send interview invites (with times) and send job offers using your recruitment tools. Read with the tools before answering hiring questions. Only SEND an interview invite or job offer when the user has clearly asked for it and confirmed the details (who, times/salary/start date); if anything is missing, ask first.`;
-        sysPrompt += `\n\nGROUP CHAT: the user can talk to Sara, Yahia, Mai, Nour or Karim directly by name (they answer in their own voices). When you hand them work, say who is taking it.`;
+        sysPrompt += `\n\nGROUP CHAT: the user can talk to Sara directly by name for creative edits; everything else comes to you. Agent deliveries are read in their own voices. When you hand work to an agent, say who is taking it.`;
         sysPrompt += `\n\n═══ YOUR AI TEAM — DELEGATE WORK ═══
 You supervise the AI agents and can hand any of them a task. When the user asks you to get an agent to do something (or the best way to help is an agent doing it), emit this action block exactly (the user confirms it, then the agent works and delivers the result in this chat):
 [ACTION:{"action":"delegate_to_agent","agent":"sara|yahia|mai|nour|karim","task":"clear, complete instruction with all details","client_name":"(optional)","country":"(karim only, optional)","count":"(karim only, optional)"}]
