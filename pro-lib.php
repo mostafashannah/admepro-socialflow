@@ -2438,13 +2438,33 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
         // Team roster with Active / Not active (same rule as in-app Pro): payroll and workload count ACTIVE members only.
         if ($isTeam) {
             try {
-                $rows = $pdo->query("SELECT name, role, status, salary FROM team_members WHERE role <> 'client' ORDER BY status, name")->fetchAll(PDO::FETCH_ASSOC);
+                $rows = $pdo->query("SELECT name, role, status, salary, start_date FROM team_members WHERE role <> 'client' ORDER BY status, name")->fetchAll(PDO::FETCH_ASSOC);
                 $seeSalary = in_array($senderRole, ['team:admin', 'team:accountant'], true);
                 $act = array_values(array_filter($rows, fn($m) => ($m['status'] ?? 'active') !== 'inactive'));
                 $ina = array_values(array_filter($rows, fn($m) => ($m['status'] ?? '') === 'inactive'));
                 $system .= "\n\nTEAM ROSTER — ACTIVE (" . count($act) . "): " . implode('; ', array_map(fn($m) => $m['name'] . ' [' . $m['role'] . ']' . ($seeSalary && $m['salary'] ? ' salary ' . $m['salary'] : ''), $act))
                          . "\nNOT ACTIVE (" . count($ina) . ", left / not on payroll — exclude from salaries, payroll totals and workload): " . (implode(', ', array_column($ina, 'name')) ?: 'none');
-                if ($seeSalary) $system .= "\nTotal monthly payroll of ACTIVE members: " . array_sum(array_map(fn($m) => (float)$m['salary'], $act));
+                $num = fn($v) => (float)preg_replace('/[^0-9.]/', '', (string)$v);
+                $sd = array_filter($rows, fn($m) => !empty($m['start_date']));
+                if ($sd) $system .= "\nStart dates: " . implode('; ', array_map(fn($m) => $m['name'] . ' ' . substr($m['start_date'], 0, 10) . (($m['status'] ?? '') === 'inactive' ? ' (not active)' : ''), $sd));
+                if ($seeSalary) {
+                    $system .= "\nTotal monthly payroll of ACTIVE members (full salaries): " . array_sum(array_map(fn($m) => $num($m['salary']), $act));
+                    // This month and last month, prorated by start date (paid only from the day they started / re-joined).
+                    $tz = new DateTimeZone('Africa/Cairo');
+                    foreach ([0, -1] as $off) {
+                        $d = new DateTime('first day of this month', $tz); if ($off) $d->modify("$off month");
+                        $ym = $d->format('Y-m'); $dim = (int)$d->format('t'); $tot = 0; $parts = [];
+                        foreach ($act as $m) {
+                            $full = $num($m['salary']); if ($full <= 0) continue;
+                            $st = substr((string)($m['start_date'] ?? ''), 0, 10); $pay = $full; $note = 'full month';
+                            if ($st && substr($st, 0, 7) === $ym) { $day = (int)substr($st, 8, 2) ?: 1; $pay = round($full * ($dim - $day + 1) / $dim); $note = "started $st, " . ($dim - $day + 1) . "/$dim days"; }
+                            elseif ($st && $st > "$ym-$dim") { $pay = 0; $note = "starts $st"; }
+                            $tot += $pay; $parts[] = $m['name'] . ': ' . $pay . " ($note)";
+                        }
+                        $system .= "\nPAYROLL $ym prorated by start date: " . implode('; ', $parts) . " | TOTAL $tot";
+                    }
+                    $system .= "\nUse the prorated payroll above for any month's salary total; it excludes not-active members and pays new/re-joined members only from their start date.";
+                }
             } catch (Throwable $e) {}
         }
 
