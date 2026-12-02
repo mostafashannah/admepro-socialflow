@@ -4469,7 +4469,19 @@ function nbPhotoFor(name){
   if(k && !m[k]) { const first=k.split(" ")[0]; const hit=Object.keys(m).find(x=>x.split(" ")[0]===first && x.startsWith(k.slice(0,Math.max(3,k.length)))); if(hit) return m[hit]; }
   return null;
 }
-function nbBrandAvatar(name){ let h=0; const t=String(name||"?"); for(let i=0;i<t.length;i++) h=(h*31+t.charCodeAt(i))>>>0; return `/brand/illustrations/v2/avatar-${(h%8)+1}.svg`; }
+// Avatar pools by gender. A member's own "gender" field wins; otherwise a first-name guess; unknown names use the mixed pool.
+const NB_AV_F=["1","2","3","4","6","8"], NB_AV_M=["5","7","m1","m2","m3","m4"];
+const NB_F_NAMES=/^(menna|mena|monay|mona|mai|may|sara|sarah|soha|suha|haneen|hanin|nahla|radwa|nour|noor|nada|nadine|salma|yasmin|yasmine|yara|farah|aya|ayah|habiba|hana|hala|heba|dina|dalia|reem|rana|rania|rasha|marwa|mariam|maryam|merna|mirna|esraa|israa|eman|iman|amira|amany|aml|amal|asmaa|asma|fatma|fatima|khadija|zeinab|zainab|lina|lena|layla|laila|lamia|shaimaa|shimaa|nermeen|nermin|nesma|nashwa|noha|nagwa|ghada|samar|sally|sherine|shereen|doaa|alaa|basma|mayar|malak|jana|joudy|jumana|logy|toka|rahma|rewan|rowan|roaa|ola|walaa|wafaa|zeina|zina|engy|injy|maha|manar|nada|mennatallah|menatallah|منة|منه|مني|منى|مي|سارة|ساره|سها|حنين|نهلة|نهله|رضوى|نور|ندى|سلمى|ياسمين|يارا|فرح|آية|اية|حبيبة|هنا|هالة|هبة|دينا|داليا|ريم|رنا|رانيا|مروة|مريم|إسراء|اسراء|إيمان|ايمان|أميرة|اميرة|أسماء|اسماء|فاطمة|زينب|لينا|ليلى|شيماء|نرمين|نسمة|نهى|غادة|سمر|دعاء|آلاء|بسمة|ملك|جنى|رحمة|روان|علا|ولاء|زينة|إنجي|مها|منار)$/i;
+const NB_M_NAMES=/^(mostafa|mustafa|moustafa|eyad|iyad|ayad|sherif|shereef|mohamed|mohammed|muhammad|mohammad|ahmed|ahmad|mahmoud|karim|kareem|yahia|yahya|omar|omer|ali|amr|amro|hassan|hussein|hossam|khaled|khalid|tarek|tariq|youssef|yousef|yusuf|ibrahim|islam|abdelrahman|abdallah|abdullah|adel|adham|ashraf|ayman|bassem|basem|essam|fady|fadi|hany|hani|haitham|hesham|hisham|kamal|maged|magdy|marwan|medhat|mina|moataz|mohab|mohanad|nader|osama|ramy|rami|reda|sameh|samy|sami|seif|saif|shady|tamer|wael|waleed|walid|yasser|yassin|yasin|ziad|zeyad|zyad|anas|bilal|belal|hamza|hazem|ismail|kerolos|michael|mark|peter|george|john|andrew|mostafaa|مصطفى|مصطفي|إياد|اياد|شريف|محمد|أحمد|احمد|محمود|كريم|يحيى|يحيي|عمر|علي|عمرو|حسن|حسين|حسام|خالد|طارق|يوسف|إبراهيم|ابراهيم|إسلام|اسلام|عبدالرحمن|عبدالله|عادل|أدهم|ادهم|أشرف|اشرف|أيمن|ايمن|باسم|عصام|فادي|هاني|هيثم|هشام|كمال|ماجد|مجدي|مروان|مينا|معتز|مهاب|مهند|نادر|أسامة|اسامة|رامي|رضا|سامح|سامي|سيف|شادي|تامر|وائل|وليد|ياسر|ياسين|زياد|أنس|انس|بلال|حمزة|حازم|إسماعيل|اسماعيل)$/i;
+function nbGenderFor(name){
+  const k=String(name||"").trim().toLowerCase(); const g=(window.__sfTeamGender||{})[k];
+  if(g==="male"||g==="female") return g;
+  const first=k.split(/\s+/)[0]||"";
+  if(NB_F_NAMES.test(first)) return "female";
+  if(NB_M_NAMES.test(first)) return "male";
+  return "";
+}
+function nbBrandAvatar(name){ let h=0; const t=String(name||"?"); for(let i=0;i<t.length;i++) h=(h*31+t.charCodeAt(i))>>>0; const g=nbGenderFor(name); const pool=g==="male"?NB_AV_M:g==="female"?NB_AV_F:[...NB_AV_F,...NB_AV_M]; return `/brand/illustrations/v2/avatar-${pool[h%pool.length]}.svg`; }
 function Avatar({name,size=32,role,photoUrl:photoIn}) {
   const _nk = String(name||"").trim().toLowerCase();
   const clientLogo = (window.__sfClientLogos||{})[_nk];
@@ -60011,7 +60023,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
   );
 
   // Main app
-  try{ const tp={}; (data.team||[]).forEach(m=>{ const u=m.avatar_url||m.photo_url; if(u&&m.name) tp[String(m.name).trim().toLowerCase()]=u; }); window.__sfTeamPhotos=tp; const tn={}; [...(data.team||[]),...(data.clientUsers||[])].forEach(m=>{ if(m.name) tn[String(m.name).trim().toLowerCase()]=1; const u=m.avatar_url||m.photo_url; if(u&&m.name&&!tp[String(m.name).trim().toLowerCase()]) tp[String(m.name).trim().toLowerCase()]=u; }); window.__sfTeamNames=tn; const cl={}; (data.clients||[]).forEach(c=>{ if(c.name) cl[String(c.name).trim().toLowerCase()]=c.logo_url||""; }); window.__sfClientLogos=cl; }catch(_){}
+  try{ const tp={}; (data.team||[]).forEach(m=>{ const u=m.avatar_url||m.photo_url; if(u&&m.name) tp[String(m.name).trim().toLowerCase()]=u; }); window.__sfTeamPhotos=tp; const tg={}; [...(data.team||[]),...(data.clientUsers||[])].forEach(m=>{ if(m.name&&m.gender) tg[String(m.name).trim().toLowerCase()]=String(m.gender).toLowerCase(); }); window.__sfTeamGender=tg; const tn={}; [...(data.team||[]),...(data.clientUsers||[])].forEach(m=>{ if(m.name) tn[String(m.name).trim().toLowerCase()]=1; const u=m.avatar_url||m.photo_url; if(u&&m.name&&!tp[String(m.name).trim().toLowerCase()]) tp[String(m.name).trim().toLowerCase()]=u; }); window.__sfTeamNames=tn; const cl={}; (data.clients||[]).forEach(c=>{ if(c.name) cl[String(c.name).trim().toLowerCase()]=c.logo_url||""; }); window.__sfClientLogos=cl; }catch(_){}
   const postComments = selectedPost ? data.comments.filter(c=>c.post_id===selectedPost.id) : [];
 
   return (
