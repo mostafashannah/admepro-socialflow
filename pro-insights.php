@@ -59,6 +59,11 @@ try {
         $ent[] = ['who' => $r['user_name'] ?: $r['user_email'], 'task' => $r['post_title'], 'date' => $r['date'], 'started' => $r['started_at'] ? substr($r['started_at'], 11, 5) : '', 'paused' => $r['paused_at'] ? substr($r['paused_at'], 11, 5) : '', 'status' => $r['status'], 'minutes' => round($sec / 60)];
     }
     $out['timer_entries'] = array_slice($ent, 0, 400);
+    // Exact sessions (start → pause) once the timer_sessions log exists.
+    try {
+        $ss = $pdo->query("SELECT user_email, user_name, post_title, entry_date, started_at, ended_at, seconds FROM timer_sessions WHERE recorded_at >= NOW() - INTERVAL 7 DAY ORDER BY started_at")->fetchAll(PDO::FETCH_ASSOC);
+        $out['timer_sessions'] = array_values(array_slice(array_filter(array_map(fn($x) => ['who' => $x['user_name'] ?: $x['user_email'], 'email' => strtolower((string)$x['user_email']), 'task' => $x['post_title'], 'day' => $x['entry_date'], 'from' => $x['started_at'], 'to' => $x['ended_at'], 'minutes' => round($x['seconds'] / 60)], $ss), fn($x) => $all || $x['email'] === $me), 0, 500));
+    } catch (Throwable $e) { $out['timer_sessions_missing'] = true; }
 } catch (Throwable $e) { $out['timer_entries_error'] = $e->getMessage(); }
 foreach ($hours as $k => $v) { if (!$all && $k !== $me) continue; $out['hours'][] = ['name' => $v['name'], 'hours_today' => round($v['today'], 1), 'hours_last_7_days' => round($v['week'], 1)]; }
 // Mai's daily check-in reports with the account managers (last 7 days) — admin & account leads see all, an AM sees their own.
