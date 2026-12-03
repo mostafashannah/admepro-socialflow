@@ -52264,7 +52264,7 @@ RULES:
         const msgId = uid();
         setPendingActions(p=>({...p,[msgId]:actions}));
         const combined = (displayText?displayText+"\n\n":"") + "**Plan:**\n" + planLines;
-        setMessages(m=>[...m,{role:"bot",content:combined,id:msgId,pendingAction:true,confirmData}]);
+        window.__sfLastProPending=Date.now(); setMessages(m=>[...m,{role:"bot",content:combined,id:msgId,pendingAction:true,confirmData}]);
       }
 
       // Auto-learn durable brand facts when a client is in context — same engine as ProHomePage,
@@ -53407,9 +53407,11 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     const prev=window.__sfVoiceLastSent||{}; if(prev.n===norm && Date.now()-prev.at<10000){ return; }
     window.__sfVoiceLastSent={n:norm,at:Date.now()};
     lastBotRef.current="__direct__";
+    const sentAt=Date.now();
     try{ await sendRef.current(t); }catch(e){}
     if(!aliveRef.current||phaseRef.current!=="thinking") return;
-    const r=window.__sfLastProReply;
+    let r=window.__sfLastProReply;
+    if(r && (window.__sfLastProPending||0)>=sentAt) r=String(r).trim()+(langRef.current.startsWith("ar")?" … أعمل كده؟ قول أيوه أو لا.":" … Shall I go ahead? Say yes or no.");
     speak(r || (langRef.current.startsWith("ar")?"معلش حصلت مشكلة، جرب تاني":"Sorry, something went wrong. Try again."));
   };
   const askAgain=()=>{
@@ -54780,7 +54782,7 @@ RULES:
         const msgId = uid();
         setPendingActions({[msgId]:actions}); setMessages(m=>m.map(x=>x.pendingAction?{...x,pendingAction:false,confirmData:null}:x));
         const combined = (displayText?displayText+"\n\n":"") + "**Plan:**\n" + planLines;
-        setMessages(m=>[...m,{role:"bot",content:combined,id:msgId,pendingAction:true,confirmData}]);
+        window.__sfLastProPending=Date.now(); setMessages(m=>[...m,{role:"bot",content:combined,id:msgId,pendingAction:true,confirmData}]);
       }
 
       // ── Background: learn durable insights from this exchange ──
