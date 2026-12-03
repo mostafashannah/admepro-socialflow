@@ -53380,7 +53380,9 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
         finalText=t; setHeard(t); arm(); };
       r.onerror=(e)=>{ if(e&&e.error==="aborted") return; };
       r.onend=()=>{ let t=finalText.trim(); if(!aliveRef.current) return;
-        const WAKE=/(^|\s)(يا\s*)?(برو|بروو|برّو|pro|bro|برو\s*يا)([\s,،.!?؟]|$)/i;
+        const WAKE=/^\s*(يا|ya|hey)?\s*(برو|بروو|برّو|pro|bro)(?=[\s,،.!?؟]|$)|(^|\s)(يا|ya|hey)\s*(برو|بروو|برّو|pro|bro)(?=[\s,،.!?؟]|$)/i;
+        // 2 minutes with nothing said TO Pro → asleep, even if the mic keeps hearing people talk.
+        if(!sleepRef.current && Date.now()-lastActRef.current>120000){ setSleeping(true); sleepRef.current=true; }
         if(sleepRef.current){
           // Asleep: ignore everything until "يا برو".
           if(t && WAKE.test(t)){ setSleeping(false); sleepRef.current=false; lastActRef.current=Date.now(); t=t.replace(WAKE," ").replace(/\s+/g," ").trim();
@@ -53397,7 +53399,11 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
         mr.ondataavailable=e=>chunks.push(e.data);
         mr.onstop=async()=>{ stream.getTracks().forEach(t=>t.stop()); if(!aliveRef.current) return; setPhase("thinking");
           try{ const blob=new Blob(chunks,{type:mr.mimeType||"audio/webm"}); const f=new File([blob],"voice.webm",{type:blob.type});
-            const t=await transcribeAudioFile(f); if(t&&t.trim()){ setHeard(t); awaitReply(t.trim()); } else setPhase("idle"); }catch(e){ setPhase("idle"); } };
+            let t=await transcribeAudioFile(f); t=String(t||"").trim();
+            const WAKE2=/^\s*(يا|ya|hey)?\s*(برو|pro|bro)(?=[\s,،.!?؟]|$)|(^|\s)(يا|ya|hey)\s*(برو|pro|bro)(?=[\s,،.!?؟]|$)/i;
+            if(!sleepRef.current && Date.now()-lastActRef.current>120000){ setSleeping(true); sleepRef.current=true; }
+            if(sleepRef.current){ if(t && WAKE2.test(t)){ setSleeping(false); sleepRef.current=false; lastActRef.current=Date.now(); t=t.replace(WAKE2," ").replace(/\s+/g," ").trim(); if(t.length>2){ setHeard(t); awaitReply(t); } else speak(langRef.current.startsWith("ar")?"أيوه، سامعك":"Yes, I'm listening"); } else listen(); return; }
+            if(t){ lastActRef.current=Date.now(); setHeard(t); awaitReply(t); } else setPhase("idle"); }catch(e){ setPhase("idle"); } };
         mr.start(); setTimeout(()=>{ try{ mr.state==="recording"&&mr.stop(); }catch(e){} }, 8000);
       }).catch(()=>setPhase("idle"));
     }
