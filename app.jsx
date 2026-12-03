@@ -55750,10 +55750,12 @@ function AttendanceGate({currentUser}){
   const gps=()=>new Promise(res=>{ if(!navigator.geolocation) return res({}); navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lng:p.coords.longitude}),()=>res({}),{timeout:8000,enableHighAccuracy:true}); });
   const checkin=async(mode)=>{ setBusy(true); setMsg(""); try{ const g=mode==="office"?await gps():{}; const r=await post({action:"checkin",mode,note,...g});
     if(r.need_choice) setChoice(true); else if(r.ok){ setChoice(false); setNote(""); await load(); } else setMsg(r.error||"Error"); }catch(_){ setMsg("Network error"); } setBusy(false); };
-  const card={position:"fixed",inset:0,zIndex:9999,background:"rgba(0,0,0,.55)",display:"flex",alignItems:"center",justifyContent:"center",padding:16};
-  const box={background:"var(--surface)",color:"var(--text)",borderRadius:18,padding:22,width:380,maxWidth:"100%",boxShadow:"0 20px 50px rgba(0,0,0,.3)"};
+  const card={position:"fixed",right:16,bottom:"calc(env(safe-area-inset-bottom) + 16px)",zIndex:9999,width:340,maxWidth:"calc(100vw - 32px)"};
+  const box={background:"var(--surface)",color:"var(--text)",border:"1px solid var(--border)",borderRadius:16,overflow:"hidden",boxShadow:"0 12px 32px rgba(0,0,0,.18)",animation:"sfNudgeIn .35s cubic-bezier(.2,.8,.2,1)"};
+  const banner=(img,label)=><div style={{height:64,background:`#000 url(/brand/illustrations/banners/${img}.svg) center/cover`,position:"relative"}}><span style={{position:"absolute",left:12,bottom:8,background:"#fff",color:"#000",fontSize:11,fontWeight:700,padding:"3px 9px",borderRadius:99}}>{label}</span></div>;
+  const pad={padding:"12px 14px 14px"};
   const btn=(bg,fg="#fff")=>({padding:"11px 0",borderRadius:12,border:bg==="transparent"?"1px solid var(--border)":"none",background:bg,color:fg,fontWeight:700,fontSize:14,cursor:"pointer",flex:1});
-  if(admin&&currentUser?.role==="admin") return ReactDOM.createPortal(<div style={card}><div style={{...box,width:460}}>
+  if(admin&&currentUser?.role==="admin") return ReactDOM.createPortal(<div style={{position:"fixed",inset:0,zIndex:9999,background:"rgba(0,0,0,.55)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}><div style={{...box,padding:22,width:460,maxWidth:"100%"}}>
     <div style={{fontWeight:800,fontSize:17,marginBottom:4}}>SocialFlow check-in settings</div>
     <div style={{fontSize:12,color:"var(--text2)",marginBottom:14}}>Your IP now: {cfg?.my_ip||"…"} · Test members: {(cfg?.members||[]).length}</div>
     <label style={{fontSize:12,fontWeight:600}}>Office fixed IPs</label>
@@ -55769,22 +55771,22 @@ function AttendanceGate({currentUser}){
     </div>{msg&&<div style={{marginTop:10,fontSize:13,wordBreak:"break-all"}}>{msg}</div>}
   </div></div>,document.body);
   if(!s||!s.enabled||!s.workday) return null;
-  if(!s.checked_in) return ReactDOM.createPortal(<div style={card}><div style={box}>
+  if(!s.checked_in) return ReactDOM.createPortal(<div style={card}><div style={box}>{banner("banner-welcome","Check-in")}<div style={pad}>
     <div style={{fontSize:13,color:"var(--text2)"}}>Good {s.now<"12:00"?"morning":"day"}, {String(currentUser?.name||"").split(" ")[0]}</div>
-    <div style={{fontSize:34,fontWeight:800,margin:"4px 0 2px"}}>{s.now}</div>
+    <div style={{fontSize:28,fontWeight:800,margin:"2px 0 2px"}}>{s.now}</div>
     <div style={{fontSize:13,color:"var(--text2)",marginBottom:16}}>{choice?"You're not at the office network. Where are you working from?":"Check in to start your day."}</div>
     {!choice?<button disabled={busy} style={{...btn("#000"),width:"100%"}} onClick={()=>checkin("office")}>{busy?"Checking…":"Check in"}</button>:<>
       <textarea value={note} onChange={e=>setNote(e.target.value)} placeholder="Note (optional — e.g. client meeting at …)" rows={2} style={{width:"100%",padding:9,borderRadius:10,border:"1px solid var(--border)",marginBottom:10,background:"var(--bg)",color:"var(--text)",resize:"none"}}/>
-      <div style={{display:"flex",gap:8}}><button disabled={busy} style={btn("#000")} onClick={()=>checkin("wfh")}>🏠 Working from home</button><button disabled={busy} style={btn("#276EF1")} onClick={()=>checkin("outside")}>🚗 Working outside</button></div>
+      <div style={{display:"flex",gap:8}}><button disabled={busy} style={btn("#000")} onClick={()=>checkin("wfh")}>Working from home</button><button disabled={busy} style={btn("#276EF1")} onClick={()=>checkin("outside")}>Working outside</button></div>
       <button style={{...btn("transparent","var(--text2)"),width:"100%",marginTop:8}} onClick={()=>checkin("office")}>I'm at the office — try again</button></>}
     {msg&&<div style={{marginTop:10,fontSize:13,color:"#E11900"}}>{msg}</div>}
-  </div></div>,document.body);
-  if(s.ask_still) return ReactDOM.createPortal(<div style={card}><div style={box}>
-    <div style={{fontWeight:800,fontSize:18}}>Still working?</div>
+  </div></div></div>,document.body);
+  if(s.ask_still) return ReactDOM.createPortal(<div style={card}><div style={box}>{banner("banner-meeting","End of day")}<div style={pad}>
+    <div style={{fontWeight:800,fontSize:16}}>Still working?</div>
     <div style={{fontSize:13,color:"var(--text2)",margin:"4px 0 16px"}}>It's {s.now}. Checked in at {s.check_in}.</div>
     <div style={{display:"flex",gap:8}}><button style={btn("#000")} onClick={async()=>{ await post({action:"still"}); load(); }}>Yes, still working</button>
       <button style={btn("#E11900")} onClick={async()=>{ await post({action:"checkout"}); load(); }}>Leaving now</button></div>
-  </div></div>,document.body);
+  </div></div></div>,document.body);
   return null;
 }
 
