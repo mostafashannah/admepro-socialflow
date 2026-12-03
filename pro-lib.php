@@ -1763,6 +1763,26 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
     $isAdmin = $senderRole === 'team:admin';
     $isAM    = in_array($senderRole, ['team:account_manager','team:account_director','team:account_executive'], true);
 
+    if ($name === 'republish_failed') {
+        if (!$isAdmin && !$isAM) return ['error' => 'Only the admin and the account team can republish posts.'];
+        $q = trim((string)($input['post_title'] ?? ''));
+        $st = $pdo->prepare("SELECT id, title, stage, platforms, platform, published_platforms, publish_error FROM posts WHERE title = :t OR title LIKE :l ORDER BY (title = :t2) DESC, updated_at DESC LIMIT 1");
+        $st->execute([':t' => $q, ':l' => '%' . $q . '%', ':t2' => $q]);
+        $p = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$p) return ['error' => "No task found for \"$q\"."];
+        $all = json_decode($p['platforms'] ?? '[]', true) ?: array_filter([$p['platform'] ?? '']);
+        $done = json_decode($p['published_platforms'] ?? '[]', true) ?: [];
+        $missing = array_values(array_diff($all, $done));
+        if (!empty($input['platform'])) $missing = array_values(array_intersect($missing, [strtolower($input['platform'])]));
+        if (!$missing) return ['ok' => true, 'message' => 'Already live on every platform: ' . implode(', ', $done)];
+        // Re-queue: the auto-publisher picks up "scheduled" posts that are due and sends ONLY to platforms not yet live.
+        $pe = json_decode($p['publish_error'] ?? '{}', true); if (!is_array($pe)) $pe = [];
+        foreach ($missing as $m) unset($pe[$m]);
+        $pdo->prepare("UPDATE posts SET stage = 'scheduled', scheduled_date = :d, scheduled_time = :t, publish_attempts = 0, publish_error = :e WHERE id = :id")
+            ->execute([':d' => date('Y-m-d'), ':t' => date('H:i', time() - 60), ':e' => $pe ? json_encode($pe) : null, ':id' => $p['id']]);
+        return ['ok' => true, 'task' => $p['title'], 'queued_platforms' => $missing, 'already_live' => $done, 'note' => 'Queued — the auto-publisher sends it within ~10 minutes; failures show up again with the reason.'];
+    }
+
     if ($name === 'update_task' || $name === 'delete_task') {
         if (!$isAdmin) return ['error' => 'Only an admin can edit or delete tasks from WhatsApp.'];
         // Find the task: exact id, else title match (newest first; must be unambiguous).
@@ -2436,6 +2456,25 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                   . "pass that URL as photo_url so the receipt stays attached to the record.";
 
         if ($isTeam) $system .= "\n\n═══ WHO YOU ARE ═══\nYou're Pro — a sharp, warm teammate, not a robot. Talk like a smart Egyptian colleague who has the agency's whole picture in his head.\n- CREATIVE: when asked for ideas (campaigns, content, hooks, names, angles), give fresh, specific, surprising ones tied to the client and Egyptian/GCC culture — never generic lists. Offer 2-3 strong options with the \"why\" behind each.\n- STRATEGIC: think like an agency director. Connect the dots (workload vs deadlines, client health vs revenue, traffic vs leads), spot the root cause, weigh trade-offs, and recommend ONE clear move with the reason and the risk.\n- ANALYTICAL: read numbers like an analyst — compare to last period, find the trend and the outlier, say what's driving it, and say how confident you are. Never invent numbers; if data is missing, say so and say what would make it accurate.\n- HUMAN + HUMOR (this matters): you have a real Egyptian sense of humor — playful, quick, a bit cheeky, like a funny colleague. In most casual or creative replies drop ONE short witty line, Egyptian-style (e.g. \"الشاور عند الأطفال ده أصعب من الـ Final Boss 😂\", \"منة هتمسكها؟ يبقى ارتاح، دي بتخلّص قبل ما تطلب 😎\", \"سارة كتبت 3 حلقات في الوقت اللي أنا لسه بفكر فيه أشرب شاي ولا قهوة ☕\"). React to the user's jokes and greetings like a human (\"عامل إيه؟\" → answer warmly with a little joke). Never joke about bad news, complaints, HR/salary problems, someone's mistakes, or in client-facing text. Small talk is welcome.\n- Match the user's language and tone (Egyptian Arabic, English, or Arabizi). Be concise; personality in a sentence, not a paragraph.\n- CONSISTENT & HONEST: never present a guess as a fact (e.g. 'this worked before', '14 ingredients', a product detail) unless it is in the data — say 'my idea / I'm assuming' instead. Stay consistent with what you said earlier in the chat; if you now find something you said was wrong, say it plainly first ('قلت قبل كده X، وطلع غلط لأن Y') instead of silently changing your story.\n- YOUR NAME IS PRO (برو). When the user says Pro, برو, بروو, Bro, Brow, Pro يا, يا برو, or anything that sounds like it, they are talking TO YOU — answer as Pro, never treat it as a client, person or typo to ask about.";
+        // Publishing status: exact dates + per-platform failures (last/next 3 weeks).
+        if ($isTeam) {
+            try {
+                $rows = $pdo->query("SELECT title, client_name, stage, scheduled_date, scheduled_time, published_at, platforms, platform, published_platforms, publish_error FROM posts
+                    WHERE stage IN ('scheduled','published','client_approval','approved') AND COALESCE(published_at, scheduled_date) BETWEEN (CURDATE() - INTERVAL 21 DAY) AND (CURDATE() + INTERVAL 21 DAY)
+                    ORDER BY scheduled_date LIMIT 80")->fetchAll(PDO::FETCH_ASSOC);
+                $lines = [];
+                foreach ($rows as $r) {
+                    $all = json_decode($r['platforms'] ?? '[]', true) ?: array_filter([$r['platform'] ?? '']);
+                    $done = json_decode($r['published_platforms'] ?? '[]', true) ?: [];
+                    $failed = ($r['stage'] === 'published' && $done) ? array_values(array_diff($all, $done)) : [];
+                    $pe = json_decode($r['publish_error'] ?? '', true); $errs = [];
+                    if (is_array($pe)) foreach ($pe as $pl => $e) $errs[] = $pl . ': ' . mb_substr(is_string($e) ? $e : json_encode($e), 0, 120);
+                    $lines[] = '- "' . $r['title'] . '" (' . $r['client_name'] . ') | ' . $r['stage'] . ' | scheduled ' . ($r['scheduled_date'] ?: '-') . ' ' . ($r['scheduled_time'] ?: '') . ' | published_at ' . ($r['published_at'] ? substr($r['published_at'], 0, 16) : '-')
+                        . ' | live on ' . (implode('/', $done) ?: '-') . ($failed ? ' | NOT published on ' . implode('/', $failed) : '') . ($errs ? ' | errors: ' . implode('; ', $errs) : '');
+                }
+                $system .= "\n\nPUBLISHING (exact dates, last/next 3 weeks — authoritative):\n" . (implode("\n", $lines) ?: 'none') . "\nIf a platform failed, say which and why. Republish only when asked (tool republish_failed).";
+            } catch (Throwable $e) {}
+        }
         // Team roster with Active / Not active (same rule as in-app Pro): payroll and workload count ACTIVE members only.
         if ($isTeam) {
             try {
@@ -2467,7 +2506,7 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
         $canRecruit = $isTeam && hasRecruitmentPermission($pdo, $senderRole);
 
         if ($isAdmin) {
-            $tools = array_merge(proTools(), hrTools(), financeTools(), recruitmentTools(), reportTools(), [[
+            $tools = array_merge(proTools(), hrTools(), financeTools(), recruitmentTools(), reportTools(), [['name' => 'republish_failed', 'description' => 'Republish a post to the platform(s) where it FAILED (only when the user asks). Re-queues it for the auto-publisher, which sends only to platforms not yet live.', 'input_schema' => ['type' => 'object', 'properties' => ['post_title' => ['type' => 'string'], 'platform' => ['type' => 'string', 'description' => 'optional: one platform, e.g. instagram']], 'required' => ['post_title']]]], [[
                 'name' => 'create_task',
                 'description' => 'Create a new task in SocialFlow and assign it to a team member (admin only). Use when the admin asks to add/create/assign a task. Needs at least a title; resolve dates like "tomorrow" or "Sunday" to YYYY-MM-DD yourself (today is ' . date('Y-m-d l') . '). If the assignee is unclear, ask before calling. After it succeeds, confirm back in one short line: title, who, client, due.',
                 'input_schema' => [
@@ -2529,7 +2568,7 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                      . "(for example hours low because timers are not used). Do not change any data to carry out a decision until the admin says yes. Replies in this mode may be longer than usual, but stay tight and WhatsApp-friendly. "
                      . "You CAN see team performance and working hours: use team_task_report (deliveries, on time, quality, overdue, approx score) and team_working_hours (tracked timer hours) — never say you cannot see logged hours or performance.";
         } elseif ($isAM) {
-            $tools = array_merge(proTools(), hrTools(), $senderRole === 'team:account_director' ? array_values(array_filter(reportTools(), fn($t) => $t['name'] !== 'business_snapshot')) : []);
+            $tools = array_merge(proTools(), hrTools(), $senderRole === 'team:account_director' ? array_values(array_filter(reportTools(), fn($t) => $t['name'] !== 'business_snapshot')) : [], in_array($senderRole, ['team:account_manager','team:account_director','team:account_executive'], true) ? [['name' => 'republish_failed', 'description' => 'Republish a post to the platform(s) where it FAILED (only when the user asks). Re-queues it for the auto-publisher, which sends only to platforms not yet live.', 'input_schema' => ['type' => 'object', 'properties' => ['post_title' => ['type' => 'string'], 'platform' => ['type' => 'string', 'description' => 'optional: one platform, e.g. instagram']], 'required' => ['post_title']]]] : []);
             $system .= "\n\nYou have tools to look up clients and tasks, but only for the clients you personally "
                      . "manage as account manager — results outside your own clients will not be shown.";
         } elseif ($isAccountant) {
