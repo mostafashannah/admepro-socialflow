@@ -1,7 +1,7 @@
 # Pro's developer agent: when the admin asks Pro for a feature, Pro opens a GitHub issue labelled "pro-feature".
 # Claude Code reads the repo, builds the change on a new branch and opens a pull request.
 # Nothing goes live until the admin merges the PR into main (the VPS pulls main every 2 minutes).
-name: Pro dev agent
+name: Adam (developer agent)
 on:
   issues:
     types: [opened, labeled]

@@ -1,4 +1,4 @@
-# SocialFlow — notes for the coding agent
+# SocialFlow — notes for Adam, the coding agent
 
 - App: PHP + MySQL backend (`*.php`), React front end in `app.jsx` compiled to `app.js` with `npm run build`.
 - After changing `app.jsx`: run `npm run build`, then bump the `app.js?v=` number in `index.html` (both files are committed).
