@@ -56395,6 +56395,12 @@ function App() {
     rolePermissions: [], leaveRequests: [], attendanceRecords: [], contactReports: [], leadNotifySettings: [],
     expenses: [], financeClientNotes: [], jobOpenings: [], jobApplications: [],
   });
+  // Repair tasks whose platform was saved as one text ("instagram,facebook") instead of a list of platforms.
+  useEffect(()=>{ const bad=(data.posts||[]).filter(p=>/[,،\s]/.test(String(p.platform||"").trim()) && !(window.__sfPltFixed||{})[p.id]);
+    if(!bad.length) return; window.__sfPltFixed=window.__sfPltFixed||{};
+    bad.forEach(p=>{ window.__sfPltFixed[p.id]=1; const ps=sfNormPlatforms(p.platform); if(!ps.length) return; const patch={platform:ps[0],platforms:ps};
+      setData(d=>({...d,posts:d.posts.map(x=>x.id===p.id?{...x,...patch}:x)})); ue("Post",p.id,patch).catch(()=>{}); });
+  },[data.posts]);
   const rolePermsMap = useMemo(()=>buildRolePermsMap(data.rolePermissions), [data.rolePermissions]);
 
   // Roles without the clients.manage permission (Creative/Design by default)
