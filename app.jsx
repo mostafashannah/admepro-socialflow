@@ -55733,7 +55733,7 @@ function LeadNudges({leads, currentUser, onOpenLead}){
 
 // SocialFlow check-in (test group only — the server decides who is enabled). Records attendance only; rules untouched.
 const __sfBootHash=(typeof window!=="undefined"&&window.location.hash)||"";   // captured before the router rewrites the hash
-function AttendanceGate({currentUser}){
+function AttendanceGate({currentUser, team=[]}){
   const URL_=window.location.origin+"/attendance-checkin.php";
   const [s,setS]=useState(null), [choice,setChoice]=useState(false), [note,setNote]=useState(""), [busy,setBusy]=useState(false), [msg,setMsg]=useState("");
   const [admin,setAdmin]=useState(()=>__sfBootHash==="#checkin-settings"||window.location.hash==="#checkin-settings"), [cfg,setCfg]=useState(null), [ips,setIps]=useState(""), [loc,setLoc]=useState("");
@@ -55762,6 +55762,15 @@ function AttendanceGate({currentUser}){
     <input value={ips} onChange={e=>setIps(e.target.value)} style={{width:"100%",padding:9,borderRadius:10,border:"1px solid var(--border)",margin:"4px 0 10px",background:"var(--bg)",color:"var(--text)"}}/>
     <label style={{fontSize:12,fontWeight:600}}>Office location (lat, lng — from Google Maps)</label>
     <input value={loc} onChange={e=>setLoc(e.target.value)} placeholder="30.05, 31.23" style={{width:"100%",padding:9,borderRadius:10,border:"1px solid var(--border)",margin:"4px 0 10px",background:"var(--bg)",color:"var(--text)"}}/>
+    <label style={{fontSize:12,fontWeight:600}}>Attendance source per member</label>
+    <div style={{maxHeight:220,overflowY:"auto",border:"1px solid var(--border)",borderRadius:10,margin:"4px 0 10px"}}>
+      {team.filter(m=>m.status!=="inactive"&&m.email).sort((x,y)=>String(x.name).localeCompare(String(y.name))).map(m=>{ const em=String(m.email).toLowerCase(); const on=(cfg?.members||[]).includes(em);
+        return <div key={m.id||em} style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"7px 10px",borderBottom:"1px solid var(--border)",fontSize:13}}>
+          <span>{m.name}</span>
+          <div style={{display:"flex",borderRadius:99,border:"1px solid var(--border)",overflow:"hidden"}}>
+            {[["Sheet",false],["SocialFlow",true]].map(([t,v])=><button key={t} onClick={async()=>{ if(on===v) return; const list=v?[...(cfg?.members||[]),em]:(cfg?.members||[]).filter(x=>x!==em); setCfg(await post({action:"set_cfg",members:list})); setMsg(m.name+" → "+t+" ✓"); }} style={{padding:"4px 10px",border:"none",fontSize:12,fontWeight:600,cursor:"pointer",background:on===v?"#000":"transparent",color:on===v?"#fff":"var(--text2)"}}>{t}</button>)}
+          </div></div>; })}
+    </div>
     <div style={{fontSize:12,color:"var(--text2)",marginBottom:12}}>Learned office IPs: {(cfg?.ips||[]).filter(x=>x.source==="anchor").map(x=>x.ip).join(", ")||"none yet"}</div>
     <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
       <button style={btn("#000")} onClick={async()=>{ const [la,ln]=loc.split(",").map(x=>parseFloat(x)); const b={action:"set_cfg",fixed_ips:ips}; if(la&&ln) b.office={lat:la,lng:ln,radius:150}; setCfg(await post(b)); setMsg("Saved ✓"); }}>Save</button>
@@ -60507,7 +60516,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
         {/* Page content */}
         <main id="main-content" className={page==="home"?"main-content":"main-content mc-scroll"} ref={mainScrollRef}
           style={{flex:1,padding:page==="home"?0:isMobile?"16px":"28px 32px",overflowY:page==="home"?"hidden":"auto",paddingBottom:page==="home"?0:isMobile?"calc(110px + env(safe-area-inset-bottom))":28,display:"flex",flexDirection:"column",minHeight:0}}>
-          {currentUser&&!currentUser.isClient&&currentUser.role!=="client"&&<AttendanceGate currentUser={currentUser}/>}
+          {currentUser&&!currentUser.isClient&&currentUser.role!=="client"&&<AttendanceGate currentUser={currentUser} team={data.team||[]}/>}
           {currentUser&&!["client"].includes(currentUser.role)&&<LeadNudges leads={data.leads} currentUser={currentUser} onOpenLead={l=>{ try{ window.history.pushState({sfPage:"leads", sfLeadDetail:l.id},"","#leads"); }catch(_){} setPage("leads"); }}/>}
           {page==="home"&&<ProHomePage
               currentUser={currentUser} data={{...data, appSettings}}
