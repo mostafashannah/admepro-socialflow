@@ -55603,6 +55603,9 @@ function NotificationsPage({notifications, currentUser, onMarkRead, onNavigate, 
     <div style={{maxWidth:"100%"}} className="fade-in">
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:24}}>
         <div>
+          <button onClick={()=>{ if(window.history.length>1) window.history.back(); else onNavigate&&onNavigate("dashboard"); }} style={{display:"inline-flex",alignItems:"center",gap:6,padding:"8px 14px",borderRadius:99,border:"1px solid var(--border)",background:"var(--surface)",color:"var(--text)",fontSize:13,fontWeight:600,cursor:"pointer"}}>
+            <Ico d={Icons.chevL} size={14}/> Back
+          </button>
           <h2 style={{fontFamily:"'Montserrat',sans-serif",fontSize:24,fontWeight:800}}>Notifications</h2>
           <p style={{fontSize:13,color:"var(--text2)",marginTop:2}}>{unread.length} unread · {myNotifs.length} total</p>
         </div>
