@@ -4456,7 +4456,7 @@ function EmptyState({icon=Icons.folder2, title="Nothing here yet", sub="", actio
 function sfAgentPhoto(key){ const c=window.__SF_AI_AGENTS||{}; const map={pro:"pro",sara:"content_creator",yahia:"graphic_designer",mai:"account_executive",nour:"seo_agent",karim:"sales_agent"}; let u=(c[map[key]]||{}).avatar_url||""; if(u&&u.startsWith("/")) u=window.location.origin+u; return /^https?:/.test(u)?u:""; }
 function sfAgentPhotoBlocks(text, onlyKey){ const t=String(text||""); const asksLook=/شكل|صورت|صورة|ملامح|look|photo|picture|avatar|بتبان|عامل[ةه]? إزاي/i.test(t); if(!asksLook) return [];
   const names={pro:/pro|برو/i,sara:/سارة|ساره|sara/i,yahia:/يحيى|يحيي|yahia/i,mai:/(^|\s)(مي|mai)(\s|$)/i,nour:/نور|nour/i,karim:/كريم|karim/i};
-  const keys=onlyKey?[onlyKey]:Object.keys(names).filter(k=>names[k].test(t)); const out=[];
+  let keys=onlyKey?[onlyKey]:Object.keys(names).filter(k=>names[k].test(t)); if(!keys.length) keys=["pro","sara","mai","yahia"]; // "شكلك عامل إزاي" with no name: show the team const out=[];
   keys.forEach(k=>{ const u=sfAgentPhoto(k); if(u){ out.push({type:"text",text:`[This is ${k==="pro"?"Pro":k[0].toUpperCase()+k.slice(1)}'s own picture from the Agents settings]`}); out.push({type:"image",source:{type:"url",url:u}}); } });
   return out; }
 function commentAvatarUrl(comment, team) {
