@@ -53933,10 +53933,12 @@ RULES:
         if(onDirectAction) await onDirectAction("update_stage",{postId:post.id,updates:{assigned_to:member.email}});
         addBotMsg(` **"${post.title}"** assigned to ${member.name}!`,"success");
       } else if(act==="add_comment") {
-        const post=(data.posts||[]).find(p=>(p.title||"").toLowerCase().includes((payload.post_title||"").toLowerCase()));
+        const _pt=String(payload.post_title||"").toLowerCase().trim();
+        const post=(data.posts||[]).find(p=>p.id===payload.post_id)||(data.posts||[]).find(p=>(p.title||"").toLowerCase().trim()===_pt)||(data.posts||[]).find(p=>_pt&&(p.title||"").toLowerCase().includes(_pt));
         if(!post){addBotMsg(" Couldn't find that task.","error");return;}
         const commentData={post_id:post.id,author_name:currentUser?.name,author_email:currentUser?.email,content:payload.comment_text,audience:"internal",created_date:new Date().toISOString()};
-        if(onDirectAction) await onDirectAction("add_comment",commentData);
+        const res = onDirectAction ? await onDirectAction("add_comment",commentData) : null;
+        if(res && res.ok===false){ addBotMsg(` Couldn't save the comment on **"${post.title}"** — ${res.error}`,"error"); return; }
         addBotMsg(` Comment added to **"${post.title}"**!`,"success");
       } else if(act==="send_approval") {
         const post=(data.posts||[]).find(p=>(p.title||"").toLowerCase().includes((payload.post_title||"").toLowerCase()));
@@ -60321,9 +60323,10 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
                   const local={...body,id:uid(),created_date:new Date().toISOString()};
                   setData(d=>({...d,comments:[...(d.comments||[]),local]}));
                   try{ const r=await ce("Comment",[body]); const real=r?.entities?.[0]||(Array.isArray(r)?r[0]:null);
-                    if(real?.id) setData(d=>({...d,comments:d.comments.map(c=>c.id===local.id?{...c,...real}:c)}));
-                    else console.warn("[Pro] comment save returned", r);
-                  }catch(e){ console.warn("[Pro] comment save failed", e); }
+                    if(real?.id && !real._saveError){ setData(d=>({...d,comments:d.comments.map(c=>c.id===local.id?{...c,...real}:c)})); return {ok:true}; }
+                    setData(d=>({...d,comments:d.comments.filter(c=>c.id!==local.id)}));
+                    return {ok:false, error: real?._saveError ? `HTTP ${real._status}: ${String(real._detail||"").slice(0,200)}` : "no row returned"};
+                  }catch(e){ setData(d=>({...d,comments:d.comments.filter(c=>c.id!==local.id)})); return {ok:false, error:String(e?.message||e)}; }
                 }
                 else if(type==="control_agent") {
                   const {agent_id,action:agAct,count,agentDef}=payload;
