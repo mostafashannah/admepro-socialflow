@@ -50651,6 +50651,8 @@ const CHATBOT_ACTION_ROLES = {
   update_task_stage: ["admin","account_manager","account_director","account_executive","content_creator","graphic_designer","senior_graphic_designer","video_editor","senior_video_editor"],
   update_task_caption: ["admin","account_manager","account_director","account_executive","content_creator"],
   assign_task: ["admin","account_manager","account_director","account_executive"],
+  save_agent_output: ["admin","account_manager","account_director","account_executive","content_creator"],
+  delete_comments: ["admin","account_manager","account_director"],
   add_comment: ["admin","account_manager","account_director","account_executive","content_creator","graphic_designer","senior_graphic_designer","video_editor","senior_video_editor"],
   send_approval: ["admin","account_manager","account_director","account_executive"],
   create_calendar: ["admin","account_manager","account_director","account_executive"],
@@ -53907,7 +53909,7 @@ RULES:
   const runOneAction = async (payload, session) => {
     try {
       // Accept "delegatetoagent", "Delegate-To-Agent" etc. — the model sometimes drops the underscores.
-      const _known=["request_feature","republish","update_task","delegate_to_agent","decide_leave_request","create_task","create_project","create_client","update_task","delete_task","add_lead","update_lead","assign_task","move_stage","add_comment"];
+      const _known=["save_agent_output","delete_comments","request_feature","republish","update_task","delegate_to_agent","decide_leave_request","create_task","create_project","create_client","update_task","delete_task","add_lead","update_lead","assign_task","move_stage","add_comment"];
       const _norm=x=>String(x||"").toLowerCase().replace(/[^a-z]/g,"");
       const act = _known.find(k=>_norm(k)===_norm(payload.action)) || payload.action;
       if(act==="create_task") {
@@ -54001,6 +54003,23 @@ RULES:
         if(!post||!member){addBotMsg(" Couldn't find that task or team member.","error");return;}
         if(onDirectAction) await onDirectAction("update_stage",{postId:post.id,updates:{assigned_to:member.email}});
         addBotMsg(` **"${post.title}"** assigned to ${member.name}!`,"success");
+      } else if(act==="save_agent_output") {
+        // Post an agent's LAST delivery to a task word-for-word (never a summary), one comment per idea, under the agent's name.
+        const who=String(payload.agent||"sara").toLowerCase();
+        const last=[...messages].reverse().find(m=>m.agent===who && String(m.content||"").length>40);
+        if(!last){ addBotMsg(` I couldn't find a delivery from ${PRO_AGENTS[who]?.name||who} in this chat.`,"error"); return; }
+        const txt=String(last.content).replace(/^\*\*[^*]+:\*\*\s*/,"").trim();
+        const blocks=sfSplitIdeaBlocks(txt); let n=0;
+        for(const blk of blocks){ await runOneAction({action:"add_comment",as_agent:who,post_title:payload.post_title,post_id:payload.post_id,comment_text:blk},{projects:[],clients:[]}); n++; }
+        addBotMsg(` Saved ${n} full comment${n>1?"s":""} from ${PRO_AGENTS[who]?.name||who} on **"${payload.post_title}"**.`,"success");
+      } else if(act==="delete_comments") {
+        const _pt=String(payload.post_title||"").toLowerCase().trim();
+        const _all=[...(window.__sfRecentPosts||[]),...(data.posts||[])];
+        const post=_all.find(p=>p.id===payload.post_id)||_all.find(p=>(p.title||"").toLowerCase().trim()===_pt)||_all.find(p=>_pt&&(p.title||"").toLowerCase().includes(_pt));
+        if(!post){addBotMsg(" Couldn't find that task.","error");return;}
+        const ag=String(payload.author||"pro").toLowerCase();
+        const res = onDirectAction ? await onDirectAction("delete_comments",{post_id:post.id, author_email:`${ag}@ai.socialflow`}) : null;
+        addBotMsg(` Deleted ${res?.count||0} comment(s) by ${PRO_AGENTS[ag]?.name||"Pro"} from **"${post.title}"**.`,"success");
       } else if(act==="add_comment") {
         const _pt=String(payload.post_title||"").toLowerCase().trim();
         const _all=[...(window.__sfRecentPosts||[]),...(data.posts||[])];
@@ -54184,7 +54203,7 @@ RULES:
           }
           out=out.trim();
           setMessages(m=>[...m,{role:"bot",agent:who,content:`**${name}:**\n\n${out||"(no output)"}`,id:uid(),type:"success",ts:new Date().toISOString()}]);
-          if(payload.save_to_task && out){ await runOneAction({action:"add_comment",as_agent:who,post_title:payload.save_to_task,comment_text:out},{projects:[],clients:[]}); }
+          if(payload.save_to_task && out){ for(const blk of sfSplitIdeaBlocks(out)) await runOneAction({action:"add_comment",as_agent:who,post_title:payload.save_to_task,comment_text:blk},{projects:[],clients:[]}); }
           window.__sfLastProReply = out.slice(0,1500); window.__sfLastProVoice = PRO_AGENTS[who]?.voice||"onyx";
         }
       } else if(act==="nav") {
@@ -54631,6 +54650,8 @@ Only use data this user's role can see (sections above are already filtered).`;
         sysPrompt += `\n\n═══ EDIT ANY TASK ═══\nYou can change anything on an existing task/post. Emit: [ACTION:{"action":"update_task","post_title":"<exact task title>","changes":{"description":"brief text","caption":"...","hashtags":"...","text_on_visual":"text written on the design","scheduled_date":"YYYY-MM-DD","scheduled_time":"HH:MM","due_date":"YYYY-MM-DD","platform":"instagram|tiktok|facebook|linkedin|...","post_type":"reel|static|carousel|story|...","priority":"low|medium|high|urgent","assigned_to":"name or email","notes":"...","title":"new title"},"append_to_description":false}] — include only the fields that change. Put scripts, ideas or Sara's work into the task's brief (description) with append_to_description:true, or as a comment with add_comment. Comments are posted under YOUR name (Pro) by default; only when the user explicitly asks to post it under their own name ("باسمي", "from me", "كأني أنا") add "as_agent":"me" to the add_comment action. Never say you can't edit a task.`;
         sysPrompt += `\n\n═══ YOUR AI TEAM — DELEGATE WORK ═══
 You supervise the AI agents and can hand any of them a task. When the user asks you to get an agent to do something (or the best way to help is an agent doing it), emit this action block exactly (the user confirms it, then the agent works and delivers the result in this chat):
+[ACTION:{"action":"save_agent_output","agent":"sara","post_title":"exact task title"}] — posts the agent's LAST delivery in this chat to the task WORD-FOR-WORD, one comment per idea, under the agent's name. ALWAYS use this (never add_comment with your own summary) when the user wants an agent's work on a task.
+[ACTION:{"action":"delete_comments","post_title":"exact task title","author":"pro|sara|mai"}] — removes the comments that agent wrote on that task (AI comments only).
 [ACTION:{"action":"delegate_to_agent","agent":"sara|yahia|mai|nour|karim","task":"clear, complete instruction with all details","client_name":"(optional)","save_to_task":"(optional exact task title — the delivery is saved as a comment on that task)","country":"(karim only, optional)","count":"(karim only, optional)"}]
 - sara: captions, posts, calendars, articles, scripts, any writing.
 - yahia: design briefs and image-generation prompts.
@@ -55696,6 +55717,17 @@ function NotifBell({notifications,currentUser,onNavigate,circle}) {
 
 // ── Lead nudges: small pop-ups (bottom-right) for the account manager — new lead assigned, follow-up due.
 //    Call / WhatsApp / Open count as action; "Later" snoozes 15 minutes and it comes back until acted on.
+// Split an agent delivery into one comment per idea ("💬 تعليق 1", "Comment 2", "الحلقة 3", "Episode 4" or --- separators). Text is kept verbatim.
+function sfSplitIdeaBlocks(text){
+  const t=String(text||"").trim(); if(!t) return [];
+  const parts=t.split(/\n(?=\s*(?:💬|#+\s*)?\s*(?:تعليق|Comment|الحلقة|Episode|الفكرة|Idea)\s*\d+)/i).map(x=>x.replace(/^\s*-{3,}\s*$/gm,"").trim()).filter(Boolean);
+  if(parts.length<2) return [t];
+  // keep the intro notes with the first idea
+  const first=/^(?:💬|#+\s*)?\s*(?:تعليق|Comment|الحلقة|Episode|الفكرة|Idea)\s*\d+/i.test(parts[0])?null:parts.shift();
+  if(first&&parts.length) parts[0]=first+"\n\n"+parts[0];
+  return parts;
+}
+
 function LeadNudges({leads, currentUser, onOpenLead}){
   const me=String(currentUser?.email||"").toLowerCase();
   const [tick,setTick]=useState(0);
@@ -60577,6 +60609,13 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
                   setData(d=>({...d, posts:d.posts.map(p=>p.id===postId?{...p,...patch}:p)}));
                   try{ await ue("Post", postId, patch); }catch(e){ console.warn("[Pro] task update failed", e); return false; }
                   return true;
+                }
+                else if(type==="delete_comments") {
+                  if(!/@ai\.socialflow$/.test(String(payload.author_email||""))) return {count:0};   // Pro may only remove AI-written comments
+                  const ids=(data.comments||[]).filter(c=>c.post_id===payload.post_id && String(c.author_email||"").toLowerCase()===payload.author_email).map(c=>c.id);
+                  setData(d=>({...d,comments:(d.comments||[]).filter(c=>!ids.includes(c.id))}));
+                  for(const id of ids){ try{ await de("Comment",id); }catch(_){} }
+                  return {count:ids.length};
                 }
                 else if(type==="add_comment") {
                   // Same shape the task page saves (no created_date column on the server); show it at once, then swap in the saved row.
