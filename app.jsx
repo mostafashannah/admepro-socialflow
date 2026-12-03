@@ -4452,6 +4452,13 @@ function EmptyState({icon=Icons.folder2, title="Nothing here yet", sub="", actio
 // avatar_url if they have one uploaded, or an AI agent's own configured
 // avatar for Sara/Pro/Yahia's in-thread replies. Falls back to no photo
 // (Avatar then shows the colored initials circle it already did before).
+// The AI team's own pictures (set in Agents settings), so Pro/Sara can SEE how they look.
+function sfAgentPhoto(key){ const c=window.__SF_AI_AGENTS||{}; const map={pro:"pro",sara:"content_creator",yahia:"graphic_designer",mai:"account_executive",nour:"seo_agent",karim:"sales_agent"}; let u=(c[map[key]]||{}).avatar_url||""; if(u&&u.startsWith("/")) u=window.location.origin+u; return /^https?:/.test(u)?u:""; }
+function sfAgentPhotoBlocks(text, onlyKey){ const t=String(text||""); const asksLook=/شكل|صورت|صورة|ملامح|look|photo|picture|avatar|بتبان|عامل[ةه]? إزاي/i.test(t); if(!asksLook) return [];
+  const names={pro:/pro|برو/i,sara:/سارة|ساره|sara/i,yahia:/يحيى|يحيي|yahia/i,mai:/(^|\s)(مي|mai)(\s|$)/i,nour:/نور|nour/i,karim:/كريم|karim/i};
+  const keys=onlyKey?[onlyKey]:Object.keys(names).filter(k=>names[k].test(t)); const out=[];
+  keys.forEach(k=>{ const u=sfAgentPhoto(k); if(u){ out.push({type:"text",text:`[This is ${k==="pro"?"Pro":k[0].toUpperCase()+k.slice(1)}'s own picture from the Agents settings]`}); out.push({type:"image",source:{type:"url",url:u}}); } });
+  return out; }
 function commentAvatarUrl(comment, team) {
   const email = (comment?.author_email||"").toLowerCase();
   if(!email) return "";
@@ -54288,12 +54295,13 @@ RULES:
             karim:"You are Karim, the agency's AI Sales Agent: energetic and practical about prospects, outreach and closing."};
           const hist=messages.filter(m=>!/^\s*(Running \d+ steps|Step \d+\/|All \d+ steps|Done\. |Comment added|Handing this to)/.test(String(m.content||""))).slice(-24).map(m=>`${m.role==="user"?(currentUser?.name||"User"):(m.agent?PRO_AGENTS[m.agent]?.name:"Pro")}: ${String(m.content||"").replace(/\[ACTION:[\s\S]*$/,"").slice(0,m.agent?9000:1500)}`).join("\n\n");
           const sys=`${personas[who]}\n\nYou are in a group chat with ${currentUser?.name||"the team"} and Pro (your supervisor). ${currentUser?.name||"They"} is now talking to YOU directly. Reply as ${A.name}, in their language (Egyptian Arabic if they write Arabic), natural and human, with your own personality. Do the work if asked (write it fully). You can WRITE ON TASKS yourself: to save content onto a task add at the end [ACTION:{"action":"update_task","post_title":"<exact task title>","changes":{"description":"brief","caption":"caption","text_on_visual":"text on the design","hashtags":"#..."},"append_to_description":true}] (only the fields you fill) and/or [ACTION:{"action":"add_comment","post_title":"<exact task title>","comment_text":"..."}]. Do it when asked to add/put/save something on a task. Task titles you can use: ${(data.posts||[]).filter(p=>!["published","rejected","cancelled"].includes(p.stage)).slice(0,60).map(p=>p.title).join(" | ")} ${window.__sfVoiceModeOn?"This is a voice conversation: keep it to 2-4 spoken sentences unless they ask for a full piece; no markdown.":"Use light markdown."}\nToday (Cairo): ${new Date().toLocaleString("en-GB",{timeZone:"Africa/Cairo"})}\n\n═══ EVERYTHING YOU AND THE AI TEAM ALREADY DELIVERED IN THIS CHAT (complete — reuse it exactly, never say you can\x27t see it) ═══\n${(()=>{ let w=messages.filter(m=>m.role!=="user"&&(m.agent||/^\*\*(Sara|Mai|Yahia)[^*]*\*\*/.test(String(m.content||"")))).map(m=>String(m.content||"").replace(/\[ACTION:[\s\S]*$/,"").slice(0,9000)).join("\n\n-----\n\n"); return w.length>45000?"…\n"+w.slice(-45000):(w||"(nothing yet)"); })()}\n\nRecent conversation:\n${hist}`;
-          let raw="", _m=[{role:"user",content:t}];
+          const _pics=sfAgentPhotoBlocks(t.replace(/سارة|ساره|sara/ig," ")+" سارة", "sara");
+          let raw="", _m=[{role:"user",content:_pics.length?[{type:"text",text:t},..._pics]:t}];
           for(let part=0; part<4; part++){
             const {d}=await callProModel(m=>({model:m, max_tokens:window.__sfVoiceModeOn?3000:12000, system:sys, messages:_m}), getAIPrefs());
             raw+=(d.content?.map(b2=>b2.text||"").join("")||"");
             if(d.stop_reason!=="max_tokens") break;
-            _m=[{role:"user",content:t},{role:"assistant",content:raw},{role:"user",content:"Continue exactly where you stopped — no repetition."}];
+            _m=[{role:"user",content:_pics.length?[{type:"text",text:t},..._pics]:t},{role:"assistant",content:raw},{role:"user",content:"Continue exactly where you stopped — no repetition."}];
           }
           raw=raw.trim()||"…";
           // Sara writes straight onto tasks: brief, caption, text on visual, hashtags, comments.
@@ -54424,7 +54432,7 @@ RULES:
     const toBlock = (a) => a.kind==="image"
       ? {type:"image", source:{type:"base64", media_type:a.mediaType||"image/jpeg", data:a.base64}}
       : {type:"document", source:{type:"base64", media_type:"application/pdf", data:a.base64}};
-    const visionBlocks = pendingAttachments.filter(a=>(a.kind==="image"||a.kind==="pdf") && a.base64).map(toBlock);
+    const visionBlocks = [...pendingAttachments.filter(a=>(a.kind==="image"||a.kind==="pdf") && a.base64).map(toBlock), ...sfAgentPhotoBlocks(userMsg)];
     const textAttachmentsInline = pendingAttachments
       .filter(a=>a.kind==="text")
       .map(a=>`\n\n[Attached file: ${a.name}]\n${a.text}`).join("");
@@ -54509,6 +54517,7 @@ Only use data this user's role can see (sections above are already filtered).`;
           if(work.length){ let w=work.join("\n\n-----\n\n"); if(w.length>40000) w="…(older part trimmed)…\n"+w.slice(-40000); sysPrompt += `\n\n═══ WORK DELIVERED IN THIS CHAT (by Sara / Mai / Yahia — this is real and complete; use it, never say it doesn't exist) ═══\n${w}`; } }
         sysPrompt += `\n\nYOUR OWN IDEAS: tasks whose brief starts with "💡 Idea & plan by Pro" are ideas YOU suggested — own them ("أيوه دي فكرتي") and build on them. ${(data.posts||[]).filter(p=>String(p.description||"").startsWith("💡 Idea & plan by Pro")).slice(-15).map(p=>`• ${p.title} (${p.client_name||""}): ${String(p.description).slice(0,300).replace(/\n/g," ")}`).join("\n")}`;
         sysPrompt += `\n\nMEMORY: earlier deliveries from Sara/Mai/Yahia are in this conversation — read back through them before saying something was not written. Words like "الخميس" from voice may mean "الخمس" (five); use context.`;
+        sysPrompt += `\n\nAI TEAM PICTURES: Sara, Mai, Yahia and you each have a picture in the Agents settings. When the user asks how one of you looks, the picture is attached to their message — describe it warmly and in character; never say there is no picture unless none is attached.`;
         sysPrompt += `\n\nGROUP CHAT: the user can talk to Sara directly by name for creative edits; everything else comes to you. Agent deliveries are read in their own voices. When you hand work to an agent, say who is taking it.`;
         sysPrompt += `\n\n═══ EDIT ANY TASK ═══\nYou can change anything on an existing task/post. Emit: [ACTION:{"action":"update_task","post_title":"<exact task title>","changes":{"description":"brief text","caption":"...","hashtags":"...","text_on_visual":"text written on the design","scheduled_date":"YYYY-MM-DD","scheduled_time":"HH:MM","due_date":"YYYY-MM-DD","platform":"instagram|tiktok|facebook|linkedin|...","post_type":"reel|static|carousel|story|...","priority":"low|medium|high|urgent","assigned_to":"name or email","notes":"...","title":"new title"},"append_to_description":false}] — include only the fields that change. Put scripts, ideas or Sara's work into the task's brief (description) with append_to_description:true, or as a comment with add_comment. Comments are posted under YOUR name (Pro) by default; only when the user explicitly asks to post it under their own name ("باسمي", "from me", "كأني أنا") add "as_agent":"me" to the add_comment action. Never say you can't edit a task.`;
         sysPrompt += `\n\n═══ YOUR AI TEAM — DELEGATE WORK ═══
