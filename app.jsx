@@ -4456,7 +4456,12 @@ function EmptyState({icon=Icons.folder2, title="Nothing here yet", sub="", actio
 // (Avatar then shows the colored initials circle it already did before).
 // The AI team's own pictures (set in Agents settings), so Pro/Sara can SEE how they look.
 const SF_AGENT_DEFAULT_PIC={pro:"pro",content_creator:"sara",account_executive:"mai",graphic_designer:"yahia",seo_agent:"nour",sales_agent:"karim",dev_agent:"adam"};
-function sfAgentDefaultPic(id){ const f=SF_AGENT_DEFAULT_PIC[id]; return f?`/brand/illustrations/agents/${f}.svg`:""; }
+// Real photos for the agents that have none uploaded (Pro, Karim, Adam); drawn pictures stay only as a last fallback.
+const SF_AGENT_REAL_PHOTO={
+  pro:"https://d8j0ntlcm91z4.cloudfront.net/user_3ETQin5fZ5ErcPk0u7wXS311rcH/hf_20261203_102736_4a4c3402-ebe8-4655-91f8-08558ce62ba9.png",
+  sales_agent:"https://d8j0ntlcm91z4.cloudfront.net/user_3ETQin5fZ5ErcPk0u7wXS311rcH/hf_20261203_102833_9f83de38-191c-43d8-be27-f70a202e2804.png",
+  dev_agent:"https://d8j0ntlcm91z4.cloudfront.net/user_3ETQin5fZ5ErcPk0u7wXS311rcH/hf_20261203_102841_866e85d6-0af7-43c9-8ec7-2699c3587063.png"};
+function sfAgentDefaultPic(id){ if(SF_AGENT_REAL_PHOTO[id]) return SF_AGENT_REAL_PHOTO[id]; const f=SF_AGENT_DEFAULT_PIC[id]; return f?`/brand/illustrations/agents/${f}.svg`:""; }
 function sfAgentPhoto(key){ const c=window.__SF_AI_AGENTS||{}; const map={pro:"pro",sara:"content_creator",yahia:"graphic_designer",mai:"account_executive",nour:"seo_agent",karim:"sales_agent",adam:"dev_agent"}; let u=(c[map[key]]||{}).avatar_url||sfAgentDefaultPic(map[key]); if(u&&u.startsWith("/")) u=window.location.origin+u; return /^(https?:|data:image\/)/.test(u)?u:""; }
 function sfAgentPhotoBlocks(text, onlyKey){ const t=String(text||""); const asksLook=/شكل|صورت|صورة|ملامح|look|photo|picture|avatar|بتبان|عامل[ةه]? إزاي/i.test(t); if(!asksLook) return [];
   const names={pro:/pro|برو/i,sara:/سارة|ساره|sara/i,yahia:/يحيى|يحيي|yahia/i,mai:/(^|\s)(مي|mai)(\s|$)/i,nour:/نور|nour/i,karim:/كريم|karim/i};
