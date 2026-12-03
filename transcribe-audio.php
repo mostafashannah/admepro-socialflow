@@ -50,4 +50,4 @@ if ($text === null) {
     exit;
 }
 
-echo json_encode(["ok" => true, "text" => $text]);
+echo json_encode(["ok" => true, "text" => $text, "model" => $GLOBALS['sf_stt_model'] ?? null]);

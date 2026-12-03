@@ -213,6 +213,7 @@ function transcribeAudio(string $bytes, string $mimeType, ?string &$errorOut = n
         if ($status >= 200 && $status < 300) {
             $data = json_decode($res, true);
             $text = trim($data['text'] ?? '');
+            $GLOBALS['sf_stt_model'] = $model;
             break;
         }
         $data = json_decode((string)$res, true);

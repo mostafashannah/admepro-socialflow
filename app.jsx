@@ -2100,6 +2100,7 @@ async function callProModel(makeBody, aiPrefs) {
   const tryModel = async (m, timeoutMs=0) => {
     const ctl = timeoutMs ? new AbortController() : null;
     const timer = ctl ? setTimeout(()=>ctl.abort(), timeoutMs) : null;
+    const _t0=Date.now();
     try {
       const res = await fetch(AI_ENDPOINT, {method:"POST", headers:AI_HEADERS, body: JSON.stringify(makeBody(m)), signal: ctl?.signal});
       const d = await res.json();
@@ -2108,6 +2109,7 @@ async function callProModel(makeBody, aiPrefs) {
         err.status = res.status;
         throw err;
       }
+      window.__sfAiTrace=[...(window.__sfAiTrace||[]).slice(-9),{model:(d.model||m),ms:Date.now()-_t0,at:Date.now()}];
       return {d, model:m};
     } finally { if(timer) clearTimeout(timer); }
   };
@@ -3258,6 +3260,7 @@ Return at most 2 insights. If nothing durable was revealed, return []. ONLY the 
 // under the hood) and returns the transcribed text. Used by the mic button in
 // both Pro chat surfaces (the popover Chatbot and the full ProHomePage).
 const transcribeAudioFile = async (file) => {
+  const _t0=Date.now();
   const fd = new FormData();
   fd.append("file", file);
   const r = await fetch(window.location.origin+"/transcribe-audio.php", {
@@ -3267,6 +3270,7 @@ const transcribeAudioFile = async (file) => {
   });
   const d = await r.json();
   if(!r.ok || !d.ok) throw new Error(d.error || "Transcription failed");
+  window.__sfSttLast={model:d.model||"whisper",ms:Date.now()-_t0};
   // Whisper has no per-call token usage to report — flat per-note estimate
   // (~1 min average @ $0.006/min) so in-app voice notes still show up in
   // the OpenAI Usage card instead of being invisible spend. Only covers
@@ -53367,6 +53371,9 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   const clean=(t)=>String(t||"").replace(/```[\s\S]*?```/g," ").replace(/https?:\/\/\S+/g," link ").replace(/[*_#`>|\[\]]/g,"").replace(/\s+/g," ").trim().slice(0,1500);
   const stopAll=()=>{ try{audioRef.current&&audioRef.current.pause();}catch(e){} try{recRef.current&&recRef.current.abort();}catch(e){} try{window.speechSynthesis.cancel();}catch(e){} try{mediaRef.current&&mediaRef.current.state==="recording"&&mediaRef.current.stop();}catch(e){} };
   // What to do with a finished sentence (both hearing paths share it): sleep / wake word / send to Pro.
+  // Per-turn trace shown under the mic: which model heard / thought / spoke, and how long each step took.
+  const [trace,setTrace]=useState(null); const traceRef=useRef({});
+  const setTr=(k,v)=>{ traceRef.current={...traceRef.current,[k]:v}; setTrace({...traceRef.current}); };
   const handleHeard=(t)=>{
     t=String(t||"").trim(); if(!aliveRef.current) return;
     const WAKE=/^\s*(يا|ya|hey)?\s*(برو|بروو|برّو|pro|bro)(?=[\s,،.!?؟]|$)|(^|\s)(يا|ya|hey)\s*(برو|بروو|برّو|pro|bro)(?=[\s,،.!?؟]|$)/i;
@@ -53415,7 +53422,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
         setPhase("thinking");
         try{ const blob=new Blob(chunks,{type:mr.mimeType||"audio/webm"}); const ext=/mp4|m4a|aac/.test(blob.type)?"m4a":"webm";
           const f=new File([blob],"voice."+ext,{type:blob.type});
-          const t=await transcribeAudioFile(f); handleHeard(t); }
+          const t=await transcribeAudioFile(f); if(String(t||"").trim()){ traceRef.current={}; setTr("stt",window.__sfSttLast||{model:"openai",ms:0}); } handleHeard(t); }
         catch(e){ sttFallback(); listen(); } };
       mr.start(); if(an) raf=requestAnimationFrame(tick); else setTimeout(()=>{ try{ mr.state==="recording"&&mr.stop(); }catch(e){} }, 8000);
     }).catch(()=>{ sttFallback(); if(SR) listenBrowser(); else setPhase("idle"); });
@@ -53433,7 +53440,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
         const m=t.match(/^(.+?)\s*\1$/); if(m) t=m[1].trim();
         finalText=t; setHeard(t); arm(); };
       r.onerror=(e)=>{ if(e&&e.error==="aborted") return; };
-      r.onend=()=>{ if(!aliveRef.current) return; handleHeard(finalText); };
+      r.onend=()=>{ if(!aliveRef.current) return; if(String(finalText).trim()){ traceRef.current={}; setTr("stt",{model:"browser (free)",ms:0}); } handleHeard(finalText); };
       try{ r.start(); }catch(e){ setPhase("idle"); }
   };
   const awaitReply=async(t)=>{
@@ -53444,6 +53451,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     lastBotRef.current="__direct__";
     const sentAt=Date.now();
     try{ await sendRef.current(t); }catch(e){}
+    { const used=(window.__sfAiTrace||[]).filter(x=>x.at>=sentAt); setTr("think",{model:used.length?[...new Set(used.map(x=>x.model))].join(" + "):"—",ms:Date.now()-sentAt,calls:used.length}); }
     if(!aliveRef.current||phaseRef.current!=="thinking") return;
     let r=window.__sfLastProReply;
     if(r && (window.__sfLastProPending||0)>=sentAt) r=String(r).trim()+(langRef.current.startsWith("ar")?" … أعمل كده؟ قول أيوه أو لا.":" … Shall I go ahead? Say yes or no.");
@@ -53480,6 +53488,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
           a.play().catch(()=>playK(k+1)); })
         .catch(()=>{ if(k===0){ setPhase("idle"); } else playK(k+1); });
       };
+      const _ttsT0=Date.now(); let _ttsMarked=false; a.onplaying=()=>{ if(!_ttsMarked){ _ttsMarked=true; setTr("tts",{model:"gpt-4o-mini-tts · "+(window.__sfLastProVoice||"onyx"),ms:Date.now()-_ttsT0}); } };
       phaseRef.current="speaking"; playK(0);
       return;
     }
@@ -53553,6 +53562,11 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
       </button>
       <div style={{fontSize:20,fontWeight:600,color:"var(--text)"}}>{label}</div>
       <div style={{maxWidth:520,minHeight:48,textAlign:"center",fontSize:15,color:"var(--text2)",lineHeight:1.5}} dir="auto">{heard}</div>
+      {trace&&<div style={{fontSize:11,color:"var(--text3)",textAlign:"center",lineHeight:1.7,fontFamily:"ui-monospace,Menlo,monospace",maxWidth:560}}>
+        {trace.stt&&<div>🎙 {trace.stt.model}{trace.stt.ms?` · ${(trace.stt.ms/1000).toFixed(1)}s`:""}</div>}
+        {trace.think&&<div>🧠 {trace.think.model} · {(trace.think.ms/1000).toFixed(1)}s{trace.think.calls>1?` (${trace.think.calls} calls)`:""}</div>}
+        {trace.tts&&<div>🔊 {trace.tts.model} · {(trace.tts.ms/1000).toFixed(1)}s to start</div>}
+      </div>}
       <div style={{fontSize:12,color:"var(--text3)",textAlign:"center",maxWidth:360}}>Tap the circle to stop talking, interrupt Pro, or talk again. Say "yes" or "no" to confirm actions.</div>
       </div>
     </div>, document.body);
