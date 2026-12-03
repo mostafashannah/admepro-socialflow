@@ -54067,12 +54067,12 @@ RULES:
           addBotMsg(`Handing this to **${name}**…`);
           const ck = cl ? (data?.clientKnowledge||[]).find(x=>x.client_id===cl.id) : null;
           const ctx = cl ? `Client: ${cl.name}\nIndustry: ${cl.industry||"-"}\nBrand notes: ${JSON.stringify(ck||{}).slice(0,4000)}\nRecent posts: ${(data.posts||[]).filter(p=>p.client_id===cl.id).slice(0,15).map(p=>`${p.title} [${p.stage}]`).join("; ")}` : "";
-          const sys = persona.split("\n\nKeep it tight")[0] + `\n\nYou were given this task by Pro (the supervisor) on behalf of ${currentUser?.name||"the team"}. Do the work fully and deliver the finished result now (not a plan or questions): ready-to-use copy, captions, design brief with exact layout/colors/text, client update, etc. Use markdown. Match the language the task is written in.${who==="yahia"?" Deliver a detailed design brief plus a ready image-generation prompt in English.":""}\n\n${ctx}`;
+          const sys = persona.split("\n\nKeep it tight")[0] + `\n\nYou were given this task by Pro (the supervisor) on behalf of ${currentUser?.name||"the team"}. You can search the web (use it to check a client's website, products or facts — never say you can't browse). Do the work fully and deliver the finished result now (not a plan or questions): ready-to-use copy, captions, design brief with exact layout/colors/text, client update, etc. Use markdown. Match the language the task is written in.${who==="yahia"?" Deliver a detailed design brief plus a ready image-generation prompt in English.":""}\n\n${ctx}`;
           const aiPrefs=getAIPrefs();
           // Long deliveries: keep going until the agent actually finishes (no cut-off scripts).
           let out="", msgs=[{role:"user",content:task}];
           for(let part=0; part<4; part++){
-            const {d}=await callProModel(m=>({model:m, max_tokens:12000, system:sys, messages:msgs}), aiPrefs);
+            const {d}=await callProModel(m=>({model:m, max_tokens:12000, system:sys, messages:msgs, tools:[{type:"web_search_20250305", name:"web_search", max_uses:5}]}), aiPrefs);
             const piece=(d.content?.map(b=>b.text||"").join("")||"");
             out+=piece;
             if(d.stop_reason!=="max_tokens") break;
@@ -54280,10 +54280,16 @@ RULES:
             mai:"You are Mai, the agency's AI Account Executive: organised, warm, detail-oriented; you track client progress, approvals and follow-ups.",
             nour:"You are Nour, the agency's AI SEO Growth Agent: curious and precise about Google, keywords and website growth.",
             karim:"You are Karim, the agency's AI Sales Agent: energetic and practical about prospects, outreach and closing."};
-          const hist=messages.slice(-14).map(m=>`${m.role==="user"?(currentUser?.name||"User"):(m.agent?PRO_AGENTS[m.agent]?.name:"Pro")}: ${String(m.content||"").replace(/\[ACTION:[\s\S]*$/,"").slice(0,1500)}`).join("\n\n");
+          const hist=messages.filter(m=>!/^\s*(Running \d+ steps|Step \d+\/|All \d+ steps|Done\. |Comment added|Handing this to)/.test(String(m.content||""))).slice(-24).map(m=>`${m.role==="user"?(currentUser?.name||"User"):(m.agent?PRO_AGENTS[m.agent]?.name:"Pro")}: ${String(m.content||"").replace(/\[ACTION:[\s\S]*$/,"").slice(0,m.agent?9000:1500)}`).join("\n\n");
           const sys=`${personas[who]}\n\nYou are in a group chat with ${currentUser?.name||"the team"} and Pro (your supervisor). ${currentUser?.name||"They"} is now talking to YOU directly. Reply as ${A.name}, in their language (Egyptian Arabic if they write Arabic), natural and human, with your own personality. Do the work if asked (write it fully). You can WRITE ON TASKS yourself: to save content onto a task add at the end [ACTION:{"action":"update_task","post_title":"<exact task title>","changes":{"description":"brief","caption":"caption","text_on_visual":"text on the design","hashtags":"#..."},"append_to_description":true}] (only the fields you fill) and/or [ACTION:{"action":"add_comment","post_title":"<exact task title>","comment_text":"..."}]. Do it when asked to add/put/save something on a task. Task titles you can use: ${(data.posts||[]).filter(p=>!["published","rejected","cancelled"].includes(p.stage)).slice(0,60).map(p=>p.title).join(" | ")} ${window.__sfVoiceModeOn?"This is a voice conversation: keep it to 2-4 spoken sentences unless they ask for a full piece; no markdown.":"Use light markdown."}\nToday (Cairo): ${new Date().toLocaleString("en-GB",{timeZone:"Africa/Cairo"})}\n\nRecent conversation:\n${hist}`;
-          const {d}=await callProModel(m=>({model:m, max_tokens:window.__sfVoiceModeOn?1500:8000, system:sys, messages:[{role:"user",content:t}]}), getAIPrefs());
-          const raw=(d.content?.map(b2=>b2.text||"").join("")||"").trim()||"…";
+          let raw="", _m=[{role:"user",content:t}];
+          for(let part=0; part<4; part++){
+            const {d}=await callProModel(m=>({model:m, max_tokens:window.__sfVoiceModeOn?3000:12000, system:sys, messages:_m}), getAIPrefs());
+            raw+=(d.content?.map(b2=>b2.text||"").join("")||"");
+            if(d.stop_reason!=="max_tokens") break;
+            _m=[{role:"user",content:t},{role:"assistant",content:raw},{role:"user",content:"Continue exactly where you stopped — no repetition."}];
+          }
+          raw=raw.trim()||"…";
           // Sara writes straight onto tasks: brief, caption, text on visual, hashtags, comments.
           const acts=parseActionBlockHome(raw).filter(x=>["update_task","add_comment"].includes(String(x.action||"").replace(/[^a-z_]/gi,"").toLowerCase()));
           const out=stripActionBlocks(raw).trim()||"…";
@@ -54417,7 +54423,9 @@ RULES:
       .filter(a=>a.kind==="text")
       .map(a=>`\n\n[Attached file: ${a.name}]\n${a.text}`).join("");
 
-    const allMsgs = [...messages, userMsgObj].slice(-40);
+    // Status lines ("Running 2 steps…", "Done. Task …", "Handing this to …") push real work out of Pro's memory — leave them out.
+    const _noise=m=>m.role!=="user" && /^\s*(Running \d+ steps|Step \d+\/\d+|All \d+ steps|Done\. |Comment added|Handing this to|Saved \d+ fact|🧠 Learned|Updated \*\*|Navigating to)/.test(String(m.content||""));
+    const allMsgs = [...messages.filter(m=>!_noise(m)), userMsgObj].slice(-70);
     // Re-attach images/PDFs from earlier turns too — otherwise a document uploaded
     // a message or two ago silently vanishes from context on every later turn and
     // the user has to keep re-uploading it. Cap how many we resend so payload size
@@ -54490,6 +54498,7 @@ REPORTS: when asked for a report (تقرير / report / summary), build a real r
 Only use data this user's role can see (sections above are already filtered).`;
         if(window.__sfRecruitTools===undefined){ try{ const rr=await fetch(window.location.origin+"/pro-recruit.php"); const rj=await rr.json(); window.__sfRecruitTools=(rj.tools||[]); }catch(_){ window.__sfRecruitTools=[]; } }
         if((window.__sfRecruitTools||[]).length) sysPrompt += `\n\n═══ LIVE SERVER TOOLS ═══\nYou have live tools for: ${(window.__sfRecruitTools||[]).map(t=>t.name).join(", ")}. The data blocks above are only a recent snapshot — for ANY finance question (a month, a client, income/expenses, profit), team report or hiring question, call the tools to get the FULL records for the exact period before answering; never say records are missing until the tool confirms it. If a tool returns an error, quote the exact error text to the user. Only add/edit/delete transactions when the user clearly asks. When the user asks to get something on WhatsApp (text or voice note), use send_to_my_whatsapp — never say you cannot send WhatsApp messages.\nYou can list and open job applications, change their status, add notes, send completion reminders, send interview invites (with times) and send job offers using your recruitment tools. Read with the tools before answering hiring questions. Only SEND an interview invite or job offer when the user has clearly asked for it and confirmed the details (who, times/salary/start date); if anything is missing, ask first.`;
+        sysPrompt += `\n\nMEMORY: earlier deliveries from Sara/Mai/Yahia are in this conversation — read back through them before saying something was not written. Words like "الخميس" from voice may mean "الخمس" (five); use context.`;
         sysPrompt += `\n\nGROUP CHAT: the user can talk to Sara directly by name for creative edits; everything else comes to you. Agent deliveries are read in their own voices. When you hand work to an agent, say who is taking it.`;
         sysPrompt += `\n\n═══ EDIT ANY TASK ═══\nYou can change anything on an existing task/post. Emit: [ACTION:{"action":"update_task","post_title":"<exact task title>","changes":{"description":"brief text","caption":"...","hashtags":"...","text_on_visual":"text written on the design","scheduled_date":"YYYY-MM-DD","scheduled_time":"HH:MM","due_date":"YYYY-MM-DD","platform":"instagram|tiktok|facebook|linkedin|...","post_type":"reel|static|carousel|story|...","priority":"low|medium|high|urgent","assigned_to":"name or email","notes":"...","title":"new title"},"append_to_description":false}] — include only the fields that change. Put scripts, ideas or Sara's work into the task's brief (description) with append_to_description:true, or as a comment with add_comment. Never say you can't edit a task.`;
         sysPrompt += `\n\n═══ YOUR AI TEAM — DELEGATE WORK ═══
