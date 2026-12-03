@@ -1766,7 +1766,7 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
     if ($name === 'republish_failed') {
         if (!$isAdmin && !$isAM) return ['error' => 'Only the admin and the account team can republish posts.'];
         $q = trim((string)($input['post_title'] ?? ''));
-        $st = $pdo->prepare("SELECT id, title, stage, platforms, platform, published_platforms, publish_error FROM posts WHERE title = :t OR title LIKE :l ORDER BY (title = :t2) DESC, updated_at DESC LIMIT 1");
+        $st = $pdo->prepare("SELECT id, title, stage, platforms, platform, published_platforms, publish_error FROM posts WHERE title = :t OR title LIKE :l ORDER BY (title = :t2) DESC, created_at DESC LIMIT 1");
         $st->execute([':t' => $q, ':l' => '%' . $q . '%', ':t2' => $q]);
         $p = $st->fetch(PDO::FETCH_ASSOC);
         if (!$p) return ['error' => "No task found for \"$q\"."];
