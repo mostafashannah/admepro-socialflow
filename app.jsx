@@ -3822,6 +3822,8 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
+@keyframes sfNudgeIn{from{transform:translateX(120%);opacity:0}to{transform:none;opacity:1}}
+@media (max-width:760px){.sf-lead-nudges{bottom:calc(env(safe-area-inset-bottom) + 76px)!important;right:12px!important}}
 @media (max-width:760px){.modal-box{max-height:calc(var(--app-height,100vh) - env(safe-area-inset-top) - 14px)!important}.modal-header{background:var(--surface)!important;position:sticky;top:0;z-index:3}.modal-header button{min-height:36px}}
 @media (max-width:760px){.sf-voice-wrap{flex-direction:column}.sf-voice-chat{border-right:none!important;border-bottom:1px solid var(--border);flex:1 1 50%!important}.sf-voice-side{flex:0 0 52%!important;gap:12px!important;padding:12px 16px calc(env(safe-area-inset-bottom) + 12px)!important;justify-content:flex-start!important}.sf-voice-side>div:first-child{position:static!important;width:100%;order:-1;margin-bottom:6px}.sf-voice-side>button{width:120px!important;height:120px!important}.sf-voice-chat{padding-top:calc(env(safe-area-inset-top) + 16px)!important}}
 @media (max-width:760px){.sf-member-page{padding:14px 12px!important}.sf-member-page [style*="grid-template-columns"]{grid-template-columns:1fr!important}.sf-member-page .sf-mrow{gap:12px;align-items:baseline}.sf-member-page .sf-mrow-l{flex:0 0 42%;min-width:0}.sf-member-page .sf-mrow-v{flex:1;min-width:0;text-align:right;word-break:break-word}}
@@ -53348,7 +53350,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   const [phase,setPhase]=useState("listening"); // listening | thinking | speaking | idle
   const [heard,setHeard]=useState("");
   const [lang,setLang]=useState(()=>{try{return localStorage.getItem("sf_voice_lang")||"en-US";}catch(e){return "en-US";}});
-  const missRef=useRef(0); const messagesRef=useRef(messages); messagesRef.current=messages; const sendRef=useRef(onSend); sendRef.current=onSend; const phaseRef=useRef("listening"); phaseRef.current=phase;
+  const missRef=useRef(0); const lastActRef=useRef(Date.now()); const [sleeping,setSleeping]=useState(false); const sleepRef=useRef(false); sleepRef.current=sleeping; const messagesRef=useRef(messages); messagesRef.current=messages; const sendRef=useRef(onSend); sendRef.current=onSend; const phaseRef=useRef("listening"); phaseRef.current=phase;
   const genderRef=useRef("male");
   const [rate,setRate]=useState(()=>{try{ if(!localStorage.getItem("sf_voice_rate_v2")){ localStorage.setItem("sf_voice_rate","1.25"); localStorage.setItem("sf_voice_rate_v2","1"); } return parseFloat(localStorage.getItem("sf_voice_rate"))||1.25;}catch(e){return 1.25;}}); const rateRef=useRef(rate); rateRef.current=rate;
   const langRef=useRef(lang); langRef.current=lang; window.__sfVoiceLang=lang.startsWith("ar")?"ar":"en";
@@ -53373,7 +53375,16 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
         const m=t.match(/^(.+?)\s*\1$/); if(m) t=m[1].trim();
         finalText=t; setHeard(t); arm(); };
       r.onerror=(e)=>{ if(e&&e.error==="aborted") return; };
-      r.onend=()=>{ const t=finalText.trim(); if(!aliveRef.current) return; if(t){ missRef.current=0; setPhase("thinking"); awaitReply(t); } else askAgain(); };
+      r.onend=()=>{ let t=finalText.trim(); if(!aliveRef.current) return;
+        const WAKE=/(^|\s)(يا\s*)?(برو|بروو|برّو|pro|bro|برو\s*يا)([\s,،.!?؟]|$)/i;
+        if(sleepRef.current){
+          // Asleep: ignore everything until "يا برو".
+          if(t && WAKE.test(t)){ setSleeping(false); sleepRef.current=false; lastActRef.current=Date.now(); t=t.replace(WAKE," ").replace(/\s+/g," ").trim();
+            if(t.length>2){ setPhase("thinking"); awaitReply(t); } else speak(langRef.current.startsWith("ar")?"أيوه، سامعك":"Yes, I'm listening"); }
+          else listen();
+          return; }
+        if(t){ missRef.current=0; lastActRef.current=Date.now(); setPhase("thinking"); awaitReply(t); }
+        else { if(Date.now()-lastActRef.current>120000){ setSleeping(true); sleepRef.current=true; } listen(); } };
       try{ r.start(); }catch(e){ setPhase("idle"); }
     } else {
       // Fallback: record ~8s and transcribe on the server.
@@ -53404,7 +53415,8 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     missRef.current++;
     speak(langRef.current.startsWith("ar")?"معلش مسمعتكش كويس، ممكن تقول تاني؟":"Sorry, I didn't catch that. Can you say it again?");
   };
-  const speak=(text)=>{
+  const speak=(text)=>{ lastActRef.current=Date.now()+60000; // the 2-minute quiet window starts after Pro finishes talking (roughly)
+
     const t=clean(text); if(!t||!window.speechSynthesis){ listen(); return; }
     setPhase("speaking");
     if(true){ // same server voice as WhatsApp Pro — split into sentences so the first one plays fast while the rest load
@@ -53470,7 +53482,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     }).catch(()=>{});
     return ()=>{ dead=true; cancelAnimationFrame(raf); try{ctx&&ctx.close();}catch(e){} };
   },[]);
-  const label={listening:(lang.startsWith("ar")?"أنا سامعك…":"Listening…"),thinking:"Thinking…",speaking:"Speaking…",idle:"Tap to talk"}[phase];
+  const label=sleeping?(langRef.current.startsWith("ar")?"نايم… قول «يا برو» عشان أصحى":"Sleeping… say “Hey Pro” to wake me"):{listening:(lang.startsWith("ar")?"أنا سامعك…":"Listening…"),thinking:"Thinking…",speaking:"Speaking…",idle:"Tap to talk"}[phase];
   return ReactDOM.createPortal(
     <div className="sf-voice-wrap" style={{position:"fixed",inset:0,zIndex:9999,background:"var(--bg)",display:"flex"}}>
       <div className="sf-voice-chat" ref={el=>{ if(el) el.scrollTop=el.scrollHeight; }} style={{flex:1,overflowY:"auto",padding:"calc(env(safe-area-inset-top) + 70px) 20px 20px",borderRight:"1px solid var(--border)"}}>
@@ -55664,6 +55676,58 @@ function NotifBell({notifications,currentUser,onNavigate,circle}) {
 // ════════════════════════════════════════════════════════════════
 // ROOT APP
 // ════════════════════════════════════════════════════════════════
+
+// ── Lead nudges: small pop-ups (bottom-right) for the account manager — new lead assigned, follow-up due.
+//    Call / WhatsApp / Open count as action; "Later" snoozes 15 minutes and it comes back until acted on.
+function LeadNudges({leads, currentUser, onOpenLead}){
+  const me=String(currentUser?.email||"").toLowerCase();
+  const [tick,setTick]=useState(0);
+  useEffect(()=>{ const t=setInterval(()=>setTick(x=>x+1),30000); return ()=>clearInterval(t); },[]);
+  const KEY="sf_lead_nudges_"+me;
+  const load=()=>{ try{ return JSON.parse(localStorage.getItem(KEY)||"{}"); }catch(_){ return {}; } };
+  const [st,setSt]=useState(load);
+  const save=(n)=>{ setSt(n); try{ localStorage.setItem(KEY,JSON.stringify(n)); }catch(_){} };
+  if(!me) return null;
+  const now=Date.now(), today=new Date().toLocaleDateString("en-CA",{timeZone:"Africa/Cairo"});
+  const closed=x=>/closed|won|lost|not_interested|converted/.test(String(x.status||""));
+  const items=[];
+  (leads||[]).forEach(l=>{
+    if(String(l.assigned_to||"").toLowerCase()!==me || closed(l)) return;
+    const at=Date.parse(l.assigned_at||l.created_at||"");
+    if(String(l.status||"new")==="new" && at && now-at<3*864e5) items.push({key:`new:${l.id}:${l.assigned_at||""}`, kind:"new", l});
+    const fu=String(l.followup_date||"").slice(0,16);
+    if(fu && (fu.length>10 ? Date.parse(fu)<=now : fu.slice(0,10)<=today)) items.push({key:`fu:${l.id}:${fu}`, kind:"follow", l});
+  });
+  const show=items.filter(it=>{ const s=st[it.key]; return !(s&&s.done) && !(s&&s.snooze&&s.snooze>now); }).slice(0,3);
+  if(!show.length) return null;
+  const act=(it)=>save({...load(),[it.key]:{done:true,at:now}});
+  const later=(it)=>save({...load(),[it.key]:{snooze:now+15*60*1000}});
+  const ar=/[؀-ۿ]/.test(String(currentUser?.name||""))||true;
+  const tel=p=>String(p||"").replace(/[^\d+]/g,"");
+  const wa=p=>{ let d=String(p||"").replace(/\D/g,""); if(/^0\d{10}$/.test(d)) d="20"+d.slice(1); if(d.startsWith("00")) d=d.slice(2); return d; };
+  return ReactDOM.createPortal(
+    <div className="sf-lead-nudges" style={{position:"fixed",right:16,bottom:"calc(env(safe-area-inset-bottom) + 16px)",zIndex:9998,display:"flex",flexDirection:"column",gap:10,width:340,maxWidth:"calc(100vw - 32px)"}}>
+      {show.map(it=>{ const l=it.l; const isNew=it.kind==="new";
+        return (
+        <div key={it.key} style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,overflow:"hidden",boxShadow:"0 12px 32px rgba(0,0,0,.18)",animation:"sfNudgeIn .35s cubic-bezier(.2,.8,.2,1)"}}>
+          <div style={{height:64,background:`#000 url(/brand/illustrations/banners/${isNew?"banner-welcome":"banner-meeting"}.svg) center/cover`,position:"relative"}}>
+            <span style={{position:"absolute",left:12,bottom:8,background:"#fff",color:"#000",fontSize:11,fontWeight:700,padding:"3px 9px",borderRadius:99}}>{isNew?"ليد جديد متسندلك":"ميعاد متابعة"}</span>
+            <button onClick={()=>later(it)} title="Later" style={{position:"absolute",right:8,top:8,width:26,height:26,borderRadius:"50%",border:"none",background:"rgba(255,255,255,.9)",cursor:"pointer",fontSize:13}}>✕</button>
+          </div>
+          <div style={{padding:"12px 14px 14px"}} dir="auto">
+            <div style={{fontWeight:700,fontSize:15,color:"var(--text)"}}>{l.name||l.phone||"Lead"}</div>
+            <div style={{fontSize:12,color:"var(--text2)",marginTop:2}}>{[l.client_name,l.source,isNew?"":`متابعة: ${String(l.followup_date||"").replace("T"," ").slice(0,16)}`].filter(Boolean).join(" · ")}</div>
+            <div style={{display:"flex",gap:6,marginTop:12}}>
+              {l.phone&&<a href={`tel:${tel(l.phone)}`} onClick={()=>act(it)} style={{flex:1,textAlign:"center",padding:"8px 0",borderRadius:10,background:"#000",color:"#fff",fontSize:13,fontWeight:600,textDecoration:"none"}}>📞 اتصل</a>}
+              {l.phone&&<a href={`https://wa.me/${wa(l.phone)}`} target="_blank" rel="noreferrer" onClick={()=>act(it)} style={{flex:1,textAlign:"center",padding:"8px 0",borderRadius:10,background:"#05944F",color:"#fff",fontSize:13,fontWeight:600,textDecoration:"none"}}>💬 رسالة</a>}
+              <button onClick={()=>{ act(it); onOpenLead&&onOpenLead(l); }} style={{flex:1,padding:"8px 0",borderRadius:10,border:"1px solid var(--border)",background:"transparent",color:"var(--text)",fontSize:13,fontWeight:600,cursor:"pointer"}}>افتح</button>
+              <button onClick={()=>later(it)} style={{flex:1,padding:"8px 0",borderRadius:10,border:"1px solid var(--border)",background:"transparent",color:"var(--text2)",fontSize:13,cursor:"pointer"}}>بعدين</button>
+            </div>
+          </div>
+        </div>); })}
+    </div>, document.body);
+}
+
 function App() {
   const [dark,setDark] = useState(false);
   const [currentUser,setCurrentUser] = useState(()=>{
@@ -60381,6 +60445,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
         {/* Page content */}
         <main id="main-content" className={page==="home"?"main-content":"main-content mc-scroll"} ref={mainScrollRef}
           style={{flex:1,padding:page==="home"?0:isMobile?"16px":"28px 32px",overflowY:page==="home"?"hidden":"auto",paddingBottom:page==="home"?0:isMobile?"calc(110px + env(safe-area-inset-bottom))":28,display:"flex",flexDirection:"column",minHeight:0}}>
+          {currentUser&&!["client"].includes(currentUser.role)&&<LeadNudges leads={data.leads} currentUser={currentUser} onOpenLead={l=>{ try{ window.history.pushState({sfPage:"leads", sfLeadDetail:l.id},"","#leads"); }catch(_){} setPage("leads"); }}/>}
           {page==="home"&&<ProHomePage
               currentUser={currentUser} data={{...data, appSettings}}
               onDecideLeaveRequest={decideLeaveRequest}
