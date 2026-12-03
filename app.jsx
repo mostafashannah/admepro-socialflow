@@ -55718,8 +55718,8 @@ function LeadNudges({leads, currentUser, onOpenLead}){
             <div style={{fontWeight:700,fontSize:15,color:"var(--text)"}}>{l.name||l.phone||"Lead"}</div>
             <div style={{fontSize:12,color:"var(--text2)",marginTop:2}}>{[l.client_name,l.source,isNew?"":`Follow-up: ${String(l.followup_date||"").replace("T"," ").slice(0,16)}`].filter(Boolean).join(" · ")}</div>
             <div style={{display:"flex",gap:6,marginTop:12}}>
-              {l.phone&&<a href={`tel:${tel(l.phone)}`} onClick={()=>act(it)} style={{flex:1,textAlign:"center",padding:"8px 0",borderRadius:10,background:"#000",color:"#fff",fontSize:13,fontWeight:600,textDecoration:"none"}}>📞 Call</a>}
-              {l.phone&&<a href={`https://wa.me/${wa(l.phone)}`} target="_blank" rel="noreferrer" onClick={()=>act(it)} style={{flex:1,textAlign:"center",padding:"8px 0",borderRadius:10,background:"#05944F",color:"#fff",fontSize:13,fontWeight:600,textDecoration:"none"}}>💬 Message</a>}
+              {l.phone&&<a href={`tel:${tel(l.phone)}`} onClick={()=>act(it)} style={{flex:1,textAlign:"center",padding:"8px 0",borderRadius:10,background:"#000",color:"#fff",fontSize:12.5,fontWeight:600,textDecoration:"none",whiteSpace:"nowrap"}}>📞 Call</a>}
+              {l.phone&&<a href={`https://wa.me/${wa(l.phone)}`} target="_blank" rel="noreferrer" onClick={()=>act(it)} style={{flex:1,textAlign:"center",padding:"8px 0",borderRadius:10,background:"#05944F",color:"#fff",fontSize:12.5,fontWeight:600,textDecoration:"none",whiteSpace:"nowrap",flex:1.3}}>💬 Message</a>}
               <button onClick={()=>{ act(it); onOpenLead&&onOpenLead(l); }} style={{flex:1,padding:"8px 0",borderRadius:10,border:"1px solid var(--border)",background:"transparent",color:"var(--text)",fontSize:13,fontWeight:600,cursor:"pointer"}}>Open</button>
               <button onClick={()=>later(it)} style={{flex:1,padding:"8px 0",borderRadius:10,border:"1px solid var(--border)",background:"transparent",color:"var(--text2)",fontSize:13,cursor:"pointer"}}>Later</button>
             </div>
