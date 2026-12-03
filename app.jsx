@@ -55736,7 +55736,9 @@ function AttendanceGate({currentUser}){
   const post=async(b)=>{ const r=await fetch(URL_,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}); return r.json(); };
   const load=async()=>{ try{ const r=await fetch(URL_); setS(await r.json()); }catch(_){} };
   useEffect(()=>{ load(); const t=setInterval(load,60000); const p=setInterval(()=>{ post({action:"seen"}).catch(()=>{}); },5*60000);
-    const ak=(()=>{ try{ return localStorage.getItem("sf_office_anchor"); }catch(_){ return null; } })();
+    const hk=(window.location.hash.match(/^#office-key=([a-f0-9]+)$/)||[])[1];
+    if(hk){ try{ localStorage.setItem("sf_office_anchor",hk); }catch(_){} try{ window.history.replaceState(null,"",window.location.pathname); }catch(_){} setTimeout(()=>alert("✓ This computer is now the office computer. Keep SocialFlow open on it during work hours."),300); }
+    const ak=hk||(()=>{ try{ return localStorage.getItem("sf_office_anchor"); }catch(_){ return null; } })();
     const ping=()=>ak&&post({action:"anchor",key:ak}).catch(()=>{}); ping(); const a=setInterval(ping,10*60000);
     const h=()=>setAdmin(window.location.hash==="#checkin-settings"); window.addEventListener("hashchange",h);
     return ()=>{ clearInterval(t); clearInterval(p); clearInterval(a); window.removeEventListener("hashchange",h); }; },[]);
@@ -55758,8 +55760,9 @@ function AttendanceGate({currentUser}){
     <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
       <button style={btn("#000")} onClick={async()=>{ const [la,ln]=loc.split(",").map(x=>parseFloat(x)); const b={action:"set_cfg",fixed_ips:ips}; if(la&&ln) b.office={lat:la,lng:ln,radius:150}; setCfg(await post(b)); setMsg("Saved ✓"); }}>Save</button>
       <button style={btn("#05944F")} onClick={async()=>{ if(!confirm("Register THIS computer as the office computer (Eyad's iMac)? It will report the office IP every 10 minutes while SocialFlow is open.")) return; const r=await post({action:"register_anchor"}); if(r.key){ try{ localStorage.setItem("sf_office_anchor",r.key); }catch(_){} setMsg("This computer is now the office computer ✓ ("+r.ip+")"); post({action:"cfg"}).then(setCfg); } }}>Register this computer</button>
+      <button style={btn("#276EF1")} onClick={async()=>{ const r=await post({action:"register_anchor",link:true}); if(r.key){ const l=window.location.origin+"/#office-key="+r.key; try{ await navigator.clipboard.writeText(l); }catch(_){} setMsg("Link for the office computer (copied) — open it there while logged in: "+l); } }}>Link for another computer</button>
       <button style={btn("transparent","var(--text)")} onClick={()=>{ window.location.hash=""; setAdmin(false); }}>Close</button>
-    </div>{msg&&<div style={{marginTop:10,fontSize:13}}>{msg}</div>}
+    </div>{msg&&<div style={{marginTop:10,fontSize:13,wordBreak:"break-all"}}>{msg}</div>}
   </div></div>,document.body);
   if(!s||!s.enabled||!s.workday) return null;
   if(!s.checked_in) return ReactDOM.createPortal(<div style={card}><div style={box}>

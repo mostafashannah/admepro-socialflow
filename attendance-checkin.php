@@ -36,6 +36,7 @@ if ($act === 'register_anchor' || $act === 'set_cfg' || $act === 'cfg') {
     if ($role !== 'admin') out(['error' => 'admin only']);
     if ($act === 'register_anchor') {
         $key = bin2hex(random_bytes(24)); setcfg($pdo, 'anchor_key_hash', hash('sha256', $key));
+        if (!empty($in['link'])) out(['ok' => true, 'key' => $key]);   // link for another computer: don't record the admin's own IP
         $pdo->prepare("INSERT INTO sf_office_ips (ip, source) VALUES (?, 'anchor') ON DUPLICATE KEY UPDATE last_seen = CURRENT_TIMESTAMP")->execute([$ip]);
         out(['ok' => true, 'key' => $key, 'ip' => $ip]);
     }
