@@ -50,6 +50,15 @@ try {
 } catch (Throwable $e) {}
 try { foreach ($pdo->query("SELECT email, name FROM team_members")->fetchAll(PDO::FETCH_ASSOC) as $m) { $k = strtolower($m['email']); if (isset($hours[$k])) $hours[$k]['name'] = $m['name']; } } catch (Throwable $e) {}
 foreach ($hours as $k => $v) { if (!$all && $k !== $me) continue; $out['hours'][] = ['name' => $v['name'], 'hours_today' => round($v['today'], 1), 'hours_last_7_days' => round($v['week'], 1)]; }
+// Mai's daily check-in reports with the account managers (last 7 days) — admin & account leads see all, an AM sees their own.
+try {
+    $sql = "SELECT account_manager_name, account_manager_email, report_type, report_date, status, score, max_score, summary, checklist FROM mai_report_sessions WHERE report_date >= CURDATE() - INTERVAL 7 DAY";
+    $prm = [];
+    if (!$all) { $sql .= " AND LOWER(account_manager_email) = :me"; $prm[':me'] = $me; }
+    $st = $pdo->prepare($sql . " ORDER BY report_date DESC LIMIT 40"); $st->execute($prm);
+    $out['mai_reports'] = array_map(fn($r) => ['am' => $r['account_manager_name'], 'type' => $r['report_type'], 'date' => $r['report_date'], 'status' => $r['status'], 'score' => $r['score'] . '/' . $r['max_score'],
+        'summary' => mb_substr((string)$r['summary'], 0, 1200), 'checklist' => mb_substr((string)$r['checklist'], 0, 1500)], $st->fetchAll(PDO::FETCH_ASSOC));
+} catch (Throwable $e) { $out['mai_reports_error'] = $e->getMessage(); }
 if (in_array($role, ['admin', 'accountant'], true)) {
     try { $tz = new DateTimeZone('Africa/Cairo'); foreach ([0, -1] as $off) { $d = new DateTime('first day of this month', $tz); if ($off) $d->modify("$off month"); $out['payroll'][] = sfPayrollMonth($pdo, $d->format('Y-m')); } }
     catch (Throwable $e) { $out['payroll_error'] = $e->getMessage(); }
