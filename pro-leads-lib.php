@@ -37,6 +37,7 @@ function leadTools(): array {
                 'followup_date' => ['type' => 'string', 'description' => 'YYYY-MM-DD, the day to follow up (resolved from today\'s date). Omit to use tomorrow for no_answer / call_later / follow_up.'],
                 'remind_at' => ['type' => 'string', 'description' => 'Only if the sender asked to be reminded: exact date+time "YYYY-MM-DD HH:MM:SS" 24h, resolved from today\'s date and the current time (in the sender\'s own time zone, Cairo).'],
                 'note' => ['type' => 'string', 'description' => 'What happened, in the sender\'s own words, short. It is saved in the lead\'s Activity. REQUIRED for not_qualified: the reason (ask the sender if they did not say why).'],
+                'status' => ['type' => 'string', 'enum' => ['new', 'contacted', 'follow_up', 'meeting', 'negotiation', 'closed_won', 'closed_lost', 'dead'], 'description' => 'Only when the sender names the stage they want ("make it contacted", "meeting booked", "negotiation", "won"): sets the lead to exactly that status, overriding the default of the action. Works with any action (note is fine). closed_lost/dead still need a reason in note.'],
                 'assign_to' => ['type' => 'string', 'description' => 'Only for action=reassign: the team member to hand the lead to, by first name, full name or email ("menna", "Mona Khalid").'],
                 'send_message' => ['type' => 'boolean', 'description' => 'Send the lead the standard message for no_answer / call_later / not_qualified. Default true for no_answer and call_later, false otherwise; pass false if the sender says not to message them.'],
             ],
@@ -76,6 +77,11 @@ function runLeadTool(PDO $pdo, array $input, string $senderRole, ?string $sender
     elseif ($action === 'call_later' || $action === 'follow_up') { $newStatus = 'follow_up'; $follow = $fd ?: $tomorrow; }
     elseif ($action === 'no_answer') { if (!$lead['status'] || $lead['status'] === 'new') $newStatus = 'contacted'; $follow = $fd ?: $tomorrow; }
     elseif ($action === 'note' && $fd !== '') $follow = $fd;
+    $want = (string)($input['status'] ?? '');
+    if ($want !== '' && in_array($want, ['new', 'contacted', 'follow_up', 'meeting', 'negotiation', 'closed_won', 'closed_lost', 'dead'], true)) {
+        if (in_array($want, ['closed_lost', 'dead'], true) && trim((string)($input['note'] ?? '')) === '') return ['error' => 'A reason is required to close a lead. Ask the sender why.'];
+        $newStatus = $want;
+    }
     $pdo->prepare("UPDATE leads SET status = :s" . ($follow !== null ? ", followup_date = :f" : "") . " WHERE id = :id")->execute([':s' => $newStatus, ':id' => $lead['id']] + ($follow !== null ? [':f' => $follow] : []));
 
     // the standard message to the lead (same way they contacted us)
