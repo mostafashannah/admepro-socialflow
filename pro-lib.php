@@ -1784,7 +1784,7 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
     }
 
     if ($name === 'add_task_comment') {
-        if (!$isAdmin) return ['error' => 'Only an admin can add task comments from WhatsApp.'];
+        if (!$isAdmin && $senderRole !== 'team:account_director') return ['error' => 'Only an admin or account director can add task comments from WhatsApp.'];
         $task = null;
         if (!empty($input['task_id'])) { $st = $pdo->prepare("SELECT id, title FROM posts WHERE id = ? LIMIT 1"); $st->execute([$input['task_id']]); $task = $st->fetch(PDO::FETCH_ASSOC) ?: null; }
         if (!$task && !empty($input['title_match'])) {
@@ -1816,7 +1816,7 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
     }
 
     if ($name === 'update_task' || $name === 'delete_task') {
-        if (!$isAdmin) return ['error' => 'Only an admin can edit or delete tasks from WhatsApp.'];
+        if (!$isAdmin && $senderRole !== 'team:account_director') return ['error' => 'Only an admin or account director can edit or delete tasks from WhatsApp.'];
         // Find the task: exact id, else title match (newest first; must be unambiguous).
         $task = null;
         if (!empty($input['task_id'])) {
@@ -1888,7 +1888,7 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
         return ['ok' => true, 'task_id' => $task['id'], 'changed' => $changes, 'now' => $now];
     }
     if ($name === 'create_task') {
-        if (!$isAdmin) return ['error' => 'Only an admin can create tasks from WhatsApp.'];
+        if (!$isAdmin && $senderRole !== 'team:account_director') return ['error' => 'Only an admin or account director can create tasks from WhatsApp.'];
         // "Monay and Mostafa" → the same task for each person (a task has one assignee), created in one go.
         $whoAll = trim((string)($input['assigned_to'] ?? ''));
         $parts = $whoAll === '' ? [] : array_values(array_filter(array_map('trim', preg_split('/\s*(?:,|&|\+|\band\b|\x{0648}(?=\s))\s*/iu', $whoAll))));
@@ -2540,10 +2540,11 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
         // check the app UI itself uses to show/hide the Recruitment page.
         $canRecruit = $isTeam && hasRecruitmentPermission($pdo, $senderRole);
 
-        if ($isAdmin) {
+        $isAD = $senderRole === 'team:account_director';
+        if ($isAdmin || $isAD) {
             $tools = array_merge(proTools(), hrTools(), financeTools(), recruitmentTools(), reportTools(), [['name' => 'republish_failed', 'description' => 'Republish a post to the platform(s) where it FAILED (only when the user asks). Re-queues it for the auto-publisher, which sends only to platforms not yet live.', 'input_schema' => ['type' => 'object', 'properties' => ['post_title' => ['type' => 'string'], 'platform' => ['type' => 'string', 'description' => 'optional: one platform, e.g. instagram']], 'required' => ['post_title']]]], [[
                 'name' => 'create_task',
-                'description' => 'Create a new task in SocialFlow and assign it to a team member (admin only). Use when the admin asks to add/create/assign a task. Needs at least a title; resolve dates like "tomorrow" or "Sunday" to YYYY-MM-DD yourself (today is ' . date('Y-m-d l') . '). If the assignee is unclear, ask before calling. After it succeeds, confirm back in one short line: title, who, client, due.',
+                'description' => 'Create a new task in SocialFlow and assign it to a team member (admin / account director). Use when the admin asks to add/create/assign a task. Needs at least a title; resolve dates like "tomorrow" or "Sunday" to YYYY-MM-DD yourself (today is ' . date('Y-m-d l') . '). If the assignee is unclear, ask before calling. After it succeeds, confirm back in one short line: title, who, client, due.',
                 'input_schema' => [
                     'type' => 'object',
                     'properties' => [
@@ -2561,7 +2562,7 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                 ],
             ], [
                 'name' => 'add_task_comment',
-                'description' => 'Add a comment on a task (admin only), e.g. to save Sara\'s full ideas/captions on the task. To save what an AI teammate just wrote, set use_last_teammate_answer=true: it is saved WORD-FOR-WORD under that teammate\'s name, one comment per idea — never retype or summarise it. Comments are posted as Pro unless as_agent says otherwise ("me" = the admin).',
+                'description' => 'Add a comment on a task (admin / account director), e.g. to save Sara\'s full ideas/captions on the task. To save what an AI teammate just wrote, set use_last_teammate_answer=true: it is saved WORD-FOR-WORD under that teammate\'s name, one comment per idea — never retype or summarise it. Comments are posted as Pro unless as_agent says otherwise ("me" = the admin).',
                 'input_schema' => [
                     'type' => 'object',
                     'properties' => [
@@ -2575,7 +2576,7 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                 ],
             ], [
                 'name' => 'update_task',
-                'description' => 'Edit an existing TASK (admin only; NOT for leads: to hand a lead to someone use update_lead with action=reassign): due date/time, assignee, title, description, priority, duration or client. Identify it by task_id (from create_task or search_tasks — preferred) or by title_match (+ current_assignee to narrow). Resolve "tomorrow" etc. to YYYY-MM-DD yourself (today is ' . date('Y-m-d l') . '). If it says several match, show them and ask which. Confirm the result in one short line.',
+                'description' => 'Edit an existing TASK (admin / account director; NOT for leads: to hand a lead to someone use update_lead with action=reassign): due date/time, assignee, title, description, priority, duration or client. Identify it by task_id (from create_task or search_tasks — preferred) or by title_match (+ current_assignee to narrow). Resolve "tomorrow" etc. to YYYY-MM-DD yourself (today is ' . date('Y-m-d l') . '). If it says several match, show them and ask which. Confirm the result in one short line.',
                 'input_schema' => [
                     'type' => 'object',
                     'properties' => [
@@ -2595,7 +2596,7 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                 ],
             ], [
                 'name' => 'delete_task',
-                'description' => 'Permanently delete a task (admin only). Always ask the admin to confirm first, then call with confirm=true. Identify by task_id or title_match.',
+                'description' => 'Permanently delete a task (admin / account director). Always ask the admin to confirm first, then call with confirm=true. Identify by task_id or title_match.',
                 'input_schema' => [
                     'type' => 'object',
                     'properties' => [
@@ -2607,6 +2608,11 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                     'required' => [],
                 ],
             ]]);
+            if (!$isAdmin) {   // account director: her normal tools + full task control (create, edit, delete, comment)
+                $taskTools = array_values(array_filter($tools, fn($t) => in_array($t['name'], ['create_task', 'update_task', 'delete_task', 'add_task_comment'], true)));
+                $tools = array_merge($taskTools, proTools(), hrTools(), $senderRole === 'team:account_director' ? array_values(array_filter(reportTools(), fn($t) => $t['name'] !== 'business_snapshot')) : [], in_array($senderRole, ['team:account_manager','team:account_director','team:account_executive'], true) ? [['name' => 'republish_failed', 'description' => 'Republish a post to the platform(s) where it FAILED (only when the user asks). Re-queues it for the auto-publisher, which sends only to platforms not yet live.', 'input_schema' => ['type' => 'object', 'properties' => ['post_title' => ['type' => 'string'], 'platform' => ['type' => 'string', 'description' => 'optional: one platform, e.g. instagram']], 'required' => ['post_title']]]] : []);
+                $system .= "\n\nYou can look up clients and tasks for the clients you manage, and you have FULL control of tasks: create_task, update_task (any field, assignee, dates, stage), delete_task (ask to confirm first) and add_task_comment (save Sara's work word-for-word with use_last_teammate_answer). Never say you can't edit tasks.";
+            } else {
             $system .= "\n\nAs admin, you have full tools to look up any client and search any task across the "
                      . "whole agency — use them whenever the question needs current data instead of guessing. "
                      . "You can also create, edit (update_task) and delete (delete_task) tasks — never tell the admin you cannot edit a task. "
@@ -2616,6 +2622,7 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                      . "(3) the RISK or what would change your mind; (4) NEXT STEPS: who does what, by when. Use only numbers the tools returned and say plainly when a number is missing or unreliable "
                      . "(for example hours low because timers are not used). Do not change any data to carry out a decision until the admin says yes. Replies in this mode may be longer than usual, but stay tight and WhatsApp-friendly. "
                      . "You CAN see team performance and working hours: use team_task_report (deliveries, on time, quality, overdue, approx score) and team_working_hours (tracked timer hours) — never say you cannot see logged hours or performance.";
+            }
         } elseif ($isAM) {
             $tools = array_merge(proTools(), hrTools(), $senderRole === 'team:account_director' ? array_values(array_filter(reportTools(), fn($t) => $t['name'] !== 'business_snapshot')) : [], in_array($senderRole, ['team:account_manager','team:account_director','team:account_executive'], true) ? [['name' => 'republish_failed', 'description' => 'Republish a post to the platform(s) where it FAILED (only when the user asks). Re-queues it for the auto-publisher, which sends only to platforms not yet live.', 'input_schema' => ['type' => 'object', 'properties' => ['post_title' => ['type' => 'string'], 'platform' => ['type' => 'string', 'description' => 'optional: one platform, e.g. instagram']], 'required' => ['post_title']]]] : []);
             $system .= "\n\nYou have tools to look up clients and tasks, but only for the clients you personally "
