@@ -3860,7 +3860,7 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .nb-pchips>*{background:#F3F3F3!important;color:#000!important;border-color:transparent!important;font-weight:600!important}
 .nb-search-in,.nb-search-in:focus,.nb-search-in:focus-visible{outline:none!important;box-shadow:none!important;border:none!important}
 [aria-label="New Client"],[aria-label="New Project"],[aria-label="Add Lead"],[aria-label="New Subscription"],[aria-label="New Invoice"],[aria-label="Add Transaction"],[aria-label="New Template"]{position:absolute!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important;overflow:hidden!important}
-img[src="/favicon.svg"]{content:url(/brand/socialflow/socialflow-icon.svg);border-radius:0!important}
+img[src="/sf5.svg"]{content:url(/brand/socialflow/socialflow-icon.svg);border-radius:0!important}
 [style*="background: rgb(16, 185, 129)"],[style*="background-color: rgb(16, 185, 129)"],[style*="background: rgb(34, 197, 94)"],[style*="background-color: rgb(34, 197, 94)"],[style*="background: rgb(22, 163, 74)"],[style*="background-color: rgb(22, 163, 74)"],[style*="background: rgb(5, 150, 105)"],[style*="background-color: rgb(5, 150, 105)"]{background-color:#05944F!important}
 [style^="color: rgb(16, 185, 129)"],[style*="; color: rgb(16, 185, 129)"],[style^="color: rgb(34, 197, 94)"],[style*="; color: rgb(34, 197, 94)"],[style^="color: rgb(22, 163, 74)"],[style*="; color: rgb(22, 163, 74)"],[style^="color: rgb(5, 150, 105)"],[style*="; color: rgb(5, 150, 105)"]{color:#05944F!important}
 [style*="border-color: rgb(16, 185, 129)"],[style*="solid rgb(16, 185, 129)"],[style*="border-color: rgb(34, 197, 94)"],[style*="solid rgb(34, 197, 94)"],[style*="border-color: rgb(22, 163, 74)"],[style*="solid rgb(22, 163, 74)"],[style*="border-color: rgb(5, 150, 105)"],[style*="solid rgb(5, 150, 105)"]{border-color:#05944F!important}
@@ -15104,7 +15104,7 @@ Be specific. Extract as many insights as possible. Return ONLY the JSON array, n
         <div style={{flex:1,overflowY:"auto",padding:16,display:"flex",flexDirection:"column",gap:8}}>
           {messages.map(msg=>(
             <div key={msg.id} style={{display:"flex",alignItems:"flex-end",gap:8,flexDirection:msg.role==="bot"?"row":"row-reverse"}}>
-              {msg.role==="bot"&&<img src="/favicon.svg" width={26} height={26} style={{borderRadius:"50%",flexShrink:0}} alt="Pro"/>}
+              {msg.role==="bot"&&<img src="/sf5.svg" width={26} height={26} style={{borderRadius:"50%",flexShrink:0}} alt="Pro"/>}
               <div style={{
                 maxWidth:"82%",padding:"10px 14px",fontSize:13,lineHeight:1.65,
                 borderRadius:msg.role==="bot"?"16px 16px 16px 4px":"16px 16px 4px 16px",
@@ -15117,7 +15117,7 @@ Be specific. Extract as many insights as possible. Return ONLY the JSON array, n
           ))}
           {typing&&(
             <div style={{display:"flex",alignItems:"flex-end",gap:8}}>
-              <img src="/favicon.svg" width={26} height={26} style={{borderRadius:"50%",flexShrink:0}} alt="Pro"/>
+              <img src="/sf5.svg" width={26} height={26} style={{borderRadius:"50%",flexShrink:0}} alt="Pro"/>
               <div style={{padding:"10px 14px",background:"var(--surface2)",borderRadius:"16px 16px 16px 4px",border:"1px solid var(--border)",display:"flex",gap:5}}>
                 {[0,1,2].map(i=><div key={i} style={{width:6,height:6,borderRadius:"50%",background:"var(--accent)",animation:"pulse 1.2s infinite",animationDelay:`${i*0.2}s`}}/>)}
               </div>
@@ -21425,7 +21425,7 @@ function ProjectDetailPage({project, posts, comments, assets, team, clients, cli
       // The light/white logo variant reads correctly on this red fill —
       // the colored square logo used before would blend straight into a
       // same-colored background.
-      const coverLogoData = await imgToDataURL(brandingAssets?.light_logo || brandingAssets?.secondary_logo || brandingAssets?.primary_logo || "/icon-512.png");
+      const coverLogoData = await imgToDataURL(brandingAssets?.light_logo || brandingAssets?.secondary_logo || brandingAssets?.primary_logo || "/sf5-512.png");
       if (coverLogoData) {
         const dims = await new Promise((resolve,reject)=>{ const im=new Image(); im.onload=()=>resolve({w:im.width,h:im.height}); im.onerror=reject; im.src=coverLogoData; }).catch(()=>({w:512,h:512}));
         const box = fitBox(dims.w, dims.h, 320, 160);
@@ -23726,7 +23726,7 @@ function PwResetBox({member, onClose, entity="TeamMember"}) {
         const link=window.location.origin+"/?change_password=1";
         const first=esc((member.name||"").split(" ")[0]||"there");
         const html=`<div style="font-family:'Montserrat',Arial,sans-serif;max-width:500px;margin:0 auto;padding:32px;background:#fff;border-radius:12px">
-          <img src="${window.location.origin}/favicon.svg" width="44" height="44" style="border-radius:10px;display:block;margin:0 auto 20px"/>
+          <img src="${window.location.origin}/sf5.svg" width="44" height="44" style="border-radius:10px;display:block;margin:0 auto 20px"/>
           <h2 style="text-align:center;font-size:20px;font-weight:800;color:#111827;margin-bottom:8px">Your new SocialFlow password</h2>
           <p style="color:#4b5563;font-size:14px;line-height:1.6;text-align:center">Hi ${first}, your SocialFlow password has been reset. Sign in with your email and this password:</p>
           <div style="margin:24px auto;text-align:center;background:#f9fafb;border:2px dashed #d1d5db;border-radius:10px;padding:18px 24px">
@@ -25947,7 +25947,7 @@ function AddClientUserModal({onClose, onSubmit, clients, onGenerateActivationLin
     const tempPass = Math.random().toString(36).slice(2,10).toUpperCase();
     await onSubmit({...form, client_name: client?.name||"", password: tempPass});
     const html = `<div style="font-family:'Montserrat',sans-serif;max-width:500px;margin:0 auto;padding:32px;background:#fff;border-radius:12px">
-      <img src="/favicon.svg" width="44" height="44" style="border-radius:10px;display:block;margin:0 auto 20px"/>
+      <img src="/sf5.svg" width="44" height="44" style="border-radius:10px;display:block;margin:0 auto 20px"/>
       <h2 style="text-align:center;font-size:20px;font-weight:800;color:#111827;margin-bottom:8px">Welcome to SocialFlow</h2>
       <p style="color:#4b5563;font-size:14px;line-height:1.6;text-align:center">Hi ${form.name||form.email}, you've been given access to ${client?.name||"your"} account. Here's your temporary password:</p>
       <div style="margin:24px auto;text-align:center;background:#f9fafb;border:2px dashed #d1d5db;border-radius:10px;padding:18px 24px">
@@ -26696,7 +26696,7 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
               {!isMobile&&<span style={{width:1,height:22,background:"#E2E2E2",margin:"0 4px"}}/>}
               <span style={{display:isMobile?"none":"inline",fontSize:isMobile?13:14,fontWeight:600,color:"#000",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:isMobile?140:260,marginRight:isMobile?0:28}}>{client.name}</span>
             </> : <>
-            <img src="/favicon.svg" width={32} height={32} style={{borderRadius:8,flexShrink:0}} alt="logo"/>
+            <img src="/sf5.svg" width={32} height={32} style={{borderRadius:8,flexShrink:0}} alt="logo"/>
             <div>
               <p style={{fontFamily:"'Montserrat',sans-serif",fontWeight:800,fontSize:isMobile?13:16,lineHeight:1}}>Client Portal</p>
               <p style={{fontSize:11,color:"var(--text2)",marginTop:1}}>{client.name}</p>
@@ -29660,7 +29660,7 @@ function LoginScreen({onLogin,clients}) {
     <div style={{minHeight:"100vh",background:"var(--bg)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
       <div style={{width:"100%",maxWidth:420}}>
         <div style={{textAlign:"center",marginBottom:28}}>
-          <img src="/favicon.svg" width={52} height={52} style={{borderRadius:14,display:"block",margin:"0 auto 16px"}} alt="logo"/>
+          <img src="/sf5.svg" width={52} height={52} style={{borderRadius:14,display:"block",margin:"0 auto 16px"}} alt="logo"/>
           <h2 style={{fontSize:22,fontWeight:800}}>Check your email</h2>
           <p style={{fontSize:13,color:"var(--text2)",marginTop:6}}>We sent a 6-digit sign-in code to <b>{codeStep.hint}</b></p>
         </div>
@@ -29680,7 +29680,7 @@ function LoginScreen({onLogin,clients}) {
     <div style={{minHeight:"100vh",background:"var(--bg)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
       <div style={{width:"100%",maxWidth:420}}>
         <div style={{textAlign:"center",marginBottom:32}}>
-          <img src="/favicon.svg" width={52} height={52} style={{borderRadius:14,display:"block",margin:"0 auto 16px"}} alt="logo"/>
+          <img src="/sf5.svg" width={52} height={52} style={{borderRadius:14,display:"block",margin:"0 auto 16px"}} alt="logo"/>
           <h2 style={{fontSize:22,fontWeight:800}}>Forgot Password</h2>
           <p style={{fontSize:13,color:"var(--text2)",marginTop:6}}>We'll send a temporary password to your email</p>
         </div>
@@ -29714,7 +29714,7 @@ function LoginScreen({onLogin,clients}) {
       <div style={{width:"100%",maxWidth:420}}>
         {/* Logo */}
         <div style={{textAlign:"center",marginBottom:36}}>
-          <img src="/favicon.svg" width={52} height={52} style={{borderRadius:14,display:"block",margin:"0 auto 16px"}} alt="logo"/>
+          <img src="/sf5.svg" width={52} height={52} style={{borderRadius:14,display:"block",margin:"0 auto 16px"}} alt="logo"/>
           <h1 style={{fontFamily:"'Montserrat',sans-serif",fontSize:28,fontWeight:800,lineHeight:1}}>SocialFlow</h1>
           <p style={{fontSize:13,color:"var(--text2)",marginTop:6}}>Social media agency platform</p>
         </div>
@@ -29820,7 +29820,7 @@ function buildLogoHTML(branding, wallpaper) {
     </div>`;
   }
   return `<div style="display:flex;align-items:center;gap:12px">
-    <img src="/favicon.svg" width="44" height="44" style="border-radius:10px"/>
+    <img src="/sf5.svg" width="44" height="44" style="border-radius:10px"/>
     <div>
       <div style="font-size:22px;font-weight:800;color:#1a1a2e;letter-spacing:-0.5px">${appName}</div>
       <div style="font-size:11px;color:#888;margin-top:2px">${tagline}</div>
@@ -34134,7 +34134,7 @@ const BrandingSettingsTab = React.forwardRef(function BrandingSettingsTab({brand
             <div style={{width:36,height:36,borderRadius:8,background:b.primary_color||"#d90b2c",display:"flex",alignItems:"center",justifyContent:"center",overflow:"hidden",flexShrink:0}}>
               {activeLogoUrl
                 ? <img src={activeLogoUrl} style={{width:"100%",height:"100%",objectFit:"contain"}} alt="logo"/>
-                : <img src="/favicon.svg" width={18} height={18} style={{objectFit:"contain"}} alt="logo"/>
+                : <img src="/sf5.svg" width={18} height={18} style={{objectFit:"contain"}} alt="logo"/>
               }
             </div>
             <div>
@@ -34150,7 +34150,7 @@ const BrandingSettingsTab = React.forwardRef(function BrandingSettingsTab({brand
               <div style={{width:44,height:44,background:b.primary_color||"#d90b2c",borderRadius:10,display:"flex",alignItems:"center",justifyContent:"center",overflow:"hidden"}}>
                 {(b.primary_logo)
                   ? <img src={b.primary_logo} style={{width:"100%",height:"100%",objectFit:"contain"}} alt="logo"/>
-                  : <img src="/favicon.svg" width={22} height={22} style={{objectFit:"contain"}} alt="logo"/>
+                  : <img src="/sf5.svg" width={22} height={22} style={{objectFit:"contain"}} alt="logo"/>
                 }
               </div>
               <div>
@@ -34170,7 +34170,7 @@ const BrandingSettingsTab = React.forwardRef(function BrandingSettingsTab({brand
             <div style={{width:60,height:60,background:b.primary_color||"#d90b2c",borderRadius:16,display:"flex",alignItems:"center",justifyContent:"center",overflow:"hidden"}}>
               {(b.primary_logo)
                 ? <img src={b.primary_logo} style={{width:"100%",height:"100%",objectFit:"contain"}} alt="logo"/>
-                : <img src="/favicon.svg" width={28} height={28} style={{objectFit:"contain"}} alt="logo"/>
+                : <img src="/sf5.svg" width={28} height={28} style={{objectFit:"contain"}} alt="logo"/>
               }
             </div>
             <div>
@@ -37645,7 +37645,7 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
         <div style={{display:"flex",alignItems:"center",gap:12,padding:"12px 16px",background:"var(--surface)",borderRadius:"var(--rs)",border:"1px solid var(--border)"}}>
           <div style={{width:36,height:36,borderRadius:8,background:f.primary_color,display:"flex",alignItems:"center",justifyContent:"center",overflow:"hidden"}}>
             {logoPreview?<img src={logoPreview} style={{width:"100%",height:"100%",objectFit:"contain"}} alt="preview"/>:
-              <img src="/favicon.svg" width={18} height={18} style={{objectFit:"contain"}} alt="logo"/>}
+              <img src="/sf5.svg" width={18} height={18} style={{objectFit:"contain"}} alt="logo"/>}
           </div>
           <div>
             <p style={{fontFamily:"'Montserrat',sans-serif",fontWeight:800,fontSize:16,color:f.primary_color}}>{f.app_name}</p>
@@ -50051,7 +50051,7 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
         ? <img src="/brand/socialflow/socialflow-icon.svg" width={28} height={28} style={{flexShrink:0,cursor:isTablet?"default":"pointer"}} title="Expand menu" onClick={()=>{ if(!isTablet) setManualCollapsed(false); }} alt="socialflow"/>
         : <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",flex:1}}><img src="/brand/socialflow/socialflow-wordmark-black.svg" style={{height:22,width:"auto",marginLeft:6}} alt="socialflow"/>{!showClose&&!isTablet&&<button onClick={()=>setManualCollapsed(c=>!c)} title="Collapse menu" style={{width:32,height:32,display:"flex",alignItems:"center",justifyContent:"center",borderRadius:8,color:"var(--text3)"}}><Ico d={Icons.panelLeft} size={16}/></button>}</div>) :
       <div style={{display:"flex",alignItems:"center",gap:compact?0:10}}>
-        <img src="/favicon.svg" width={32} height={32} style={{borderRadius:8,flexShrink:0}} alt="logo"/>
+        <img src="/sf5.svg" width={32} height={32} style={{borderRadius:8,flexShrink:0}} alt="logo"/>
         {!compact && <div>
           <p style={{fontFamily:"'Montserrat',sans-serif",fontWeight:800,fontSize:15,lineHeight:1}}>SocialFlow</p>
           <p style={{fontSize:9.5,color:"var(--text3)",marginTop:1,letterSpacing:"0.04em"}}>admepro</p>
@@ -52323,7 +52323,7 @@ RULES:
         }}>
           {/* Header */}
           <div style={{padding:"12px 16px",borderBottom:"1px solid var(--border)",background:"var(--surface)",display:"flex",alignItems:"center",gap:10}}>
-            <img src="/favicon.svg" width={28} height={28} style={{borderRadius:8,flexShrink:0}} alt="logo"/>
+            <img src="/sf5.svg" width={28} height={28} style={{borderRadius:8,flexShrink:0}} alt="logo"/>
             <div style={{flex:1,minWidth:0}}>
               <p style={{fontWeight:800,fontSize:13,fontFamily:"'Montserrat',sans-serif"}}>Pro</p>
               <div style={{display:"flex",alignItems:"center",gap:5}}>
@@ -54992,7 +54992,7 @@ RULES:
       <div style={{padding:isMobile?"6px 14px":"10px 18px",borderBottom:isMobile?"none":"1px solid var(--border)",display:"flex",...(nbOn()&&!isMobile?{height:57,padding:"0 18px"}:{}),alignItems:"center",gap:isMobile?8:8,flexShrink:0,background:isMobile?"transparent":"var(--surface)",position:"sticky",top:0,zIndex:5}}>
         {!isMobile && (
           <div style={{display:"flex",alignItems:"center",gap:7,flex:1}}>
-            {!nbOn()&&<img src="/favicon.svg" width={20} height={20} style={{borderRadius:6,flexShrink:0}} alt="Pro"/>}
+            {!nbOn()&&<img src="/sf5.svg" width={20} height={20} style={{borderRadius:6,flexShrink:0}} alt="Pro"/>}
             <span style={{fontFamily:nbOn()?"inherit":"'Montserrat',sans-serif",fontWeight:nbOn()?700:800,fontSize:nbOn()?15:14,color:"var(--text)"}}>Pro</span>
             {nbOn()&&<span style={{fontSize:11.5,color:"#A6A6A6",marginLeft:4}}>Your agency assistant · also on WhatsApp</span>}
           </div>
@@ -55729,18 +55729,19 @@ function LeadNudges({leads, currentUser, onOpenLead}){
 }
 
 // SocialFlow check-in (test group only — the server decides who is enabled). Records attendance only; rules untouched.
+const __sfBootHash=(typeof window!=="undefined"&&window.location.hash)||"";   // captured before the router rewrites the hash
 function AttendanceGate({currentUser}){
   const URL_=window.location.origin+"/attendance-checkin.php";
   const [s,setS]=useState(null), [choice,setChoice]=useState(false), [note,setNote]=useState(""), [busy,setBusy]=useState(false), [msg,setMsg]=useState("");
-  const [admin,setAdmin]=useState(()=>window.location.hash==="#checkin-settings"), [cfg,setCfg]=useState(null), [ips,setIps]=useState(""), [loc,setLoc]=useState("");
+  const [admin,setAdmin]=useState(()=>__sfBootHash==="#checkin-settings"||window.location.hash==="#checkin-settings"), [cfg,setCfg]=useState(null), [ips,setIps]=useState(""), [loc,setLoc]=useState("");
   const post=async(b)=>{ const r=await fetch(URL_,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}); return r.json(); };
   const load=async()=>{ try{ const r=await fetch(URL_); setS(await r.json()); }catch(_){} };
   useEffect(()=>{ load(); const t=setInterval(load,60000); const p=setInterval(()=>{ post({action:"seen"}).catch(()=>{}); },5*60000);
-    const hk=(window.location.hash.match(/^#office-key=([a-f0-9]+)$/)||[])[1];
+    const hk=((__sfBootHash||window.location.hash).match(/^#office-key=([a-f0-9]+)$/)||[])[1];
     if(hk){ try{ localStorage.setItem("sf_office_anchor",hk); }catch(_){} try{ window.history.replaceState(null,"",window.location.pathname); }catch(_){} setTimeout(()=>alert("✓ This computer is now the office computer. Keep SocialFlow open on it during work hours."),300); }
     const ak=hk||(()=>{ try{ return localStorage.getItem("sf_office_anchor"); }catch(_){ return null; } })();
     const ping=()=>ak&&post({action:"anchor",key:ak}).catch(()=>{}); ping(); const a=setInterval(ping,10*60000);
-    const h=()=>setAdmin(window.location.hash==="#checkin-settings"); window.addEventListener("hashchange",h);
+    const h=()=>{ if(window.location.hash==="#checkin-settings") setAdmin(true); }; window.addEventListener("hashchange",h);
     return ()=>{ clearInterval(t); clearInterval(p); clearInterval(a); window.removeEventListener("hashchange",h); }; },[]);
   useEffect(()=>{ if(admin&&currentUser?.role==="admin") post({action:"cfg"}).then(c=>{ setCfg(c); setIps((c.ips||[]).filter(x=>x.source==="fixed").map(x=>x.ip).join(", ")); setLoc(c.office?.lat?`${c.office.lat}, ${c.office.lng}`:""); }); },[admin]);
   const gps=()=>new Promise(res=>{ if(!navigator.geolocation) return res({}); navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lng:p.coords.longitude}),()=>res({}),{timeout:8000,enableHighAccuracy:true}); });
@@ -57470,7 +57471,7 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
     setData(d=>({...d, invitations:d.invitations.map(i=>i.id===inv.id?{...i,status:"accepted"}:i)}));
     ue("UserInvitation", inv.id, {status:"accepted"}).catch(()=>{});
     const html = `<div style="font-family:'Montserrat',sans-serif;max-width:500px;margin:0 auto;padding:32px;background:#fff;border-radius:12px">
-      <img src="/favicon.svg" width="44" height="44" style="border-radius:10px;display:block;margin:0 auto 20px"/>
+      <img src="/sf5.svg" width="44" height="44" style="border-radius:10px;display:block;margin:0 auto 20px"/>
       <h2 style="text-align:center;font-size:20px;font-weight:800;color:#111827;margin-bottom:8px">Your SocialFlow account is active</h2>
       <p style="color:#4b5563;font-size:14px;line-height:1.6;text-align:center">Hi ${inv.name||inv.email}, your account has been activated. Here's your temporary password:</p>
       <div style="margin:24px auto;text-align:center;background:#f9fafb;border:2px dashed #d1d5db;border-radius:10px;padding:18px 24px">
