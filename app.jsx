@@ -51908,6 +51908,7 @@ RULES:
         if(!taskData.project_id){ addBotMsg(` Couldn't create "${taskData.title}" — ${taskData.client_name||"this client"} has no project yet. Every task needs a project; create one first.`,"error"); return; }
         const ok = onDirectAction ? await onDirectAction("add_post", taskData) : true;
         if(!ok){ addBotMsg(` Couldn't create "${taskData.title}" — save failed.`,"error"); return; }
+        if(ok&&typeof ok==="object"&&ok.id){ window.__sfRecentPosts=[{...taskData,...ok},...(window.__sfRecentPosts||[])].slice(0,20); }  // so a comment in the same plan finds the new task
         addBotMsg(` Task "${taskData.title}" created successfully${taskData.client_name?` for ${taskData.client_name}`:""}!`,"success",{label:" View Tasks", fn:"nav_tasks"});
       }
 
@@ -53493,7 +53494,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
       <div className="sf-voice-chat" ref={el=>{ if(el) el.scrollTop=el.scrollHeight; }} style={{flex:1,overflowY:"auto",padding:"calc(env(safe-area-inset-top) + 70px) 20px 20px",borderRight:"1px solid var(--border)"}}>
         {(messages||[]).filter(m=>m.role==="user"||m.role==="bot"||m.role==="assistant").slice(-30).map((m,ix)=>(
           <div key={m.id||ix} dir="auto" style={{display:"flex",justifyContent:m.role==="user"?"flex-end":"flex-start",margin:"8px 0"}}>
-            <div style={{maxWidth:"85%",padding:m.role==="user"?"10px 14px":"4px 2px",borderRadius:16,background:m.role==="user"?"var(--border)":"transparent",color:"var(--text)",fontSize:14,lineHeight:1.6,whiteSpace:"pre-wrap"}}>{m.role!=="user"&&m.agent&&PRO_AGENTS[m.agent]?<div style={{fontSize:11,fontWeight:700,color:PRO_AGENTS[m.agent].color,marginBottom:2}}>{PRO_AGENTS[m.agent].name}</div>:null}{String(m.content||"").replace(/\[ACTION:[\s\S]*?\]\s*$/,"").replace(/[*_#`]/g,"").slice(0,6000)}{m.pendingAction?<div style={{marginTop:6,fontSize:12,color:"var(--text3)"}}>⏳ {langRef.current.startsWith("ar")?"قول أيوه أو لا":"Say yes or no"}</div>:null}</div>
+            <div style={{maxWidth:"85%",padding:m.role==="user"?"10px 14px":"4px 2px",borderRadius:16,background:m.role==="user"?"var(--border)":"transparent",color:"var(--text)",fontSize:14,lineHeight:1.6,whiteSpace:"pre-wrap"}}>{m.role!=="user"&&m.agent&&PRO_AGENTS[m.agent]?<div style={{fontSize:11,fontWeight:700,color:PRO_AGENTS[m.agent].color,marginBottom:2}}>{PRO_AGENTS[m.agent].name}</div>:null}{String(m.content||"").replace(/\[ACTION:[\s\S]*?\]\s*$/,"").replace(/[*_#`]/g,"").slice(0,60000)}{m.pendingAction?<div style={{marginTop:6,fontSize:12,color:"var(--text3)"}}>⏳ {langRef.current.startsWith("ar")?"قول أيوه أو لا":"Say yes or no"}</div>:null}</div>
           </div>))}
         {phase==="thinking"&&<div style={{margin:"8px 0"}}><NbTypingMark size={22}/></div>}
       </div>
@@ -53924,6 +53925,7 @@ RULES:
         if(!taskData.project_id){ addBotMsg(` Couldn't create "${taskData.title}" — ${taskData.client_name||"this client"} has no project yet. Every task needs a project; create one first.`,"error"); return; }
         const ok = onDirectAction ? await onDirectAction("add_post", taskData) : true;
         if(!ok){ addBotMsg(` Couldn't create "${taskData.title}" — save failed.`,"error"); return; }
+        if(ok&&typeof ok==="object"&&ok.id){ window.__sfRecentPosts=[{...taskData,...ok},...(window.__sfRecentPosts||[])].slice(0,20); }  // so a comment in the same plan finds the new task
         addBotMsg(` Done. Task **"${taskData.title}"** created${taskData.client_name?` for ${taskData.client_name}`:""}!`,"success",{label:"View Tasks →", fn:"nav_tasks"});
       } else if(act==="create_project") {
         const client = resolveEntity(payload.client_name, data.clients) || resolveEntity(payload.client_name, session?.clients||[]);
@@ -53995,7 +53997,8 @@ RULES:
         addBotMsg(` **"${post.title}"** assigned to ${member.name}!`,"success");
       } else if(act==="add_comment") {
         const _pt=String(payload.post_title||"").toLowerCase().trim();
-        const post=(data.posts||[]).find(p=>p.id===payload.post_id)||(data.posts||[]).find(p=>(p.title||"").toLowerCase().trim()===_pt)||(data.posts||[]).find(p=>_pt&&(p.title||"").toLowerCase().includes(_pt));
+        const _all=[...(window.__sfRecentPosts||[]),...(data.posts||[])];
+        const post=_all.find(p=>p.id===payload.post_id)||_all.find(p=>(p.title||"").toLowerCase().trim()===_pt)||_all.find(p=>_pt&&(p.title||"").toLowerCase().includes(_pt));
         if(!post){addBotMsg(" Couldn't find that task.","error");return;}
         const _ag=String(payload.as_agent||"pro").toLowerCase(); const _agName={pro:"Pro",sara:"Sara",mai:"Mai",yahia:"Yahia",nour:"Nour",karim:"Karim"}[_ag]||"Pro";
         const _asMe=_ag==="me"||_ag==="user";
@@ -54382,8 +54385,8 @@ RULES:
           const _pics=await sfResolvePhotoBlocks(sfAgentPhotoBlocks(t, "sara"));
           let raw="", _m=[{role:"user",content:_pics.length?[{type:"text",text:t},..._pics]:t}];
           for(let part=0; part<4; part++){
-            let d; try{ ({d}=await callProModel(m=>({model:m, max_tokens:window.__sfVoiceModeOn?3000:12000, system:sys, messages:_m}), getAIPrefs())); }
-            catch(pe){ if(!_pics.length) throw pe; _m=_m.map(x=>({...x,content:Array.isArray(x.content)?t:x.content})); ({d}=await callProModel(m=>({model:m, max_tokens:window.__sfVoiceModeOn?3000:12000, system:sys, messages:_m}), getAIPrefs())); }
+            let d; try{ ({d}=await callProModel(m=>({model:m, max_tokens:window.__sfVoiceModeOn?8000:12000, system:sys, messages:_m}), getAIPrefs())); }
+            catch(pe){ if(!_pics.length) throw pe; _m=_m.map(x=>({...x,content:Array.isArray(x.content)?t:x.content})); ({d}=await callProModel(m=>({model:m, max_tokens:window.__sfVoiceModeOn?8000:12000, system:sys, messages:_m}), getAIPrefs())); }
             raw+=(d.content?.map(b2=>b2.text||"").join("")||"");
             if(d.stop_reason!=="max_tokens") break;
             _m=[{role:"user",content:_pics.length?[{type:"text",text:t},..._pics]:t},{role:"assistant",content:raw},{role:"user",content:"Continue exactly where you stopped — no repetition."}];
@@ -54714,7 +54717,7 @@ RULES:
       const recTools=[...(window.__sfRecruitTools||[])];
       let convo=[...apiHistory];
       const callIt = (pr) => callProModel(m => ({
-        model:m, max_tokens:window.__sfVoiceModeOn?2500:speedTokens(aiPrefs.speed,16000), system:sysPrompt, messages:convo,
+        model:m, max_tokens:window.__sfVoiceModeOn?8000:speedTokens(aiPrefs.speed,16000), system:sysPrompt, messages:convo,
         tools:[...(window.__sfVoiceModeOn?[]:[{type:"web_search_20250305", name:"web_search", max_uses:3}]), ...recTools],
       }), pr);
       const callOnce = async()=>{ try{ return await callIt(vPrefs); }catch(ve){ if(/tools\./.test(String(ve?.message||"")) && recTools.length){ recTools.length=0; window.__sfRecruitTools=[]; return await callIt(vPrefs); } if(vPrefs===aiPrefs) throw ve; return await callIt(aiPrefs); } };
