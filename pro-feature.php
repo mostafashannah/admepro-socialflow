@@ -26,6 +26,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $desc = trim(mb_substr((string)($in['description'] ?? ''), 0, 8000));
     if ($title === '' || $desc === '') { http_response_code(400); echo json_encode(['error' => 'Title and description are required.']); exit; }
     $body = $desc . "\n\n---\nRequested by the admin from Pro on " . date('Y-m-d H:i') . ".\nBuild it on a branch and open a pull request — do not push to main.";
+    $model = preg_replace('/[^a-z0-9.\-]/', '', strtolower((string)($in['model'] ?? '')));
+    if ($model !== '') $body .= "\nModel: " . $model;
     [$code, $res] = gh('POST', '/repos/' . GITHUB_REPO . '/issues', ['title' => $title, 'body' => $body, 'labels' => ['pro-feature']]);
     if ($code >= 300) { echo json_encode(['error' => 'GitHub refused: HTTP ' . $code . ' ' . ($res['message'] ?? '')]); exit; }
     echo json_encode(['ok' => true, 'issue' => $res['number'] ?? null, 'url' => $res['html_url'] ?? null]); exit;

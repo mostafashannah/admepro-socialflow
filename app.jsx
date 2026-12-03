@@ -4455,7 +4455,9 @@ function EmptyState({icon=Icons.folder2, title="Nothing here yet", sub="", actio
 // avatar for Sara/Pro/Yahia's in-thread replies. Falls back to no photo
 // (Avatar then shows the colored initials circle it already did before).
 // The AI team's own pictures (set in Agents settings), so Pro/Sara can SEE how they look.
-function sfAgentPhoto(key){ const c=window.__SF_AI_AGENTS||{}; const map={pro:"pro",sara:"content_creator",yahia:"graphic_designer",mai:"account_executive",nour:"seo_agent",karim:"sales_agent"}; let u=(c[map[key]]||{}).avatar_url||""; if(u&&u.startsWith("/")) u=window.location.origin+u; return /^(https?:|data:image\/)/.test(u)?u:""; }
+const SF_AGENT_DEFAULT_PIC={pro:"pro",content_creator:"sara",account_executive:"mai",graphic_designer:"yahia",seo_agent:"nour",sales_agent:"karim",dev_agent:"adam"};
+function sfAgentDefaultPic(id){ const f=SF_AGENT_DEFAULT_PIC[id]; return f?`/brand/illustrations/agents/${f}.svg`:""; }
+function sfAgentPhoto(key){ const c=window.__SF_AI_AGENTS||{}; const map={pro:"pro",sara:"content_creator",yahia:"graphic_designer",mai:"account_executive",nour:"seo_agent",karim:"sales_agent",adam:"dev_agent"}; let u=(c[map[key]]||{}).avatar_url||sfAgentDefaultPic(map[key]); if(u&&u.startsWith("/")) u=window.location.origin+u; return /^(https?:|data:image\/)/.test(u)?u:""; }
 function sfAgentPhotoBlocks(text, onlyKey){ const t=String(text||""); const asksLook=/شكل|صورت|صورة|ملامح|look|photo|picture|avatar|بتبان|عامل[ةه]? إزاي/i.test(t); if(!asksLook) return [];
   const names={pro:/pro|برو/i,sara:/سارة|ساره|sara/i,yahia:/يحيى|يحيي|yahia/i,mai:/(^|\s)(مي|mai)(\s|$)/i,nour:/نور|nour/i,karim:/كريم|karim/i};
   let keys=onlyKey?[onlyKey]:Object.keys(names).filter(k=>names[k].test(t)); if(!keys.length) keys=["pro","sara","mai","yahia"]; // "شكلك عامل إزاي" with no name: show the team const out=[];
@@ -4483,10 +4485,13 @@ function commentAvatarUrl(comment, team) {
   const email = (comment?.author_email||"").toLowerCase();
   if(!email) return "";
   let agentsCfg={}; try{ agentsCfg = window.__SF_AI_AGENTS||{}; }catch(e){}
-  if(email==="sara@ai.socialflow") return agentsCfg?.content_creator?.avatar_url||"";
-  if(email==="pro@ai.socialflow") return agentsCfg?.pro?.avatar_url||"";
-  if(email==="yahia@ai.socialflow") return agentsCfg?.graphic_designer?.avatar_url||"";
-  if(email==="mai@ai.socialflow") return agentsCfg?.account_executive?.avatar_url||"";
+  if(email==="sara@ai.socialflow") return agentsCfg?.content_creator?.avatar_url||sfAgentDefaultPic("content_creator");
+  if(email==="pro@ai.socialflow") return agentsCfg?.pro?.avatar_url||sfAgentDefaultPic("pro");
+  if(email==="yahia@ai.socialflow") return agentsCfg?.graphic_designer?.avatar_url||sfAgentDefaultPic("graphic_designer");
+  if(email==="mai@ai.socialflow") return agentsCfg?.account_executive?.avatar_url||sfAgentDefaultPic("account_executive");
+  if(email==="nour@ai.socialflow") return agentsCfg?.seo_agent?.avatar_url||sfAgentDefaultPic("seo_agent");
+  if(email==="karim@ai.socialflow") return agentsCfg?.sales_agent?.avatar_url||sfAgentDefaultPic("sales_agent");
+  if(email==="adam@ai.socialflow") return agentsCfg?.dev_agent?.avatar_url||sfAgentDefaultPic("dev_agent");
   const member = (team||[]).find(m=>m.email===email) || (team||[]).find(m=>m.name===comment.author_name);
   return member?.avatar_url||"";
 }
@@ -37841,14 +37846,14 @@ function StaticAgentLogSection({agentId, logs}) {
   );
 }
 function AgentCard({def, cfg, models, onSave, logs, onBackfill, backfillRunning}) {
-  const [model,setModel] = useState(cfg?.model||DEFAULT_AI_MODEL);
+  const [model,setModel] = useState(cfg?.model||(def.id==="dev_agent"?"claude-opus-5-5":DEFAULT_AI_MODEL));
   const [fallbackModel,setFallbackModel] = useState(cfg?.fallback_model||"");
   const [skills,setSkills] = useState(cfg?.skills||"");
   const [avatarUrl,setAvatarUrl] = useState(cfg?.avatar_url||"");
   const [uploadingAvatar,setUploadingAvatar] = useState(false);
   const [saved,setSaved] = useState(false);
   const [showLog,setShowLog] = useState(false);
-  useEffect(()=>{ setModel(cfg?.model||DEFAULT_AI_MODEL); setFallbackModel(cfg?.fallback_model||""); setSkills(cfg?.skills||""); setAvatarUrl(cfg?.avatar_url||""); },[cfg?.model,cfg?.fallback_model,cfg?.skills,cfg?.avatar_url]);
+  useEffect(()=>{ setModel(cfg?.model||(def.id==="dev_agent"?"claude-opus-5-5":DEFAULT_AI_MODEL)); setFallbackModel(cfg?.fallback_model||""); setSkills(cfg?.skills||""); setAvatarUrl(cfg?.avatar_url||""); },[cfg?.model,cfg?.fallback_model,cfg?.skills,cfg?.avatar_url]);
   const save = async () => {
     await onSave(def.id, {model, fallback_model:fallbackModel, skills, avatar_url:avatarUrl});
     setSaved(true); setTimeout(()=>setSaved(false),2500);
@@ -37874,7 +37879,7 @@ function AgentCard({def, cfg, models, onSave, logs, onBackfill, backfillRunning}
     <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>
       <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:4}}>
         <label style={{width:34,height:34,borderRadius:"50%",background:def.color,flexShrink:0,cursor:"pointer",overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontWeight:700,fontSize:13,position:"relative"}} title="Click to upload a photo">
-          {avatarUrl?<img src={avatarUrl} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:def.name[0]}
+          {(avatarUrl||sfAgentDefaultPic(def.id))?<img src={avatarUrl||sfAgentDefaultPic(def.id)} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:def.name[0]}
           {uploadingAvatar&&<div style={{position:"absolute",inset:0,background:"rgba(0,0,0,0.5)",display:"flex",alignItems:"center",justifyContent:"center"}}><Spinner size={14}/></div>}
           <input type="file" accept="image/*" hidden disabled={uploadingAvatar} onChange={e=>{if(e.target.files[0]) handleAvatarUpload(e.target.files[0]); e.target.value="";}}/>
         </label>
@@ -37991,6 +37996,7 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
     {id:"claude-haiku-4-5-20251001", name:"Claude Haiku 4.5", tier:"Fast & cheap", input:1.00, output:5.00, ctx:"200K"},
     {id:"claude-sonnet-5-5", name:"Claude Sonnet 5.5", tier:"Newest Sonnet (default)", input:3.00, output:15.00, ctx:"1M"},
     {id:"claude-sonnet-4-6", name:"Claude Sonnet 4.6", tier:"Balanced", input:3.00, output:15.00, ctx:"1M"},
+    {id:"claude-opus-5-5", name:"Claude Opus 5.5", tier:"Newest Opus — Adam (developer)", input:5.00, output:25.00, ctx:"1M"},
     {id:"claude-opus-4-8", name:"Claude Opus 4.8", tier:"Most capable", input:5.00, output:25.00, ctx:"1M"},
     {id:"claude-fable-5", name:"Claude Fable 5", tier:"Frontier", input:10.00, output:50.00, ctx:"1M"},
     {id:"gpt-5.1", name:"GPT-5.1 (OpenAI)", tier:"OpenAI flagship", input:1.25, output:10.00, ctx:"400K"},
@@ -54081,7 +54087,7 @@ RULES:
         addBotMsg(` Updated **"${post.title}"**: ${Object.keys(patch).map(f=>f==="description"?"brief":f.replace(/_/g," ")).join(", ")}.`,"success");
       } else if(act==="request_feature") {
         if(currentUser?.role!=="admin"){ addBotMsg(" Only the admin can ask for new features.","error"); return; }
-        const r=await fetch(window.location.origin+"/pro-feature.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:payload.title,description:payload.description})});
+        const r=await fetch(window.location.origin+"/pro-feature.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:payload.title,description:payload.description,model:(window.__SF_AI_AGENTS?.dev_agent?.model)||"claude-opus-5-5"})});
         const j=await r.json().catch(()=>({error:"Bad response"}));
         if(j.error){ addBotMsg(" "+j.error,"error"); return; }
         addBotMsg(` Sent to **Adam** (developer) as request #${j.issue}. He builds it on a separate branch and opens a pull request — nothing goes live until you approve and merge it. I'll tell you the status when you ask.${j.url?`\n\n${j.url}`:""}`,"success");

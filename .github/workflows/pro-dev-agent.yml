@@ -29,6 +29,13 @@ jobs:
         with:
           node-version: 20
       - run: npm ci || npm install
+      # Adam's model comes from SocialFlow → Agents (sent as "Model: …" at the end of the request); default Opus 5.5.
+      - id: model
+        env:
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          m=$(printf '%s' "$BODY" | grep -oE '^Model: [a-z0-9.-]+' | tail -1 | cut -d' ' -f2)
+          echo "model=${m:-claude-opus-5-5}" >> "$GITHUB_OUTPUT"
       - uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -39,4 +46,4 @@ jobs:
             Follow CLAUDE.md. Work on a new branch, run `npm run build`, bump app.js?v= in index.html,
             then open a pull request to main that says "Closes #<issue number>" and explains the change in plain words.
             Never push to main directly.
-          claude_args: --max-turns 60
+          claude_args: --max-turns 60 --model ${{ steps.model.outputs.model }}
