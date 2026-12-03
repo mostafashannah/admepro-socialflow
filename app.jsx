@@ -53870,7 +53870,7 @@ RULES:
   const runOneAction = async (payload, session) => {
     try {
       // Accept "delegatetoagent", "Delegate-To-Agent" etc. — the model sometimes drops the underscores.
-      const _known=["republish","update_task","delegate_to_agent","decide_leave_request","create_task","create_project","create_client","update_task","delete_task","add_lead","update_lead","assign_task","move_stage","add_comment"];
+      const _known=["request_feature","republish","update_task","delegate_to_agent","decide_leave_request","create_task","create_project","create_client","update_task","delete_task","add_lead","update_lead","assign_task","move_stage","add_comment"];
       const _norm=x=>String(x||"").toLowerCase().replace(/[^a-z]/g,"");
       const act = _known.find(k=>_norm(k)===_norm(payload.action)) || payload.action;
       if(act==="create_task") {
@@ -54077,6 +54077,12 @@ RULES:
         const ok = onDirectAction ? await onDirectAction("update_post_fields",{postId:post.id, patch}) : false;
         if(ok===false){ addBotMsg(` Couldn't save the changes to **"${post.title}"**.`,"error"); return; }
         addBotMsg(` Updated **"${post.title}"**: ${Object.keys(patch).map(f=>f==="description"?"brief":f.replace(/_/g," ")).join(", ")}.`,"success");
+      } else if(act==="request_feature") {
+        if(currentUser?.role!=="admin"){ addBotMsg(" Only the admin can ask for new features.","error"); return; }
+        const r=await fetch(window.location.origin+"/pro-feature.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:payload.title,description:payload.description})});
+        const j=await r.json().catch(()=>({error:"Bad response"}));
+        if(j.error){ addBotMsg(" "+j.error,"error"); return; }
+        addBotMsg(` Sent to the developer agent as request #${j.issue}. It builds it on a separate branch and opens a pull request — nothing goes live until you approve and merge it. I'll tell you the status when you ask.${j.url?`\n\n${j.url}`:""}`,"success");
       } else if(act==="republish") {
         const posts=data.posts||[]; const q=String(payload.post_title||"").toLowerCase().trim();
         const post=posts.find(p=>p.id===payload.post_id)||posts.find(p=>(p.title||"").toLowerCase().trim()===q)||posts.find(p=>q&&(p.title||"").toLowerCase().includes(q));
@@ -54578,6 +54584,11 @@ Only use data this user's role can see (sections above are already filtered).`;
               const errs=Object.entries(typeof pe==="object"&&pe?pe:{}).map(([pl,e])=>`${pl}: ${typeof e==="string"?e:(e?.error?.message||e?.message||JSON.stringify(e)).slice(0,120)}`);
               return `- "${p.title}" (${p.client_name||""}) | stage ${p.stage} | scheduled ${p.scheduled_date||"-"} ${p.scheduled_time||""} | published_at ${p.published_at?String(p.published_at).replace("T"," ").slice(0,16):"-"} | platforms ${all.join("/")} | live on ${done.join("/")||"-"}${failed.length?` | ❌ NOT published on ${failed.join("/")}`:""}${errs.length?` | errors: ${errs.join("; ")}`:""}`; });
           sysPrompt += `\n\n═══ PUBLISHING (exact dates, last/next 3 weeks — authoritative) ═══\n${rows.join("\n")||"none"}\nUse these exact dates. If a platform failed, say which and why. You can republish a failed platform when the user asks: [ACTION:{"action":"republish","post_title":"<exact title>","platform":"instagram|facebook|linkedin|..."}] (omit platform = all failed ones; TikTok must be done from the task page).`; }
+        if(currentUser?.role==="admin"){
+          if(window.__sfFeatReq===undefined || Date.now()-(window.__sfFeatReqT||0)>120000){ window.__sfFeatReqT=Date.now(); try{ const r=await fetch(window.location.origin+"/pro-feature.php"); window.__sfFeatReq=await r.json(); }catch(_){ window.__sfFeatReq={}; } }
+          const fr=window.__sfFeatReq||{};
+          sysPrompt += `\n\n═══ DEVELOPER AGENT (admin only) ═══\nYou can get NEW FEATURES or FIXES built in SocialFlow itself. When the admin asks for a change to the app (a new button, filter, page, report, fix…), first make the request clear (what, where, who can use it), then emit: [ACTION:{"action":"request_feature","title":"short title","description":"clear spec: what it does, where it appears, who can use it, acceptance checks"}]. A coding agent builds it on a separate branch and opens a pull request; it goes live only after the admin merges it on GitHub.\n${fr.error?`Status: ${fr.error}`:`Requests so far: ${(fr.requests||[]).map(x=>`#${x.issue} ${x.title} — ${x.pr?`PR #${x.pr.number} ${x.pr.state}`:(x.state==="open"?"being built / no PR yet":x.state)}`).join("; ")||"none"}`}\nAlso suggest improvements yourself when you notice something that would make the system easier or the numbers more accurate.`;
+        }
         sysPrompt += `\n\n═══ EDIT ANY TASK ═══\nYou can change anything on an existing task/post. Emit: [ACTION:{"action":"update_task","post_title":"<exact task title>","changes":{"description":"brief text","caption":"...","hashtags":"...","text_on_visual":"text written on the design","scheduled_date":"YYYY-MM-DD","scheduled_time":"HH:MM","due_date":"YYYY-MM-DD","platform":"instagram|tiktok|facebook|linkedin|...","post_type":"reel|static|carousel|story|...","priority":"low|medium|high|urgent","assigned_to":"name or email","notes":"...","title":"new title"},"append_to_description":false}] — include only the fields that change. Put scripts, ideas or Sara's work into the task's brief (description) with append_to_description:true, or as a comment with add_comment. Comments are posted under YOUR name (Pro) by default; only when the user explicitly asks to post it under their own name ("باسمي", "from me", "كأني أنا") add "as_agent":"me" to the add_comment action. Never say you can't edit a task.`;
         sysPrompt += `\n\n═══ YOUR AI TEAM — DELEGATE WORK ═══
 You supervise the AI agents and can hand any of them a task. When the user asks you to get an agent to do something (or the best way to help is an agent doing it), emit this action block exactly (the user confirms it, then the agent works and delivers the result in this chat):
