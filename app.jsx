@@ -60274,10 +60274,15 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
                   if(updates) await ue("Post",postId,updates).then(()=>setData(d=>({...d,posts:d.posts.map(p=>p.id===postId?{...p,...updates}:p)})));
                 }
                 else if(type==="add_comment") {
-                  const {id:cId,...rest}=payload;
-                  await ce("Comment",[rest]).then(r=>{
-                    if(r&&r[0]) setData(d=>({...d,comments:[...d.comments,{...r[0]}]}));
-                  });
+                  // Same shape the task page saves (no created_date column on the server); show it at once, then swap in the saved row.
+                  const {id:cId,created_date,is_internal,author,...rest}=payload;
+                  const body={...rest, author_name:rest.author_name||author||currentUser?.name, audience:rest.audience||"internal"};
+                  const local={...body,id:uid(),created_date:new Date().toISOString()};
+                  setData(d=>({...d,comments:[...(d.comments||[]),local]}));
+                  try{ const r=await ce("Comment",[body]); const real=r?.entities?.[0]||(Array.isArray(r)?r[0]:null);
+                    if(real?.id) setData(d=>({...d,comments:d.comments.map(c=>c.id===local.id?{...c,...real}:c)}));
+                    else console.warn("[Pro] comment save returned", r);
+                  }catch(e){ console.warn("[Pro] comment save failed", e); }
                 }
                 else if(type==="control_agent") {
                   const {agent_id,action:agAct,count,agentDef}=payload;
