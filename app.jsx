@@ -51896,7 +51896,8 @@ RULES:
         const taskData = {
           title: payload.title||"New Task",
           description: payload.description||"",
-          platform: payload.platform||"instagram",
+          platform: sfNormPlatforms(payload.platforms||payload.platform||"instagram")[0]||"instagram",
+          platforms: sfNormPlatforms(payload.platforms||payload.platform||"instagram"),
           post_type: payload.post_type||"static",
           stage: payload.stage||"planning",
           priority: payload.priority||"medium",
@@ -53925,7 +53926,8 @@ RULES:
           title: payload.title||"New Task",
           // Keep the idea with the task: if Pro proposed it, its pitch becomes the brief (so anyone — and Pro later — knows where it came from).
           description: payload.description || (()=>{ const lastBot=[...messages].reverse().find(m=>m.role!=="user"&&!m.agent&&String(m.content||"").length>80); const pitch=lastBot?stripActionBlocks(String(lastBot.content)).replace(/\[ACTION:[\s\S]*$/,"").trim().slice(0,1500):""; return pitch?`💡 Idea & plan by Pro (${new Date().toLocaleDateString("en-GB",{timeZone:"Africa/Cairo"})}):\n${pitch}`:""; })(),
-          platform: payload.platform||"instagram",
+          platform: sfNormPlatforms(payload.platforms||payload.platform||"instagram")[0]||"instagram",
+          platforms: sfNormPlatforms(payload.platforms||payload.platform||"instagram"),
           post_type: payload.post_type||"static",
           stage: payload.stage||"planning",
           priority: payload.priority||"medium",
@@ -54135,6 +54137,7 @@ RULES:
         const patch={};
         ALLOWED.forEach(f=>{ if(ch[f]!==undefined && ch[f]!==null && f!=="post_title") patch[f]=ch[f]; });
         if(ch.brief!==undefined) patch.description=ch.brief;
+        { const raw=ch.platforms!==undefined?ch.platforms:ch.platform; if(raw!==undefined&&raw!==null){ const ps=sfNormPlatforms(raw); if(ps.length){ patch.platforms=ps; patch.platform=ps[0]; } } }
         if(patch.assigned_to){ const tm=(data.team||[]).find(m=>m.email===patch.assigned_to)||resolveEntity(patch.assigned_to, data.team||[]); if(tm) patch.assigned_to=tm.email; }
         if(payload.append_to_description && patch.description) patch.description=(post.description?post.description+"\n\n":"")+patch.description;
         if(!Object.keys(patch).length){ addBotMsg(" Nothing to change on that task.","error"); return; }
@@ -55724,6 +55727,13 @@ function NotifBell({notifications,currentUser,onNavigate,circle}) {
 // ── Lead nudges: small pop-ups (bottom-right) for the account manager — new lead assigned, follow-up due.
 //    Call / WhatsApp / Open count as action; "Later" snoozes 15 minutes and it comes back until acted on.
 // Split an agent delivery into one comment per idea ("💬 تعليق 1", "Comment 2", "الحلقة 3", "Episode 4" or --- separators). Text is kept verbatim.
+// "instagram,facebook" / ["IG","FB"] / "x" → ["instagram","facebook","twitter"] — the same keys the rest of the app uses.
+function sfNormPlatforms(v){
+  const map={ig:"instagram",insta:"instagram",instagram:"instagram",fb:"facebook",facebook:"facebook",in:"linkedin",li:"linkedin",linkedin:"linkedin",x:"twitter",twitter:"twitter",tt:"tiktok",tk:"tiktok",tiktok:"tiktok",yt:"youtube",youtube:"youtube",web:"website",website:"website"};
+  const arr=Array.isArray(v)?v:String(v||"").split(/[\s,،/|+&]+|\band\b|و/);
+  return [...new Set(arr.map(x=>map[String(x).toLowerCase().trim()]).filter(Boolean))];
+}
+
 function sfSplitIdeaBlocks(text){
   const t=String(text||"").trim(); if(!t) return [];
   const parts=t.split(/\n(?=[\s*_>#]*(?:💬)?[\s*_]*(?:تعليق|Comment|الحلقة|Episode|الفكرة|Idea)\s*\d+)/i).map(x=>x.replace(/^\s*-{3,}\s*$/gm,"").trim()).filter(Boolean);
