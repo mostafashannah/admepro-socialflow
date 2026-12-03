@@ -53472,7 +53472,8 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
       const chunks=[]; let cur="";
       parts.forEach(p=>{ if((cur+" "+p).length>220 && cur){ chunks.push(cur); cur=p; } else cur=cur?cur+" "+p:p; });
       if(cur) chunks.push(cur);
-      if(chunks.length>1 && chunks[0].length>90){ /* keep first chunk short for a quick start */ }
+      // First chunk short (first sentence, ~80 chars max) so the voice starts fast; the rest loads while it plays.
+      if(chunks[0] && chunks[0].length>90){ const c0=chunks[0]; const firstSent=(c0.match(/^[^.!؟?،,]{20,}?[.!؟?،,]\s*/)||[])[0]; let head=firstSent&&firstSent.length<=110?firstSent:c0.slice(0,c0.lastIndexOf(" ",80)>30?c0.lastIndexOf(" ",80):80); chunks.splice(0,1,head.trim(),c0.slice(head.length).trim()); if(!chunks[1]) chunks.splice(1,1); }
       const fetchOnce=(txt)=>fetch(window.location.origin+"/tts.php",{method:"POST",headers:{"Content-Type":"application/json","apikey":SB_KEY},body:JSON.stringify({text:txt,voice:window.__sfLastProVoice||"onyx"})}).then(r=>{ if(!r.ok) throw 0; return r.blob(); });
       const fetchTts=(txt)=>fetchOnce(txt).catch(()=>new Promise(r=>setTimeout(r,600)).then(()=>fetchOnce(txt))).catch(()=>new Promise(r=>setTimeout(r,1200)).then(()=>fetchOnce(txt))); // retry so Pro keeps ONE voice (no switching to the phone voice)
       const pending=chunks.map(()=>null);
