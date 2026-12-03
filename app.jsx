@@ -25565,6 +25565,7 @@ function AttendanceImportTab({appSettings, onSaveSettings, isAdmin, onDeclareCom
         )}
       </div>
       {isAdmin&&<AttendanceRulesPanel appSettings={appSettings} onSaveSettings={onSaveSettings} onDeclareCompanyDayOff={onDeclareCompanyDayOff}/>}
+      {isAdmin&&<CheckinSettingsPanel team={team}/>}
     </div>
   );
 }
@@ -55746,7 +55747,7 @@ function AttendanceGate({currentUser, team=[]}){
     const ping=()=>ak&&post({action:"anchor",key:ak}).catch(()=>{}); ping(); const a=setInterval(ping,10*60000);
     const h=()=>{ if(window.location.hash==="#checkin-settings") setAdmin(true); }; window.addEventListener("hashchange",h);
     return ()=>{ clearInterval(t); clearInterval(p); clearInterval(a); window.removeEventListener("hashchange",h); }; },[]);
-  useEffect(()=>{ if(admin&&currentUser?.role==="admin") post({action:"cfg"}).then(c=>{ setCfg(c); setIps((c.ips||[]).filter(x=>x.source==="fixed").map(x=>x.ip).join(", ")); setLoc(c.office?.lat?`${c.office.lat}, ${c.office.lng}`:""); }); },[admin]);
+  
   const gps=()=>new Promise(res=>{ if(!navigator.geolocation) return res({}); navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lng:p.coords.longitude}),()=>res({}),{timeout:8000,enableHighAccuracy:true}); });
   const checkin=async(mode)=>{ setBusy(true); setMsg(""); try{ const g=mode==="office"?await gps():{}; const r=await post({action:"checkin",mode,note,...g});
     if(r.need_choice) setChoice(true); else if(r.ok){ setChoice(false); setNote(""); await load(); } else setMsg(r.error||"Error"); }catch(_){ setMsg("Network error"); } setBusy(false); };
@@ -55755,30 +55756,6 @@ function AttendanceGate({currentUser, team=[]}){
   const banner=(img,label)=><div style={{height:64,background:`#000 url(/brand/illustrations/banners/${img}.svg) center/cover`,position:"relative"}}><span style={{position:"absolute",left:12,bottom:8,background:"#fff",color:"#000",fontSize:11,fontWeight:700,padding:"3px 9px",borderRadius:99}}>{label}</span></div>;
   const pad={padding:"12px 14px 14px"};
   const btn=(bg,fg="#fff")=>({padding:"11px 0",borderRadius:12,border:bg==="transparent"?"1px solid var(--border)":"none",background:bg,color:fg,fontWeight:700,fontSize:14,cursor:"pointer",flex:1});
-  if(admin&&currentUser?.role==="admin") return ReactDOM.createPortal(<div style={{position:"fixed",inset:0,zIndex:9999,background:"rgba(0,0,0,.55)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}><div style={{...box,padding:22,width:460,maxWidth:"100%"}}>
-    <div style={{fontWeight:800,fontSize:17,marginBottom:4}}>SocialFlow check-in settings</div>
-    <div style={{fontSize:12,color:"var(--text2)",marginBottom:14}}>Your IP now: {cfg?.my_ip||"…"} · Test members: {(cfg?.members||[]).length}</div>
-    <label style={{fontSize:12,fontWeight:600}}>Office fixed IPs</label>
-    <input value={ips} onChange={e=>setIps(e.target.value)} style={{width:"100%",padding:9,borderRadius:10,border:"1px solid var(--border)",margin:"4px 0 10px",background:"var(--bg)",color:"var(--text)"}}/>
-    <label style={{fontSize:12,fontWeight:600}}>Office location (lat, lng — from Google Maps)</label>
-    <input value={loc} onChange={e=>setLoc(e.target.value)} placeholder="30.05, 31.23" style={{width:"100%",padding:9,borderRadius:10,border:"1px solid var(--border)",margin:"4px 0 10px",background:"var(--bg)",color:"var(--text)"}}/>
-    <label style={{fontSize:12,fontWeight:600}}>Attendance source per member</label>
-    <div style={{maxHeight:220,overflowY:"auto",border:"1px solid var(--border)",borderRadius:10,margin:"4px 0 10px"}}>
-      {team.filter(m=>m.status!=="inactive"&&m.email).sort((x,y)=>String(x.name).localeCompare(String(y.name))).map(m=>{ const em=String(m.email).toLowerCase(); const on=(cfg?.members||[]).includes(em);
-        return <div key={m.id||em} style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"7px 10px",borderBottom:"1px solid var(--border)",fontSize:13}}>
-          <span>{m.name}</span>
-          <div style={{display:"flex",borderRadius:99,border:"1px solid var(--border)",overflow:"hidden"}}>
-            {[["Sheet",false],["SocialFlow",true]].map(([t,v])=><button key={t} onClick={async()=>{ if(on===v) return; const list=v?[...(cfg?.members||[]),em]:(cfg?.members||[]).filter(x=>x!==em); setCfg(await post({action:"set_cfg",members:list})); setMsg(m.name+" → "+t+" ✓"); }} style={{padding:"4px 10px",border:"none",fontSize:12,fontWeight:600,cursor:"pointer",background:on===v?"#000":"transparent",color:on===v?"#fff":"var(--text2)"}}>{t}</button>)}
-          </div></div>; })}
-    </div>
-    <div style={{fontSize:12,color:"var(--text2)",marginBottom:12}}>Learned office IPs: {(cfg?.ips||[]).filter(x=>x.source==="anchor").map(x=>x.ip).join(", ")||"none yet"}</div>
-    <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-      <button style={btn("#000")} onClick={async()=>{ const [la,ln]=loc.split(",").map(x=>parseFloat(x)); const b={action:"set_cfg",fixed_ips:ips}; if(la&&ln) b.office={lat:la,lng:ln,radius:150}; setCfg(await post(b)); setMsg("Saved ✓"); }}>Save</button>
-      <button style={btn("#05944F")} onClick={async()=>{ if(!confirm("Register THIS computer as the office computer (Eyad's iMac)? It will report the office IP every 10 minutes while SocialFlow is open.")) return; const r=await post({action:"register_anchor"}); if(r.key){ try{ localStorage.setItem("sf_office_anchor",r.key); }catch(_){} setMsg("This computer is now the office computer ✓ ("+r.ip+")"); post({action:"cfg"}).then(setCfg); } }}>Register this computer</button>
-      <button style={btn("#276EF1")} onClick={async()=>{ const r=await post({action:"register_anchor",link:true}); if(r.key){ const l=window.location.origin+"/#office-key="+r.key; try{ await navigator.clipboard.writeText(l); }catch(_){} setMsg("Link for the office computer (copied) — open it there while logged in: "+l); } }}>Link for another computer</button>
-      <button style={btn("transparent","var(--text)")} onClick={()=>{ window.location.hash=""; setAdmin(false); }}>Close</button>
-    </div>{msg&&<div style={{marginTop:10,fontSize:13,wordBreak:"break-all"}}>{msg}</div>}
-  </div></div>,document.body);
   if(!s||!s.enabled||!s.workday) return null;
   if(!s.checked_in) return ReactDOM.createPortal(<div style={card}><div style={box}>{banner("banner-welcome","Check-in")}<div style={pad}>
     <div style={{fontSize:13,color:"var(--text2)"}}>Good {s.now<"12:00"?"morning":"day"}, {String(currentUser?.name||"").split(" ")[0]}</div>
@@ -55797,6 +55774,38 @@ function AttendanceGate({currentUser, team=[]}){
       <button style={btn("#E11900")} onClick={async()=>{ await post({action:"checkout"}); load(); }}>Leaving now</button></div>
   </div></div></div>,document.body);
   return null;
+}
+
+// Admin: SocialFlow check-in settings (shown on the Attendance page under the rules).
+function CheckinSettingsPanel({team=[]}){
+  const URL_=window.location.origin+"/attendance-checkin.php";
+  const post=async(b)=>{ const r=await fetch(URL_,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}); return r.json(); };
+  const [cfg,setCfg]=useState(null), [ips,setIps]=useState(""), [loc,setLoc]=useState(""), [msg,setMsg]=useState("");
+  useEffect(()=>{ post({action:"cfg"}).then(c=>{ setCfg(c); setIps((c.ips||[]).filter(x=>x.source==="fixed").map(x=>x.ip).join(", ")); setLoc(c.office?.lat?`${c.office.lat}, ${c.office.lng}`:""); }).catch(()=>{}); },[]);
+  const btn=(bg,fg="#fff")=>({padding:"11px 16px",borderRadius:12,border:bg==="transparent"?"1px solid var(--border)":"none",background:bg,color:fg,fontWeight:700,fontSize:14,cursor:"pointer",flex:1});
+  return (<div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,padding:22,marginTop:20}}>
+    <div style={{fontWeight:800,fontSize:17,marginBottom:4}}>SocialFlow check-in settings</div>
+    <div style={{fontSize:12,color:"var(--text2)",marginBottom:14}}>Your IP now: {cfg?.my_ip||"…"} · On SocialFlow check-in: {(cfg?.members||[]).length}</div>
+    <label style={{fontSize:12,fontWeight:600}}>Office fixed IPs</label>
+    <input value={ips} onChange={e=>setIps(e.target.value)} style={{width:"100%",padding:9,borderRadius:10,border:"1px solid var(--border)",margin:"4px 0 10px",background:"var(--bg)",color:"var(--text)"}}/>
+    <label style={{fontSize:12,fontWeight:600}}>Office location (lat, lng — from Google Maps)</label>
+    <input value={loc} onChange={e=>setLoc(e.target.value)} placeholder="30.05, 31.23" style={{width:"100%",padding:9,borderRadius:10,border:"1px solid var(--border)",margin:"4px 0 10px",background:"var(--bg)",color:"var(--text)"}}/>
+    <label style={{fontSize:12,fontWeight:600}}>Attendance source per member</label>
+    <div style={{maxHeight:220,overflowY:"auto",border:"1px solid var(--border)",borderRadius:10,margin:"4px 0 10px"}}>
+      {team.filter(m=>m.status!=="inactive"&&m.email).sort((x,y)=>String(x.name).localeCompare(String(y.name))).map(m=>{ const em=String(m.email).toLowerCase(); const on=(cfg?.members||[]).includes(em);
+        return <div key={m.id||em} style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"7px 10px",borderBottom:"1px solid var(--border)",fontSize:13}}>
+          <span>{m.name}</span>
+          <div style={{display:"flex",borderRadius:99,border:"1px solid var(--border)",overflow:"hidden"}}>
+            {[["Sheet",false],["SocialFlow",true]].map(([t,v])=><button key={t} onClick={async()=>{ if(on===v) return; const list=v?[...(cfg?.members||[]),em]:(cfg?.members||[]).filter(x=>x!==em); setCfg(await post({action:"set_cfg",members:list})); setMsg(m.name+" → "+t+" ✓"); }} style={{padding:"4px 10px",border:"none",fontSize:12,fontWeight:600,cursor:"pointer",background:on===v?"#000":"transparent",color:on===v?"#fff":"var(--text2)"}}>{t}</button>)}
+          </div></div>; })}
+    </div>
+    <div style={{fontSize:12,color:"var(--text2)",marginBottom:12}}>Learned office IPs: {(cfg?.ips||[]).filter(x=>x.source==="anchor").map(x=>x.ip).join(", ")||"none yet"}</div>
+    <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+      <button style={btn("#000")} onClick={async()=>{ const [la,ln]=loc.split(",").map(x=>parseFloat(x)); const b={action:"set_cfg",fixed_ips:ips}; if(la&&ln) b.office={lat:la,lng:ln,radius:150}; setCfg(await post(b)); setMsg("Saved ✓"); }}>Save</button>
+      <button style={btn("#05944F")} onClick={async()=>{ if(!confirm("Register THIS computer as the office computer (Eyad's iMac)? It will report the office IP every 10 minutes while SocialFlow is open.")) return; const r=await post({action:"register_anchor"}); if(r.key){ try{ localStorage.setItem("sf_office_anchor",r.key); }catch(_){} setMsg("This computer is now the office computer ✓ ("+r.ip+")"); post({action:"cfg"}).then(setCfg); } }}>Register this computer</button>
+      <button style={btn("#276EF1")} onClick={async()=>{ const r=await post({action:"register_anchor",link:true}); if(r.key){ const l=window.location.origin+"/#office-key="+r.key; try{ await navigator.clipboard.writeText(l); }catch(_){} setMsg("Link for the office computer (copied) — open it there while logged in: "+l); } }}>Link for another computer</button>
+    </div>{msg&&<div style={{marginTop:10,fontSize:13,wordBreak:"break-all"}}>{msg}</div>}
+  </div>);
 }
 
 function App() {
