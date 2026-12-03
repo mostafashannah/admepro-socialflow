@@ -53936,7 +53936,8 @@ RULES:
         const _pt=String(payload.post_title||"").toLowerCase().trim();
         const post=(data.posts||[]).find(p=>p.id===payload.post_id)||(data.posts||[]).find(p=>(p.title||"").toLowerCase().trim()===_pt)||(data.posts||[]).find(p=>_pt&&(p.title||"").toLowerCase().includes(_pt));
         if(!post){addBotMsg(" Couldn't find that task.","error");return;}
-        const commentData={post_id:post.id,author_name:currentUser?.name,author_email:currentUser?.email,content:payload.comment_text,audience:"internal",created_date:new Date().toISOString()};
+        const _ag=String(payload.as_agent||"pro").toLowerCase(); const _agName={pro:"Pro",sara:"Sara",mai:"Mai",yahia:"Yahia",nour:"Nour",karim:"Karim"}[_ag]||"Pro";
+        const commentData={post_id:post.id,author_name:_agName,author_email:`${_ag}@ai.socialflow`,content:payload.comment_text,audience:"internal",created_date:new Date().toISOString()};
         const res = onDirectAction ? await onDirectAction("add_comment",commentData) : null;
         if(res && res.ok===false){ addBotMsg(` Couldn't save the comment on **"${post.title}"** — ${res.error}`,"error"); return; }
         addBotMsg(` Comment added to **"${post.title}"**!`,"success");
@@ -54082,7 +54083,7 @@ RULES:
           }
           out=out.trim();
           setMessages(m=>[...m,{role:"bot",agent:who,content:`**${name}:**\n\n${out||"(no output)"}`,id:uid(),type:"success",ts:new Date().toISOString()}]);
-          if(payload.save_to_task && out){ await runOneAction({action:"add_comment",post_title:payload.save_to_task,comment_text:`${name}:\n\n${out}`},{projects:[],clients:[]}); }
+          if(payload.save_to_task && out){ await runOneAction({action:"add_comment",as_agent:who,post_title:payload.save_to_task,comment_text:out},{projects:[],clients:[]}); }
           window.__sfLastProReply = out.slice(0,1500); window.__sfLastProVoice = PRO_AGENTS[who]?.voice||"onyx";
         }
       } else if(act==="nav") {
@@ -54299,7 +54300,7 @@ RULES:
           setMessages(m=>[...m,{role:"bot",agent:who,content:`**${A.name}:** ${out}`,id:uid(),ts:new Date().toISOString()}]);
           for(const x of acts){
             if(x.action==="update_task"){ const c=x.changes||{}; const keep={}; ["description","caption","hashtags","text_on_visual","notes"].forEach(f=>{ if(c[f]!=null) keep[f]=c[f]; }); if(c.brief!=null) keep.description=c.brief; x.changes=keep; if(!Object.keys(keep).length) continue; }
-            await runOneAction(x,{projects:[],clients:[]});
+            x.as_agent=who; await runOneAction(x,{projects:[],clients:[]});
           }
           window.__sfLastProReply=out; window.__sfLastProVoice=A.voice;
         }catch(e){ setTyping(false); addBotMsg(" "+(e.message||"Agent error"),"error"); }
