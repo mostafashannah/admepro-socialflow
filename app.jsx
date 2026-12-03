@@ -53323,7 +53323,7 @@ function sessionTitle(msgs) {
 // Each AI teammate has her/his own voice and name tag in the chat.
 const PRO_AGENTS = {
   pro:   {name:"Pro",   voice:"onyx",    color:"#000"},
-  sara:  {name:"Sara",  voice:"nova",    color:"#10b981", re:/(^|\s)(يا\s*)?(سارة|ساره|sara|sarah)([\s,،:!?؟]|$)/i},
+  sara:  {name:"Sara",  voice:"nova",    color:"#10b981", re:/(^|\s)(يا\s*)?(سارة|ساره|سارا|صارة|صاره|sara|sarah|sarra)([\s,،:!?؟.]|$)/i},
   mai:   {name:"Mai",   voice:"shimmer", color:"#a855f7", re:/(^|\s)(يا\s*(مي|ماي)|mai|^مي\s)([\s,،:!?؟]|$)/i},
   yahia: {name:"Yahia", voice:"ash",     color:"#0ea5e9", re:/(^|\s)(يا\s*)?(يحيى|يحيي|yahia|yahya)([\s,،:!?؟]|$)/i},
   nour:  {name:"Nour",  voice:"sage",    color:"#059669", re:/(^|\s)(يا\s*نور|nour\b)/i},
@@ -54305,8 +54305,10 @@ RULES:
     window.__sfLastProVoice = "onyx";
     // Talking to a teammate by name ("يا سارة …", "Mai, …") → that agent answers in her/his own voice; otherwise Pro answers.
     { const t=String(userMsg||"");
-      const who=PRO_AGENTS.sara.re.test(t.slice(0,40))?"sara":null; // only Sara is talked to directly; everything else goes to Pro
-      if(who && !Object.keys(pendingActions||{}).length){
+      // "يا سارة …" at the START always goes to Sara (even if Pro is waiting for a yes/no); her name mid-sentence only when nothing is waiting.
+      const _start=/^\s*(يا\s*|ya\s*|hey\s*)?(سارة|ساره|سارا|صارة|صاره|sara|sarah|sarra)([\s,،:!?؟.]|$)/i.test(t);
+      const who=(_start || (PRO_AGENTS.sara.re.test(t.slice(0,40)) && !Object.keys(pendingActions||{}).length))?"sara":null;
+      if(who){
         setInput(""); setMessages(m=>[...m,{role:"user",content:t,id:uid(),ts:new Date().toISOString()}]); setTyping(true);
         try{
           const A=PRO_AGENTS[who];
