@@ -12,6 +12,6 @@ CREATE TABLE IF NOT EXISTS sf_attendance_live (
 INSERT INTO sf_attendance_cfg (k, v)
   SELECT 'members', JSON_ARRAYAGG(LOWER(email)) FROM team_members WHERE status <> 'inactive' AND (name LIKE 'Monay%' OR name LIKE 'Eyad%')
   ON DUPLICATE KEY UPDATE v = VALUES(v);
-INSERT IGNORE INTO sf_attendance_cfg (k, v) VALUES ('office', '{"lat":null,"lng":null,"radius":150}'), ('still_from', '18:00');
+INSERT IGNORE INTO sf_attendance_cfg (k, v) VALUES ('office', '{"lat":30.0638783,"lng":31.4733943,"radius":150}'), ('still_from', '18:00');
 -- Office fixed IP (provider 1). Provider 2 is learned from the office iMac.
 INSERT IGNORE INTO sf_office_ips (ip, source) VALUES ('196.221.69.122', 'fixed');
