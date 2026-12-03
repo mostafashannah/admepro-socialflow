@@ -1783,6 +1783,38 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
         return ['ok' => true, 'task' => $p['title'], 'queued_platforms' => $missing, 'already_live' => $done, 'note' => 'Queued — the auto-publisher sends it within ~10 minutes; failures show up again with the reason.'];
     }
 
+    if ($name === 'add_task_comment') {
+        if (!$isAdmin) return ['error' => 'Only an admin can add task comments from WhatsApp.'];
+        $task = null;
+        if (!empty($input['task_id'])) { $st = $pdo->prepare("SELECT id, title FROM posts WHERE id = ? LIMIT 1"); $st->execute([$input['task_id']]); $task = $st->fetch(PDO::FETCH_ASSOC) ?: null; }
+        if (!$task && !empty($input['title_match'])) {
+            $st = $pdo->prepare("SELECT id, title FROM posts WHERE title LIKE ? ORDER BY (stage IN ('published','cancelled')), created_at DESC LIMIT 5");
+            $st->execute(['%' . $input['title_match'] . '%']); $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+            if (count($rows) > 1) { $ex = array_values(array_filter($rows, fn($r) => mb_strtolower($r['title']) === mb_strtolower($input['title_match']))); if ($ex) $rows = $ex; }
+            if (count($rows) > 1) return ['error' => 'Several tasks match — say which one.', 'matches' => array_column($rows, 'title')];
+            $task = $rows[0] ?? null;
+        }
+        if (!$task) return ['error' => 'Task not found.'];
+        $agent = strtolower(trim($input['as_agent'] ?? 'pro'));
+        $text = trim((string)($input['comment'] ?? ''));
+        if (!empty($input['use_last_teammate_answer'])) {
+            $last = json_decode((string)@file_get_contents(sys_get_temp_dir() . '/sf_last_teammate.json'), true);
+            if (!$last || empty($last['text'])) return ['error' => 'No recent teammate answer to save.'];
+            $text = $last['text']; $agent = $last['agent'];
+        }
+        if ($text === '') return ['error' => 'Empty comment.'];
+        $names = ['pro' => 'Pro', 'sara' => 'Sara', 'mai' => 'Mai', 'yahia' => 'Yahia'];
+        if ($agent === 'me') { $an = $senderName ?: 'Admin'; $ae = null; }
+        else { $an = $names[$agent] ?? 'Pro'; $ae = (isset($names[$agent]) ? $agent : 'pro') . '@ai.socialflow'; }
+        // one comment per idea when the text is split into "تعليق 1 / الحلقة 2 / Idea 3 …" blocks
+        $parts = preg_split('/\n(?=[\s*_>#]*(?:💬)?[\s*_]*(?:تعليق|Comment|الحلقة|Episode|الفكرة|Idea|ريل|Reel|بوست|Post|كاروسيل|Carousel)\s*\d+)/iu', $text);
+        $parts = array_values(array_filter(array_map('trim', $parts ?: [$text])));
+        if (count($parts) > 1 && !preg_match('/^[\s*_>#]*(?:💬)?[\s*_]*(?:تعليق|Comment|الحلقة|Episode|الفكرة|Idea|ريل|Reel|بوست|Post|كاروسيل|Carousel)\s*\d+/iu', $parts[0])) { $intro = array_shift($parts); $parts[0] = $intro . "\n\n" . $parts[0]; }
+        $ins = $pdo->prepare("INSERT INTO comments (id, post_id, content, author_name, author_email, audience) VALUES (UUID(), ?, ?, ?, ?, 'internal')");
+        foreach ($parts as $pt) $ins->execute([$task['id'], $pt, $an, $ae]);
+        return ['ok' => true, 'task' => $task['title'], 'comments_added' => count($parts), 'author' => $an];
+    }
+
     if ($name === 'update_task' || $name === 'delete_task') {
         if (!$isAdmin) return ['error' => 'Only an admin can edit or delete tasks from WhatsApp.'];
         // Find the task: exact id, else title match (newest first; must be unambiguous).
@@ -2204,12 +2236,14 @@ function askAiTeammate(PDO $pdo, string $agent, string $question, ?string $clien
     }
 
     $prompt = $p['persona'] . $clientBlock . "\n\nQUESTION: " . $question;
-    [$status, $data] = callClaude(['model' => 'claude-sonnet-5-5', 'max_tokens' => 500, 'messages' => [['role' => 'user', 'content' => $prompt]]]);
+    [$status, $data] = callClaude(['model' => 'claude-sonnet-5-5', 'max_tokens' => 6000, 'messages' => [['role' => 'user', 'content' => $prompt]]]);
     $text = '';
     if ($status >= 200 && $status < 300) {
         foreach (($data['content'] ?? []) as $block) { if (($block['type'] ?? '') === 'text') $text .= $block['text']; }
     }
     if (trim($text) === '') return ['error' => "{$p['name']} didn't respond — try again."];
+    // Keep the full answer so it can be saved to a task word-for-word later (add_task_comment use_last_teammate_answer).
+    @file_put_contents(sys_get_temp_dir() . '/sf_last_teammate.json', json_encode(['agent' => strtolower($p['name']), 'text' => trim($text), 'at' => time()], JSON_UNESCAPED_UNICODE));
     return ['ok' => true, 'agent' => $p['name'], 'role' => $p['role'], 'answer' => trim($text)];
 }
 
@@ -2526,6 +2560,20 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                     'required' => ['title'],
                 ],
             ], [
+                'name' => 'add_task_comment',
+                'description' => 'Add a comment on a task (admin only), e.g. to save Sara\'s full ideas/captions on the task. To save what an AI teammate just wrote, set use_last_teammate_answer=true: it is saved WORD-FOR-WORD under that teammate\'s name, one comment per idea — never retype or summarise it. Comments are posted as Pro unless as_agent says otherwise ("me" = the admin).',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'task_id'     => ['type' => 'string'],
+                        'title_match' => ['type' => 'string', 'description' => 'Task title or part of it'],
+                        'comment'     => ['type' => 'string', 'description' => 'Comment text (not needed with use_last_teammate_answer)'],
+                        'as_agent'    => ['type' => 'string', 'enum' => ['pro', 'sara', 'mai', 'yahia', 'me']],
+                        'use_last_teammate_answer' => ['type' => 'boolean'],
+                    ],
+                    'required' => [],
+                ],
+            ], [
                 'name' => 'update_task',
                 'description' => 'Edit an existing TASK (admin only; NOT for leads: to hand a lead to someone use update_lead with action=reassign): due date/time, assignee, title, description, priority, duration or client. Identify it by task_id (from create_task or search_tasks — preferred) or by title_match (+ current_assignee to narrow). Resolve "tomorrow" etc. to YYYY-MM-DD yourself (today is ' . date('Y-m-d l') . '). If it says several match, show them and ask which. Confirm the result in one short line.',
                 'input_schema' => [
@@ -2728,7 +2776,7 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
     $lastToolError = null; $apiFailStatus = null; $turnsUsed = 0;
     for ($turn = 0; $turn < 12; $turn++) {
         $turnsUsed++;
-        $payload = ['model' => 'claude-sonnet-5-5', 'max_tokens' => $isAdmin ? 1200 : 700, 'system' => $system, 'messages' => $messages];
+        $payload = ['model' => 'claude-sonnet-5-5', 'max_tokens' => $isAdmin ? 4000 : 900, 'system' => $system, 'messages' => $messages];
         if ($tools) $payload['tools'] = $tools;
 
         [$status, $data, $raw] = callClaude($payload);
@@ -2893,6 +2941,19 @@ function waPrefAllows(PDO $pdo, $email, $col) {
 }
 
 function sendWhatsAppReply($to, $body) {
+    // WhatsApp caps one text at 4096 characters: send long replies as several messages, split at paragraph breaks.
+    $body = (string)$body;
+    if (mb_strlen($body) > 3800) {
+        $chunks = []; $cur = '';
+        foreach (preg_split('/\n{2,}/u', $body) as $para) {
+            while (mb_strlen($para) > 3800) { if ($cur !== '') { $chunks[] = $cur; $cur = ''; } $chunks[] = mb_substr($para, 0, 3800); $para = mb_substr($para, 3800); }
+            if ($cur !== '' && mb_strlen($cur) + mb_strlen($para) + 2 > 3800) { $chunks[] = $cur; $cur = ''; }
+            $cur = $cur === '' ? $para : $cur . "\n\n" . $para;
+        }
+        if ($cur !== '') $chunks[] = $cur;
+        $r = true; foreach ($chunks as $c) $r = sendWhatsAppReply($to, $c) && $r;
+        return $r;
+    }
     // Admin's delivery rules for internal notifications (Settings → Notifications → Delivery rules): off / email / both / WhatsApp.
     require_once __DIR__ . '/notify-rules-lib.php';
     $nrType = nr_type_from_stack(); $nrCh = nr_channel($nrType);
