@@ -53870,7 +53870,7 @@ RULES:
   const runOneAction = async (payload, session) => {
     try {
       // Accept "delegatetoagent", "Delegate-To-Agent" etc. — the model sometimes drops the underscores.
-      const _known=["update_task","delegate_to_agent","decide_leave_request","create_task","create_project","create_client","update_task","delete_task","add_lead","update_lead","assign_task","move_stage","add_comment"];
+      const _known=["republish","update_task","delegate_to_agent","decide_leave_request","create_task","create_project","create_client","update_task","delete_task","add_lead","update_lead","assign_task","move_stage","add_comment"];
       const _norm=x=>String(x||"").toLowerCase().replace(/[^a-z]/g,"");
       const act = _known.find(k=>_norm(k)===_norm(payload.action)) || payload.action;
       if(act==="create_task") {
@@ -54077,6 +54077,28 @@ RULES:
         const ok = onDirectAction ? await onDirectAction("update_post_fields",{postId:post.id, patch}) : false;
         if(ok===false){ addBotMsg(` Couldn't save the changes to **"${post.title}"**.`,"error"); return; }
         addBotMsg(` Updated **"${post.title}"**: ${Object.keys(patch).map(f=>f==="description"?"brief":f.replace(/_/g," ")).join(", ")}.`,"success");
+      } else if(act==="republish") {
+        const posts=data.posts||[]; const q=String(payload.post_title||"").toLowerCase().trim();
+        const post=posts.find(p=>p.id===payload.post_id)||posts.find(p=>(p.title||"").toLowerCase().trim()===q)||posts.find(p=>q&&(p.title||"").toLowerCase().includes(q));
+        if(!post){ addBotMsg(` Couldn't find task "${payload.post_title}".`,"error"); return; }
+        const pj=(v,d)=>{ if(Array.isArray(v)||(v&&typeof v==="object")) return v; try{ return v?JSON.parse(v):d; }catch(_){ return d; } };
+        const all=(Array.isArray(post.platforms)&&post.platforms.length?post.platforms:pj(post.platforms,null)||[post.platform]).filter(Boolean);
+        const done=pj(post.published_platforms,[]);
+        let targets=payload.platform?[String(payload.platform).toLowerCase()]:all.filter(pl=>!done.includes(pl));
+        if(!targets.length){ addBotMsg(` **"${post.title}"** is already live on every platform.`,"success"); return; }
+        if(!post.caption && !post.hashtags){ addBotMsg(` **"${post.title}"** has no caption yet — add one first.`,"error"); return; }
+        const ints=data.integrations||[];
+        let peMap=pj(post.publish_error,{}); if(typeof peMap!=="object"||!peMap) peMap={};
+        let nowDone=[...done]; const ids={...pj(post.platform_post_ids,{})};
+        for(const pl of targets){
+          if(pl==="tiktok"){ addBotMsg(` TikTok needs its privacy options — republish it from the task's page.`,"error"); continue; }
+          const integ=ints.find(x=>x.status==="active"&&x.app_key===pl&&x.client_id===post.client_id)||ints.find(x=>x.status==="active"&&x.app_key===pl&&!x.client_id);
+          if(!integ){ addBotMsg(` No active ${pl} connection for ${post.client_name||"this client"} — reconnect it in Integrations.`,"error"); continue; }
+          try{ const res=await publishPost(post, integ, null); const pid=res.video_id||res.id||res.post_id||res.creation_id; if(pid) ids[pl]=pid; nowDone=[...new Set([...nowDone,pl])]; delete peMap[pl]; addBotMsg(` Republished **"${post.title}"** to ${pl} ✅`,"success"); }
+          catch(e){ peMap[pl]=e.message||"Publish failed"; addBotMsg(` ${pl} failed again: ${e.message||"Publish failed"}`,"error"); }
+        }
+        const patch={published_platforms:JSON.stringify(nowDone), platform_post_ids:JSON.stringify(ids), publish_error:Object.keys(peMap).length?JSON.stringify(peMap):null};
+        if(onDirectAction) await onDirectAction("update_post_fields",{postId:post.id, patch});
       } else if(act==="delegate_to_agent") {
         const ag=String(payload.agent||"").toLowerCase(), task=String(payload.task||"").trim();
         const cl=payload.client_name?resolveEntity(payload.client_name, data.clients||[]):null;
@@ -54546,6 +54568,16 @@ Only use data this user's role can see (sections above are already filtered).`;
         sysPrompt += `\n\nMEMORY: earlier deliveries from Sara/Mai/Yahia are in this conversation — read back through them before saying something was not written. Words like "الخميس" from voice may mean "الخمس" (five); use context.`;
         sysPrompt += `\n\nAI TEAM PICTURES: Sara, Mai, Yahia and you each have a picture in the Agents settings. When the user asks how one of you looks, the picture is attached to their message — describe it warmly and in character; never say there is no picture unless none is attached.`;
         sysPrompt += `\n\nGROUP CHAT: the user can talk to Sara directly by name for creative edits; everything else comes to you. Agent deliveries are read in their own voices. When you hand work to an agent, say who is taking it.`;
+        { const pj=(v,d)=>{ if(Array.isArray(v)||(v&&typeof v==="object")) return v; try{ return v?JSON.parse(v):d; }catch(_){ return d; } };
+          const now=Date.now(), win=21*864e5;
+          const rows=(data.posts||[]).filter(p=>{ const t=Date.parse(p.published_at||p.scheduled_date||""); return t && Math.abs(t-now)<win && ["scheduled","published","client_approval","approved"].includes(p.stage); })
+            .sort((a,b)=>String(a.scheduled_date||"").localeCompare(String(b.scheduled_date||""))).slice(0,80).map(p=>{
+              const all=(Array.isArray(p.platforms)&&p.platforms.length?p.platforms:pj(p.platforms,null)||[p.platform]).filter(Boolean);
+              const done=pj(p.published_platforms,[]); const pe=pj(p.publish_error,{});
+              const failed=p.stage==="published"&&done.length?all.filter(x=>!done.includes(x)):[];
+              const errs=Object.entries(typeof pe==="object"&&pe?pe:{}).map(([pl,e])=>`${pl}: ${typeof e==="string"?e:(e?.error?.message||e?.message||JSON.stringify(e)).slice(0,120)}`);
+              return `- "${p.title}" (${p.client_name||""}) | stage ${p.stage} | scheduled ${p.scheduled_date||"-"} ${p.scheduled_time||""} | published_at ${p.published_at?String(p.published_at).replace("T"," ").slice(0,16):"-"} | platforms ${all.join("/")} | live on ${done.join("/")||"-"}${failed.length?` | ❌ NOT published on ${failed.join("/")}`:""}${errs.length?` | errors: ${errs.join("; ")}`:""}`; });
+          sysPrompt += `\n\n═══ PUBLISHING (exact dates, last/next 3 weeks — authoritative) ═══\n${rows.join("\n")||"none"}\nUse these exact dates. If a platform failed, say which and why. You can republish a failed platform when the user asks: [ACTION:{"action":"republish","post_title":"<exact title>","platform":"instagram|facebook|linkedin|..."}] (omit platform = all failed ones; TikTok must be done from the task page).`; }
         sysPrompt += `\n\n═══ EDIT ANY TASK ═══\nYou can change anything on an existing task/post. Emit: [ACTION:{"action":"update_task","post_title":"<exact task title>","changes":{"description":"brief text","caption":"...","hashtags":"...","text_on_visual":"text written on the design","scheduled_date":"YYYY-MM-DD","scheduled_time":"HH:MM","due_date":"YYYY-MM-DD","platform":"instagram|tiktok|facebook|linkedin|...","post_type":"reel|static|carousel|story|...","priority":"low|medium|high|urgent","assigned_to":"name or email","notes":"...","title":"new title"},"append_to_description":false}] — include only the fields that change. Put scripts, ideas or Sara's work into the task's brief (description) with append_to_description:true, or as a comment with add_comment. Comments are posted under YOUR name (Pro) by default; only when the user explicitly asks to post it under their own name ("باسمي", "from me", "كأني أنا") add "as_agent":"me" to the add_comment action. Never say you can't edit a task.`;
         sysPrompt += `\n\n═══ YOUR AI TEAM — DELEGATE WORK ═══
 You supervise the AI agents and can hand any of them a task. When the user asks you to get an agent to do something (or the best way to help is an agent doing it), emit this action block exactly (the user confirms it, then the agent works and delivers the result in this chat):
