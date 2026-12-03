@@ -2803,7 +2803,7 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
     $lastToolError = null; $apiFailStatus = null; $turnsUsed = 0;
     for ($turn = 0; $turn < 12; $turn++) {
         $turnsUsed++;
-        $payload = ['model' => 'claude-sonnet-5-5', 'max_tokens' => $isAdmin ? 4000 : 900, 'system' => $system, 'messages' => $messages];
+        $payload = ['model' => 'claude-sonnet-5-5', 'max_tokens' => ($isAdmin || $senderRole === 'team:account_director') ? 4000 : 2000, 'system' => $system, 'messages' => $messages];
         if ($tools) $payload['tools'] = $tools;
 
         [$status, $data, $raw] = callClaude($payload);
@@ -2827,6 +2827,7 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                 if (($block['type'] ?? '') === 'text') $textOut .= $block['text'];
             }
             $reply = trim($textOut) ?: null;
+            if ($reply === null && $stop === 'max_tokens') error_log('[askPro] reply hit max_tokens with no text (probably a long tool call)');
             break;
         }
 
