@@ -53563,9 +53563,9 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
       <div style={{fontSize:20,fontWeight:600,color:"var(--text)"}}>{label}</div>
       <div style={{maxWidth:520,minHeight:48,textAlign:"center",fontSize:15,color:"var(--text2)",lineHeight:1.5}} dir="auto">{heard}</div>
       {trace&&<div style={{fontSize:11,color:"var(--text3)",textAlign:"center",lineHeight:1.7,fontFamily:"ui-monospace,Menlo,monospace",maxWidth:560}}>
-        {trace.stt&&<div>🎙 {trace.stt.model}{trace.stt.ms?` · ${(trace.stt.ms/1000).toFixed(1)}s`:""}</div>}
-        {trace.think&&<div>🧠 {trace.think.model} · {(trace.think.ms/1000).toFixed(1)}s{trace.think.calls>1?` (${trace.think.calls} calls)`:""}</div>}
-        {trace.tts&&<div>🔊 {trace.tts.model} · {(trace.tts.ms/1000).toFixed(1)}s to start</div>}
+        {trace.stt&&<div>Hear: {trace.stt.model}{trace.stt.ms?` · ${(trace.stt.ms/1000).toFixed(1)}s`:""}</div>}
+        {trace.think&&<div>Think: {trace.think.model} · {(trace.think.ms/1000).toFixed(1)}s{trace.think.calls>1?` (${trace.think.calls} calls)`:""}</div>}
+        {trace.tts&&<div>Speak: {trace.tts.model} · {(trace.tts.ms/1000).toFixed(1)}s to start</div>}
       </div>}
       <div style={{fontSize:12,color:"var(--text3)",textAlign:"center",maxWidth:360}}>Tap the circle to stop talking, interrupt Pro, or talk again. Say "yes" or "no" to confirm actions.</div>
       </div>
