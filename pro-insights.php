@@ -49,6 +49,17 @@ try {
     foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) { $h = (float)$r['duration_minutes'] / 60; $add($r['logged_by'], null, 'week', $h); if ($r['log_date'] === date('Y-m-d')) $add($r['logged_by'], null, 'today', $h); }
 } catch (Throwable $e) {}
 try { foreach ($pdo->query("SELECT email, name FROM team_members")->fetchAll(PDO::FETCH_ASSOC) as $m) { $k = strtolower($m['email']); if (isset($hours[$k])) $hours[$k]['name'] = $m['name']; } } catch (Throwable $e) {}
+// Every timer entry of the last 7 days (task, start, pause, seconds, running), so Pro can explain any number exactly.
+try {
+    $st = $pdo->query("SELECT user_email, user_name, post_title, date, started_at, paused_at, status, total_seconds FROM time_entries WHERE date >= DATE_FORMAT(CURDATE() - INTERVAL 6 DAY, '%Y-%m-%d') ORDER BY date DESC, started_at");
+    $ent = [];
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        if (!$all && strtolower((string)$r['user_email']) !== $me) continue;
+        $sec = (float)$r['total_seconds']; if ($r['status'] === 'active' && $r['started_at']) { $t = strtotime($r['started_at']); if ($t) $sec += max(0, time() - $t); }
+        $ent[] = ['who' => $r['user_name'] ?: $r['user_email'], 'task' => $r['post_title'], 'date' => $r['date'], 'started' => $r['started_at'] ? substr($r['started_at'], 11, 5) : '', 'paused' => $r['paused_at'] ? substr($r['paused_at'], 11, 5) : '', 'status' => $r['status'], 'minutes' => round($sec / 60)];
+    }
+    $out['timer_entries'] = array_slice($ent, 0, 400);
+} catch (Throwable $e) { $out['timer_entries_error'] = $e->getMessage(); }
 foreach ($hours as $k => $v) { if (!$all && $k !== $me) continue; $out['hours'][] = ['name' => $v['name'], 'hours_today' => round($v['today'], 1), 'hours_last_7_days' => round($v['week'], 1)]; }
 // Mai's daily check-in reports with the account managers (last 7 days) — admin & account leads see all, an AM sees their own.
 try {
