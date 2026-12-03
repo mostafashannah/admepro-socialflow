@@ -51958,7 +51958,8 @@ RULES:
       else if(act==="add_comment") {
         const post = (data.posts||[]).find(p=>p.id===payload.post_id||(p.title||"").toLowerCase().includes((payload.post_title||"").toLowerCase()));
         if(!post) { addBotMsg(" Couldn't find that task.","error"); return; }
-        const commentData = {post_id:post.id,author_name:currentUser?.name,author_email:currentUser?.email,content:payload.comment_text,audience:"internal",created_date:new Date().toISOString()};
+        const _ag=String(payload.as_agent||"pro").toLowerCase(), _asMe=_ag==="me"||_ag==="user", _agName={pro:"Pro",sara:"Sara",mai:"Mai",yahia:"Yahia",nour:"Nour",karim:"Karim"}[_ag]||"Pro";
+        const commentData = {post_id:post.id,author_name:_asMe?currentUser?.name:_agName,author_email:_asMe?currentUser?.email:`${_ag}@ai.socialflow`,content:payload.comment_text,audience:"internal",created_date:new Date().toISOString()};
         if(onDirectAction) await onDirectAction("add_comment", commentData);
         addBotMsg(` Comment added to "${post.title}"!`,"success");
       }
