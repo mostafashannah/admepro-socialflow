@@ -55711,17 +55711,17 @@ function LeadNudges({leads, currentUser, onOpenLead}){
         return (
         <div key={it.key} style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,overflow:"hidden",boxShadow:"0 12px 32px rgba(0,0,0,.18)",animation:"sfNudgeIn .35s cubic-bezier(.2,.8,.2,1)"}}>
           <div style={{height:64,background:`#000 url(/brand/illustrations/banners/${isNew?"banner-welcome":"banner-meeting"}.svg) center/cover`,position:"relative"}}>
-            <span style={{position:"absolute",left:12,bottom:8,background:"#fff",color:"#000",fontSize:11,fontWeight:700,padding:"3px 9px",borderRadius:99}}>{isNew?"ليد جديد متسندلك":"ميعاد متابعة"}</span>
+            <span style={{position:"absolute",left:12,bottom:8,background:"#fff",color:"#000",fontSize:11,fontWeight:700,padding:"3px 9px",borderRadius:99}}>{isNew?"New lead assigned to you":"Follow-up due"}</span>
             <button onClick={()=>later(it)} title="Later" style={{position:"absolute",right:8,top:8,width:26,height:26,borderRadius:"50%",border:"none",background:"rgba(255,255,255,.9)",cursor:"pointer",fontSize:13}}>✕</button>
           </div>
-          <div style={{padding:"12px 14px 14px"}} dir="auto">
+          <div style={{padding:"12px 14px 14px"}}>
             <div style={{fontWeight:700,fontSize:15,color:"var(--text)"}}>{l.name||l.phone||"Lead"}</div>
-            <div style={{fontSize:12,color:"var(--text2)",marginTop:2}}>{[l.client_name,l.source,isNew?"":`متابعة: ${String(l.followup_date||"").replace("T"," ").slice(0,16)}`].filter(Boolean).join(" · ")}</div>
+            <div style={{fontSize:12,color:"var(--text2)",marginTop:2}}>{[l.client_name,l.source,isNew?"":`Follow-up: ${String(l.followup_date||"").replace("T"," ").slice(0,16)}`].filter(Boolean).join(" · ")}</div>
             <div style={{display:"flex",gap:6,marginTop:12}}>
-              {l.phone&&<a href={`tel:${tel(l.phone)}`} onClick={()=>act(it)} style={{flex:1,textAlign:"center",padding:"8px 0",borderRadius:10,background:"#000",color:"#fff",fontSize:13,fontWeight:600,textDecoration:"none"}}>📞 اتصل</a>}
-              {l.phone&&<a href={`https://wa.me/${wa(l.phone)}`} target="_blank" rel="noreferrer" onClick={()=>act(it)} style={{flex:1,textAlign:"center",padding:"8px 0",borderRadius:10,background:"#05944F",color:"#fff",fontSize:13,fontWeight:600,textDecoration:"none"}}>💬 رسالة</a>}
-              <button onClick={()=>{ act(it); onOpenLead&&onOpenLead(l); }} style={{flex:1,padding:"8px 0",borderRadius:10,border:"1px solid var(--border)",background:"transparent",color:"var(--text)",fontSize:13,fontWeight:600,cursor:"pointer"}}>افتح</button>
-              <button onClick={()=>later(it)} style={{flex:1,padding:"8px 0",borderRadius:10,border:"1px solid var(--border)",background:"transparent",color:"var(--text2)",fontSize:13,cursor:"pointer"}}>بعدين</button>
+              {l.phone&&<a href={`tel:${tel(l.phone)}`} onClick={()=>act(it)} style={{flex:1,textAlign:"center",padding:"8px 0",borderRadius:10,background:"#000",color:"#fff",fontSize:13,fontWeight:600,textDecoration:"none"}}>📞 Call</a>}
+              {l.phone&&<a href={`https://wa.me/${wa(l.phone)}`} target="_blank" rel="noreferrer" onClick={()=>act(it)} style={{flex:1,textAlign:"center",padding:"8px 0",borderRadius:10,background:"#05944F",color:"#fff",fontSize:13,fontWeight:600,textDecoration:"none"}}>💬 Message</a>}
+              <button onClick={()=>{ act(it); onOpenLead&&onOpenLead(l); }} style={{flex:1,padding:"8px 0",borderRadius:10,border:"1px solid var(--border)",background:"transparent",color:"var(--text)",fontSize:13,fontWeight:600,cursor:"pointer"}}>Open</button>
+              <button onClick={()=>later(it)} style={{flex:1,padding:"8px 0",borderRadius:10,border:"1px solid var(--border)",background:"transparent",color:"var(--text2)",fontSize:13,cursor:"pointer"}}>Later</button>
             </div>
           </div>
         </div>); })}
