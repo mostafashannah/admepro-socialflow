@@ -53496,10 +53496,14 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     }).catch(()=>{});
     return ()=>{ dead=true; cancelAnimationFrame(raf); try{ctx&&ctx.close();}catch(e){} };
   },[]);
+  // Follow new messages only when the user is already at the bottom — so they can scroll up and read.
+  const vcRef=useRef(null), vcAtBottom=useRef(true);
+  const _vcLen=(messages||[]).length, _vcLast=String((messages||[]).slice(-1)[0]?.content||"").length;
+  useEffect(()=>{ const el=vcRef.current; if(el&&vcAtBottom.current) el.scrollTop=el.scrollHeight; },[_vcLen,_vcLast]);
   const label=sleeping?(langRef.current.startsWith("ar")?"نايم… قول «يا برو» عشان أصحى":"Sleeping… say “Hey Pro” to wake me"):{listening:(lang.startsWith("ar")?"أنا سامعك…":"Listening…"),thinking:"Thinking…",speaking:"Speaking…",idle:"Tap to talk"}[phase];
   return ReactDOM.createPortal(
     <div className="sf-voice-wrap" style={{position:"fixed",inset:0,zIndex:9999,background:"var(--bg)",display:"flex"}}>
-      <div className="sf-voice-chat" ref={el=>{ if(el) el.scrollTop=el.scrollHeight; }} style={{flex:1,overflowY:"auto",padding:"calc(env(safe-area-inset-top) + 70px) 20px 20px",borderRight:"1px solid var(--border)"}}>
+      <div className="sf-voice-chat" ref={vcRef} onScroll={e=>{ const el=e.currentTarget; vcAtBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<80; }} style={{flex:1,overflowY:"auto",padding:"calc(env(safe-area-inset-top) + 70px) 20px 20px",borderRight:"1px solid var(--border)"}}>
         {(messages||[]).filter(m=>m.role==="user"||m.role==="bot"||m.role==="assistant").slice(-30).map((m,ix)=>(
           <div key={m.id||ix} dir="auto" style={{display:"flex",justifyContent:m.role==="user"?"flex-end":"flex-start",margin:"8px 0"}}>
             <div style={{maxWidth:"85%",padding:m.role==="user"?"10px 14px":"4px 2px",borderRadius:16,background:m.role==="user"?"var(--border)":"transparent",color:"var(--text)",fontSize:14,lineHeight:1.6,whiteSpace:"pre-wrap"}}>{m.role!=="user"&&m.agent&&PRO_AGENTS[m.agent]?<div style={{fontSize:11,fontWeight:700,color:PRO_AGENTS[m.agent].color,marginBottom:2}}>{PRO_AGENTS[m.agent].name}</div>:null}{String(m.content||"").replace(/\[ACTION:[\s\S]*?\]\s*$/,"").replace(/[*_#`]/g,"").slice(0,60000)}{m.pendingAction?<div style={{marginTop:6,fontSize:12,color:"var(--text3)"}}>⏳ {langRef.current.startsWith("ar")?"قول أيوه أو لا":"Say yes or no"}</div>:null}</div>
@@ -55720,10 +55724,10 @@ function NotifBell({notifications,currentUser,onNavigate,circle}) {
 // Split an agent delivery into one comment per idea ("💬 تعليق 1", "Comment 2", "الحلقة 3", "Episode 4" or --- separators). Text is kept verbatim.
 function sfSplitIdeaBlocks(text){
   const t=String(text||"").trim(); if(!t) return [];
-  const parts=t.split(/\n(?=\s*(?:💬|#+\s*)?\s*(?:تعليق|Comment|الحلقة|Episode|الفكرة|Idea)\s*\d+)/i).map(x=>x.replace(/^\s*-{3,}\s*$/gm,"").trim()).filter(Boolean);
+  const parts=t.split(/\n(?=[\s*_>#]*(?:💬)?[\s*_]*(?:تعليق|Comment|الحلقة|Episode|الفكرة|Idea)\s*\d+)/i).map(x=>x.replace(/^\s*-{3,}\s*$/gm,"").trim()).filter(Boolean);
   if(parts.length<2) return [t];
   // keep the intro notes with the first idea
-  const first=/^(?:💬|#+\s*)?\s*(?:تعليق|Comment|الحلقة|Episode|الفكرة|Idea)\s*\d+/i.test(parts[0])?null:parts.shift();
+  const first=/^[\s*_>#]*(?:💬)?[\s*_]*(?:تعليق|Comment|الحلقة|Episode|الفكرة|Idea)\s*\d+/i.test(parts[0])?null:parts.shift();
   if(first&&parts.length) parts[0]=first+"\n\n"+parts[0];
   return parts;
 }
