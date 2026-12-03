@@ -50534,7 +50534,7 @@ ${(data.appSettings.pro_custom_instructions||"").trim()}
 1. ANSWER EVERYTHING directly. If asked "what tasks are overdue?" — list them. If asked "how many clients?" — tell them. Use the live data above.
 2. NEVER say "go to the tasks page", "navigate to clients", "visit the dashboard", "click on X panel". Do it or answer it HERE.
 3. When user asks you to CREATE, UPDATE, or DELETE something — respond naturally AND append one OR MORE action blocks at the very end. For multi-step requests (e.g. "create 3 tasks", "add a client and 2 projects"), append a separate [ACTION:{...}] block for EACH step on its own line — they will be executed in order after one confirmation.
-   [ACTION:{"action":"create_task","title":"...","client_name":"...","platform":"instagram","priority":"medium","stage":"planning","assigned_to":"email","scheduled_date":"YYYY-MM-DD"}]
+   [ACTION:{"action":"create_task","title":"...","client_name":"...","project_name":"(optional — exact project of that client, e.g. December plan)","description":"full brief","platform":"instagram","priority":"medium","stage":"planning","assigned_to":"email","scheduled_date":"YYYY-MM-DD"}]
    [ACTION:{"action":"create_project","title":"...","client_name":"...","description":"...","platforms":["instagram"]}]
    [ACTION:{"action":"create_client","name":"...","email":"...","industry":"...","platforms":["instagram"],"brief":"any tone/audience/products/goals/preferences the user shared about this client — write it as a short paragraph, omit the field entirely if nothing was shared"}]
    [ACTION:{"action":"update_client","client_name":"...","add_platforms":["tiktok"],"industry":"...","email":"...","phone":"..."}]
@@ -51842,7 +51842,7 @@ ACTIVE PROJECTS:
 ${projects||"none"}
 
 SUPPORTED ACTIONS (return as "action" field):
-- create_task: {title, description, project_id, client_id, client_name, platform, post_type, stage, priority, assigned_to, scheduled_date}
+- create_task: {title, description, project_name, project_id, client_id, client_name, platform, post_type, stage, priority, assigned_to, scheduled_date}
 - create_project: {title, client_id, client_name, description, project_type, platforms, start_date, end_date, status}
 - create_client: {name, email, phone, industry, platforms, status, brief} — brief: any tone/audience/products/goals/preferences shared about the client, omit if none
 - create_lead: {name, email, company, source, status, notes}
@@ -53883,7 +53883,7 @@ AVAILABLE CLIENTS:\n${clients||"none"}
 AVAILABLE TEAM MEMBERS:\n${team||"none"}
 ACTIVE PROJECTS:\n${projects||"none"}
 SUPPORTED ACTIONS (return as "action" field):
-- create_task: {title, description, project_id, client_id, client_name, platform, post_type, stage, priority, assigned_to, scheduled_date}
+- create_task: {title, description, project_name, project_id, client_id, client_name, platform, post_type, stage, priority, assigned_to, scheduled_date}
 - create_project: {title, client_id, client_name, description, project_type, platforms, start_date, end_date, status}
 - create_client: {name, email, phone, industry, platforms, status, brief} — brief: any tone/audience/products/goals/preferences shared about the client, omit if none
 - create_lead: {name, email, company, source, status, notes}
@@ -53918,7 +53918,9 @@ RULES:
       const act = _known.find(k=>_norm(k)===_norm(payload.action)) || payload.action;
       if(act==="create_task") {
         const client = resolveEntity(payload.client_name, data.clients) || resolveEntity(payload.client_name, session?.clients||[]);
-        const project = resolveEntity(payload.client_name, session?.projects||[], "client_name") || resolveEntity(payload.client_name, data.projects, "client_name");
+        const _cProjs=[...(data.projects||[]),...(session?.projects||[])].filter(p=>!client||p.client_id===client.id||String(p.client_name||"").toLowerCase()===String(client.name||"").toLowerCase());
+        const _pn=String(payload.project_name||"").toLowerCase().trim();
+        const project = (payload.project_id&&_cProjs.find(p=>p.id===payload.project_id)) || (_pn&&(_cProjs.find(p=>String(p.name||"").toLowerCase().trim()===_pn)||_cProjs.find(p=>String(p.name||"").toLowerCase().includes(_pn)))) || resolveEntity(payload.client_name, session?.projects||[], "client_name") || resolveEntity(payload.client_name, data.projects, "client_name");
         const taskData = {
           title: payload.title||"New Task",
           // Keep the idea with the task: if Pro proposed it, its pitch becomes the brief (so anyone — and Pro later — knows where it came from).
