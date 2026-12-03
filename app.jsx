@@ -4457,8 +4457,24 @@ function sfAgentPhoto(key){ const c=window.__SF_AI_AGENTS||{}; const map={pro:"p
 function sfAgentPhotoBlocks(text, onlyKey){ const t=String(text||""); const asksLook=/شكل|صورت|صورة|ملامح|look|photo|picture|avatar|بتبان|عامل[ةه]? إزاي/i.test(t); if(!asksLook) return [];
   const names={pro:/pro|برو/i,sara:/سارة|ساره|sara/i,yahia:/يحيى|يحيي|yahia/i,mai:/(^|\s)(مي|mai)(\s|$)/i,nour:/نور|nour/i,karim:/كريم|karim/i};
   let keys=onlyKey?[onlyKey]:Object.keys(names).filter(k=>names[k].test(t)); if(!keys.length) keys=["pro","sara","mai","yahia"]; // "شكلك عامل إزاي" with no name: show the team const out=[];
-  keys.forEach(k=>{ const u=sfAgentPhoto(k); if(u){ out.push({type:"text",text:`[This is ${k==="pro"?"Pro":k[0].toUpperCase()+k.slice(1)}'s own picture from the Agents settings]`}); out.push({type:"image",source:{type:"url",url:u}}); } });
+  keys.forEach(k=>{ const u=sfAgentPhoto(k); if(u){ out.push({type:"text",text:`[This is ${k==="pro"?"Pro":k[0].toUpperCase()+k.slice(1)}'s own picture from the Agents settings]`}); out.push({type:"image",_url:u}); } });
   return out; }
+// Turn picture links into embedded images (the AI can't open private links); drop any that fail. Max 5s.
+async function sfResolvePhotoBlocks(blocks){
+  const out=[];
+  for(const b of (blocks||[])){
+    if(b.type!=="image"||!b._url){ out.push(b); continue; }
+    try{
+      const ctl=new AbortController(); const tm=setTimeout(()=>ctl.abort(),5000);
+      const r=await fetch(b._url,{signal:ctl.signal}); clearTimeout(tm); if(!r.ok) throw 0;
+      const blob=await r.blob(); const mt=(blob.type||"").toLowerCase();
+      if(!/^image\/(jpeg|png|gif|webp)$/.test(mt) || blob.size>4.5e6) throw 0;
+      const data=await new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.onerror=rej; fr.readAsDataURL(blob); });
+      out.push({type:"image",source:{type:"base64",media_type:mt,data}});
+    }catch(_){ if(out.length && out[out.length-1].type==="text" && /own picture/.test(out[out.length-1].text)) out.pop(); }
+  }
+  return out;
+}
 function commentAvatarUrl(comment, team) {
   const email = (comment?.author_email||"").toLowerCase();
   if(!email) return "";
@@ -53357,6 +53373,10 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     }
   };
   const awaitReply=async(t)=>{
+    // Same sentence twice within 10s (iPhone sometimes fires recognition twice) → send once.
+    const norm=String(t).replace(/[^\p{L}\p{N}]/gu,"").toLowerCase().replace(/system/g,"سيستم");
+    const prev=window.__sfVoiceLastSent||{}; if(prev.n===norm && Date.now()-prev.at<10000){ return; }
+    window.__sfVoiceLastSent={n:norm,at:Date.now()};
     lastBotRef.current="__direct__";
     try{ await sendRef.current(t); }catch(e){}
     if(!aliveRef.current||phaseRef.current!=="thinking") return;
@@ -54297,10 +54317,11 @@ RULES:
             karim:"You are Karim, the agency's AI Sales Agent: energetic and practical about prospects, outreach and closing."};
           const hist=messages.filter(m=>!/^\s*(Running \d+ steps|Step \d+\/|All \d+ steps|Done\. |Comment added|Handing this to)/.test(String(m.content||""))).slice(-24).map(m=>`${m.role==="user"?(currentUser?.name||"User"):(m.agent?PRO_AGENTS[m.agent]?.name:"Pro")}: ${String(m.content||"").replace(/\[ACTION:[\s\S]*$/,"").slice(0,m.agent?9000:1500)}`).join("\n\n");
           const sys=`${personas[who]}\n\nYou are in a group chat with ${currentUser?.name||"the team"} and Pro (your supervisor). ${currentUser?.name||"They"} is now talking to YOU directly. Reply as ${A.name}, in their language (Egyptian Arabic if they write Arabic), natural and human, with your own personality. Do the work if asked (write it fully). You can WRITE ON TASKS yourself: to save content onto a task add at the end [ACTION:{"action":"update_task","post_title":"<exact task title>","changes":{"description":"brief","caption":"caption","text_on_visual":"text on the design","hashtags":"#..."},"append_to_description":true}] (only the fields you fill) and/or [ACTION:{"action":"add_comment","post_title":"<exact task title>","comment_text":"..."}]. Do it when asked to add/put/save something on a task. Task titles you can use: ${(data.posts||[]).filter(p=>!["published","rejected","cancelled"].includes(p.stage)).slice(0,60).map(p=>p.title).join(" | ")} ${window.__sfVoiceModeOn?"This is a voice conversation: keep it to 2-4 spoken sentences unless they ask for a full piece; no markdown.":"Use light markdown."}\nToday (Cairo): ${new Date().toLocaleString("en-GB",{timeZone:"Africa/Cairo"})}\n\n═══ EVERYTHING YOU AND THE AI TEAM ALREADY DELIVERED IN THIS CHAT (complete — reuse it exactly, never say you can\x27t see it) ═══\n${(()=>{ let w=messages.filter(m=>m.role!=="user"&&(m.agent||/^\*\*(Sara|Mai|Yahia)[^*]*\*\*/.test(String(m.content||"")))).map(m=>String(m.content||"").replace(/\[ACTION:[\s\S]*$/,"").slice(0,9000)).join("\n\n-----\n\n"); return w.length>45000?"…\n"+w.slice(-45000):(w||"(nothing yet)"); })()}\n\nRecent conversation:\n${hist}`;
-          const _pics=sfAgentPhotoBlocks(t.replace(/سارة|ساره|sara/ig," ")+" سارة", "sara");
+          const _pics=await sfResolvePhotoBlocks(sfAgentPhotoBlocks(t, "sara"));
           let raw="", _m=[{role:"user",content:_pics.length?[{type:"text",text:t},..._pics]:t}];
           for(let part=0; part<4; part++){
-            const {d}=await callProModel(m=>({model:m, max_tokens:window.__sfVoiceModeOn?3000:12000, system:sys, messages:_m}), getAIPrefs());
+            let d; try{ ({d}=await callProModel(m=>({model:m, max_tokens:window.__sfVoiceModeOn?3000:12000, system:sys, messages:_m}), getAIPrefs())); }
+            catch(pe){ if(!_pics.length) throw pe; _m=_m.map(x=>({...x,content:Array.isArray(x.content)?t:x.content})); ({d}=await callProModel(m=>({model:m, max_tokens:window.__sfVoiceModeOn?3000:12000, system:sys, messages:_m}), getAIPrefs())); }
             raw+=(d.content?.map(b2=>b2.text||"").join("")||"");
             if(d.stop_reason!=="max_tokens") break;
             _m=[{role:"user",content:_pics.length?[{type:"text",text:t},..._pics]:t},{role:"assistant",content:raw},{role:"user",content:"Continue exactly where you stopped — no repetition."}];
@@ -54434,7 +54455,7 @@ RULES:
     const toBlock = (a) => a.kind==="image"
       ? {type:"image", source:{type:"base64", media_type:a.mediaType||"image/jpeg", data:a.base64}}
       : {type:"document", source:{type:"base64", media_type:"application/pdf", data:a.base64}};
-    const visionBlocks = [...pendingAttachments.filter(a=>(a.kind==="image"||a.kind==="pdf") && a.base64).map(toBlock), ...sfAgentPhotoBlocks(userMsg)];
+    const visionBlocks = [...pendingAttachments.filter(a=>(a.kind==="image"||a.kind==="pdf") && a.base64).map(toBlock), ...(await sfResolvePhotoBlocks(sfAgentPhotoBlocks(userMsg)))];
     const textAttachmentsInline = pendingAttachments
       .filter(a=>a.kind==="text")
       .map(a=>`\n\n[Attached file: ${a.name}]\n${a.text}`).join("");
