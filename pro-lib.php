@@ -2475,6 +2475,7 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                 $system .= "\n\nPUBLISHING (exact dates, last/next 3 weeks — authoritative):\n" . (implode("\n", $lines) ?: 'none') . "\nIf a platform failed, say which and why. Republish only when asked (tool republish_failed).";
             } catch (Throwable $e) {}
         }
+        if ($isTeam) $system .= "\n\nHOW WORKING HOURS ARE COUNTED (fact, use it): hours come from the TASK TIMER, not attendance. Each task has a timer (time_entries). The server starts a person's timer BY ITSELF when the task's timeline slot begins (slot = due time minus the task's estimated minutes, working hours 11:00–23:00) and pauses it when the slot ends or the task moves on (auto-timer-cron). People can also start/pause it by hand, and log time manually (time_logs). So low hours usually mean: the task has no due time or estimate (then it is NOT auto-timed), the person paused it, or worked outside their slot — not necessarily idle. Attendance (check-in/out) is separate and is not counted as working hours.";
         // Team roster with Active / Not active (same rule as in-app Pro): payroll and workload count ACTIVE members only.
         if ($isTeam) {
             try {
