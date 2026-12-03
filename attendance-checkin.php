@@ -1,0 +1,109 @@
+<?php
+// SocialFlow check-in. Only RECORDS attendance (check_in / check_out / status present|wfh) into attendance_records,
+// exactly like the sheet import does — all attendance rules (late, deductions, weekends, credits) stay untouched.
+//   GET                          → my status today (enabled? checked in? at office? ask "still there?")
+//   POST {action:"checkin", mode:"office"|"wfh"|"outside", note, lat, lng}
+//   POST {action:"seen"}         → I'm active in the app (last seen)
+//   POST {action:"still"}        → "Yes, still working" (asked again in 15 min)
+//   POST {action:"checkout"}
+//   POST {action:"anchor", key}  → the office computer reports its IP (learns the changing provider IP)
+//   POST {action:"register_anchor"} (admin) → returns a key for this computer
+//   POST {action:"set_cfg", ...}  (admin) → fixed IPs, office location, members
+require_once 'config.php';
+require_once __DIR__ . '/auth-lib.php';
+header('Content-Type: application/json');
+$a = authResolve();
+if (!$a || $a['kind'] !== 'session' || ($a['session']['user_type'] ?? '') !== 'team') { http_response_code(401); echo '{"error":"auth"}'; exit; }
+$pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$tz = new DateTimeZone('Africa/Cairo'); $now = new DateTime('now', $tz); $today = $now->format('Y-m-d'); $hm = $now->format('H:i');
+$role = $a['session']['role'] ?? ''; $email = strtolower((string)($a['session']['email'] ?? ''));
+function out($x) { echo json_encode($x, JSON_UNESCAPED_UNICODE); exit; }
+function cfg(PDO $pdo, $k, $def = null) { try { $s = $pdo->prepare("SELECT v FROM sf_attendance_cfg WHERE k = ?"); $s->execute([$k]); $v = $s->fetchColumn(); return $v === false ? $def : $v; } catch (Throwable $e) { return $def; } }
+function setcfg(PDO $pdo, $k, $v) { $pdo->prepare("INSERT INTO sf_attendance_cfg (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)")->execute([$k, $v]); }
+$ip = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ($_SERVER['REMOTE_ADDR'] ?? ''));
+$ip = trim(explode(',', $ip)[0]);
+$in = $_SERVER['REQUEST_METHOD'] === 'POST' ? (json_decode(file_get_contents('php://input'), true) ?: []) : [];
+$act = $in['action'] ?? 'status';
+
+// ── office computer (Eyad's iMac) and admin settings ──
+if ($act === 'anchor') {
+    $key = (string)($in['key'] ?? ''); $h = cfg($pdo, 'anchor_key_hash', '');
+    if (!$h || !hash_equals($h, hash('sha256', $key))) out(['error' => 'not the office computer']);
+    $pdo->prepare("INSERT INTO sf_office_ips (ip, source) VALUES (?, 'anchor') ON DUPLICATE KEY UPDATE last_seen = CURRENT_TIMESTAMP")->execute([$ip]);
+    out(['ok' => true, 'ip' => $ip]);
+}
+if ($act === 'register_anchor' || $act === 'set_cfg' || $act === 'cfg') {
+    if ($role !== 'admin') out(['error' => 'admin only']);
+    if ($act === 'register_anchor') {
+        $key = bin2hex(random_bytes(24)); setcfg($pdo, 'anchor_key_hash', hash('sha256', $key));
+        $pdo->prepare("INSERT INTO sf_office_ips (ip, source) VALUES (?, 'anchor') ON DUPLICATE KEY UPDATE last_seen = CURRENT_TIMESTAMP")->execute([$ip]);
+        out(['ok' => true, 'key' => $key, 'ip' => $ip]);
+    }
+    if ($act === 'set_cfg') {
+        if (isset($in['fixed_ips'])) {
+            $pdo->exec("DELETE FROM sf_office_ips WHERE source = 'fixed'");
+            foreach (preg_split('/[\s,]+/', (string)$in['fixed_ips']) as $f) if (filter_var($f, FILTER_VALIDATE_IP)) $pdo->prepare("INSERT INTO sf_office_ips (ip, source) VALUES (?, 'fixed') ON DUPLICATE KEY UPDATE source = 'fixed'")->execute([$f]);
+        }
+        if (isset($in['office'])) setcfg($pdo, 'office', json_encode(['lat' => (float)$in['office']['lat'], 'lng' => (float)$in['office']['lng'], 'radius' => (int)($in['office']['radius'] ?? 150)]));
+        if (isset($in['members']) && is_array($in['members'])) setcfg($pdo, 'members', json_encode(array_values(array_map('strtolower', $in['members']))));
+    }
+    out(['ips' => $pdo->query("SELECT ip, source, last_seen FROM sf_office_ips ORDER BY source, last_seen DESC")->fetchAll(PDO::FETCH_ASSOC),
+         'office' => json_decode((string)cfg($pdo, 'office', '{}'), true), 'members' => json_decode((string)cfg($pdo, 'members', '[]'), true), 'my_ip' => $ip]);
+}
+
+// ── who uses SocialFlow check-in (the rest stay on the sheet) ──
+$members = json_decode((string)cfg($pdo, 'members', '[]'), true) ?: [];
+if (!in_array($email, $members, true)) out(['enabled' => false]);
+$st = $pdo->prepare("SELECT id, name FROM team_members WHERE LOWER(email) = ? LIMIT 1"); $st->execute([$email]); $me = $st->fetch(PDO::FETCH_ASSOC);
+if (!$me) out(['enabled' => false]);
+
+// working day? uses the SAME weekend/holiday settings as the sheet import (rules untouched)
+$rules = []; try { $r = $pdo->query("SELECT attendance_rules FROM app_settings LIMIT 1")->fetchColumn(); $rules = $r ? (json_decode($r, true) ?: []) : []; } catch (Throwable $e) {}
+$weekend = $rules['weekendDays'] ?? [5, 6];   // JS day numbers: 5 = Friday, 6 = Saturday
+$dow = (int)$now->format('w');
+$holidays = array_map(fn($h) => is_array($h) ? ($h['date'] ?? '') : $h, $rules['holidays'] ?? []);
+$workday = !in_array($dow, array_map('intval', (array)$weekend), true) && !in_array($today, $holidays, true);
+
+// at the office? office IP list (fixed + learned from the office computer in the last 14 days) OR GPS inside the radius
+$officeIp = false;
+try { $q = $pdo->prepare("SELECT COUNT(*) FROM sf_office_ips WHERE ip = ? AND (source = 'fixed' OR last_seen >= NOW() - INTERVAL 14 DAY)"); $q->execute([$ip]); $officeIp = (int)$q->fetchColumn() > 0; } catch (Throwable $e) {}
+$office = json_decode((string)cfg($pdo, 'office', '{}'), true) ?: [];
+$inGps = false;
+if (isset($in['lat'], $in['lng']) && !empty($office['lat'])) {
+    $R = 6371000; $dLat = deg2rad($in['lat'] - $office['lat']); $dLng = deg2rad($in['lng'] - $office['lng']);
+    $h = sin($dLat / 2) ** 2 + cos(deg2rad($office['lat'])) * cos(deg2rad((float)$in['lat'])) * sin($dLng / 2) ** 2;
+    $inGps = 2 * $R * asin(min(1, sqrt($h))) <= (int)($office['radius'] ?? 150);
+}
+$atOffice = $officeIp || $inGps;
+
+$rec = $pdo->prepare("SELECT id, status, check_in, check_out, note FROM attendance_records WHERE team_member_id = ? AND work_date = ? LIMIT 1");
+$rec->execute([$me['id'], $today]); $row = $rec->fetch(PDO::FETCH_ASSOC) ?: null;
+$touch = function () use ($pdo, $me, $today, $ip) { $pdo->prepare("INSERT INTO sf_attendance_live (team_member_id, work_date, last_seen, last_ip) VALUES (?, ?, NOW(), ?) ON DUPLICATE KEY UPDATE last_seen = NOW(), last_ip = VALUES(last_ip)")->execute([$me['id'], $today, $ip]); };
+
+if ($act === 'checkin') {
+    if ($row && $row['check_in']) out(['ok' => true, 'already' => true, 'check_in' => $row['check_in']]);
+    $mode = in_array($in['mode'] ?? '', ['office', 'wfh', 'outside'], true) ? $in['mode'] : 'office';
+    if ($mode === 'office' && !$atOffice) out(['need_choice' => true]);          // not at the office → ask WFH / outside
+    $status = $mode === 'wfh' ? 'wfh' : 'present';
+    $note = 'SocialFlow check-in · ' . ($mode === 'office' ? 'office (' . ($officeIp ? 'office network' : 'location') . ')' : ($mode === 'wfh' ? 'WFH' : 'working outside')) . (trim((string)($in['note'] ?? '')) !== '' ? ' — ' . mb_substr(trim($in['note']), 0, 200) : '');
+    if ($row) $pdo->prepare("UPDATE attendance_records SET check_in = ?, status = ?, note = ? WHERE id = ?")->execute([$hm, $status, $note, $row['id']]);
+    else $pdo->prepare("INSERT INTO attendance_records (id, team_member_id, member_name, work_date, status, check_in, note) VALUES (UUID(), ?, ?, ?, ?, ?, ?)")->execute([$me['id'], $me['name'], $today, $status, $hm, $note]);
+    $touch(); out(['ok' => true, 'check_in' => $hm, 'mode' => $mode]);
+}
+if ($act === 'checkout') {
+    if (!$row || !$row['check_in']) out(['error' => 'not checked in']);
+    $pdo->prepare("UPDATE attendance_records SET check_out = ? WHERE id = ?")->execute([$hm, $row['id']]);
+    out(['ok' => true, 'check_out' => $hm]);
+}
+if ($act === 'seen') { $touch(); }
+if ($act === 'still') { $touch(); $pdo->prepare("UPDATE sf_attendance_live SET still_asked_at = NOW() WHERE team_member_id = ? AND work_date = ?")->execute([$me['id'], $today]); out(['ok' => true]); }
+
+// status
+$askStill = false;
+$stillFrom = (string)cfg($pdo, 'still_from', '18:00');
+if ($row && $row['check_in'] && !$row['check_out'] && $hm >= $stillFrom) {
+    $l = $pdo->prepare("SELECT still_asked_at FROM sf_attendance_live WHERE team_member_id = ? AND work_date = ?"); $l->execute([$me['id'], $today]);
+    $last = $l->fetchColumn(); $askStill = !$last || (time() - strtotime($last)) >= 15 * 60;
+}
+out(['enabled' => true, 'workday' => $workday, 'now' => $hm, 'at_office' => $atOffice, 'office_set' => !empty($office['lat']),
+     'checked_in' => (bool)($row['check_in'] ?? null), 'check_in' => $row['check_in'] ?? null, 'check_out' => $row['check_out'] ?? null, 'ask_still' => $askStill]);

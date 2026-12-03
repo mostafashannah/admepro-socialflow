@@ -55728,6 +55728,59 @@ function LeadNudges({leads, currentUser, onOpenLead}){
     </div>, document.body);
 }
 
+// SocialFlow check-in (test group only — the server decides who is enabled). Records attendance only; rules untouched.
+function AttendanceGate({currentUser}){
+  const URL_=window.location.origin+"/attendance-checkin.php";
+  const [s,setS]=useState(null), [choice,setChoice]=useState(false), [note,setNote]=useState(""), [busy,setBusy]=useState(false), [msg,setMsg]=useState("");
+  const [admin,setAdmin]=useState(()=>window.location.hash==="#checkin-settings"), [cfg,setCfg]=useState(null), [ips,setIps]=useState(""), [loc,setLoc]=useState("");
+  const post=async(b)=>{ const r=await fetch(URL_,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}); return r.json(); };
+  const load=async()=>{ try{ const r=await fetch(URL_); setS(await r.json()); }catch(_){} };
+  useEffect(()=>{ load(); const t=setInterval(load,60000); const p=setInterval(()=>{ post({action:"seen"}).catch(()=>{}); },5*60000);
+    const ak=(()=>{ try{ return localStorage.getItem("sf_office_anchor"); }catch(_){ return null; } })();
+    const ping=()=>ak&&post({action:"anchor",key:ak}).catch(()=>{}); ping(); const a=setInterval(ping,10*60000);
+    const h=()=>setAdmin(window.location.hash==="#checkin-settings"); window.addEventListener("hashchange",h);
+    return ()=>{ clearInterval(t); clearInterval(p); clearInterval(a); window.removeEventListener("hashchange",h); }; },[]);
+  useEffect(()=>{ if(admin&&currentUser?.role==="admin") post({action:"cfg"}).then(c=>{ setCfg(c); setIps((c.ips||[]).filter(x=>x.source==="fixed").map(x=>x.ip).join(", ")); setLoc(c.office?.lat?`${c.office.lat}, ${c.office.lng}`:""); }); },[admin]);
+  const gps=()=>new Promise(res=>{ if(!navigator.geolocation) return res({}); navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lng:p.coords.longitude}),()=>res({}),{timeout:8000,enableHighAccuracy:true}); });
+  const checkin=async(mode)=>{ setBusy(true); setMsg(""); try{ const g=mode==="office"?await gps():{}; const r=await post({action:"checkin",mode,note,...g});
+    if(r.need_choice) setChoice(true); else if(r.ok){ setChoice(false); setNote(""); await load(); } else setMsg(r.error||"Error"); }catch(_){ setMsg("Network error"); } setBusy(false); };
+  const card={position:"fixed",inset:0,zIndex:9999,background:"rgba(0,0,0,.55)",display:"flex",alignItems:"center",justifyContent:"center",padding:16};
+  const box={background:"var(--surface)",color:"var(--text)",borderRadius:18,padding:22,width:380,maxWidth:"100%",boxShadow:"0 20px 50px rgba(0,0,0,.3)"};
+  const btn=(bg,fg="#fff")=>({padding:"11px 0",borderRadius:12,border:bg==="transparent"?"1px solid var(--border)":"none",background:bg,color:fg,fontWeight:700,fontSize:14,cursor:"pointer",flex:1});
+  if(admin&&currentUser?.role==="admin") return ReactDOM.createPortal(<div style={card}><div style={{...box,width:460}}>
+    <div style={{fontWeight:800,fontSize:17,marginBottom:4}}>SocialFlow check-in settings</div>
+    <div style={{fontSize:12,color:"var(--text2)",marginBottom:14}}>Your IP now: {cfg?.my_ip||"…"} · Test members: {(cfg?.members||[]).length}</div>
+    <label style={{fontSize:12,fontWeight:600}}>Office fixed IPs</label>
+    <input value={ips} onChange={e=>setIps(e.target.value)} style={{width:"100%",padding:9,borderRadius:10,border:"1px solid var(--border)",margin:"4px 0 10px",background:"var(--bg)",color:"var(--text)"}}/>
+    <label style={{fontSize:12,fontWeight:600}}>Office location (lat, lng — from Google Maps)</label>
+    <input value={loc} onChange={e=>setLoc(e.target.value)} placeholder="30.05, 31.23" style={{width:"100%",padding:9,borderRadius:10,border:"1px solid var(--border)",margin:"4px 0 10px",background:"var(--bg)",color:"var(--text)"}}/>
+    <div style={{fontSize:12,color:"var(--text2)",marginBottom:12}}>Learned office IPs: {(cfg?.ips||[]).filter(x=>x.source==="anchor").map(x=>x.ip).join(", ")||"none yet"}</div>
+    <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+      <button style={btn("#000")} onClick={async()=>{ const [la,ln]=loc.split(",").map(x=>parseFloat(x)); const b={action:"set_cfg",fixed_ips:ips}; if(la&&ln) b.office={lat:la,lng:ln,radius:150}; setCfg(await post(b)); setMsg("Saved ✓"); }}>Save</button>
+      <button style={btn("#05944F")} onClick={async()=>{ if(!confirm("Register THIS computer as the office computer (Eyad's iMac)? It will report the office IP every 10 minutes while SocialFlow is open.")) return; const r=await post({action:"register_anchor"}); if(r.key){ try{ localStorage.setItem("sf_office_anchor",r.key); }catch(_){} setMsg("This computer is now the office computer ✓ ("+r.ip+")"); post({action:"cfg"}).then(setCfg); } }}>Register this computer</button>
+      <button style={btn("transparent","var(--text)")} onClick={()=>{ window.location.hash=""; setAdmin(false); }}>Close</button>
+    </div>{msg&&<div style={{marginTop:10,fontSize:13}}>{msg}</div>}
+  </div></div>,document.body);
+  if(!s||!s.enabled||!s.workday) return null;
+  if(!s.checked_in) return ReactDOM.createPortal(<div style={card}><div style={box}>
+    <div style={{fontSize:13,color:"var(--text2)"}}>Good {s.now<"12:00"?"morning":"day"}, {String(currentUser?.name||"").split(" ")[0]}</div>
+    <div style={{fontSize:34,fontWeight:800,margin:"4px 0 2px"}}>{s.now}</div>
+    <div style={{fontSize:13,color:"var(--text2)",marginBottom:16}}>{choice?"You're not at the office network. Where are you working from?":"Check in to start your day."}</div>
+    {!choice?<button disabled={busy} style={{...btn("#000"),width:"100%"}} onClick={()=>checkin("office")}>{busy?"Checking…":"Check in"}</button>:<>
+      <textarea value={note} onChange={e=>setNote(e.target.value)} placeholder="Note (optional — e.g. client meeting at …)" rows={2} style={{width:"100%",padding:9,borderRadius:10,border:"1px solid var(--border)",marginBottom:10,background:"var(--bg)",color:"var(--text)",resize:"none"}}/>
+      <div style={{display:"flex",gap:8}}><button disabled={busy} style={btn("#000")} onClick={()=>checkin("wfh")}>🏠 Working from home</button><button disabled={busy} style={btn("#276EF1")} onClick={()=>checkin("outside")}>🚗 Working outside</button></div>
+      <button style={{...btn("transparent","var(--text2)"),width:"100%",marginTop:8}} onClick={()=>checkin("office")}>I'm at the office — try again</button></>}
+    {msg&&<div style={{marginTop:10,fontSize:13,color:"#E11900"}}>{msg}</div>}
+  </div></div>,document.body);
+  if(s.ask_still) return ReactDOM.createPortal(<div style={card}><div style={box}>
+    <div style={{fontWeight:800,fontSize:18}}>Still working?</div>
+    <div style={{fontSize:13,color:"var(--text2)",margin:"4px 0 16px"}}>It's {s.now}. Checked in at {s.check_in}.</div>
+    <div style={{display:"flex",gap:8}}><button style={btn("#000")} onClick={async()=>{ await post({action:"still"}); load(); }}>Yes, still working</button>
+      <button style={btn("#E11900")} onClick={async()=>{ await post({action:"checkout"}); load(); }}>Leaving now</button></div>
+  </div></div>,document.body);
+  return null;
+}
+
 function App() {
   const [dark,setDark] = useState(false);
   const [currentUser,setCurrentUser] = useState(()=>{
@@ -60445,6 +60498,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
         {/* Page content */}
         <main id="main-content" className={page==="home"?"main-content":"main-content mc-scroll"} ref={mainScrollRef}
           style={{flex:1,padding:page==="home"?0:isMobile?"16px":"28px 32px",overflowY:page==="home"?"hidden":"auto",paddingBottom:page==="home"?0:isMobile?"calc(110px + env(safe-area-inset-bottom))":28,display:"flex",flexDirection:"column",minHeight:0}}>
+          {currentUser&&!currentUser.isClient&&currentUser.role!=="client"&&<AttendanceGate currentUser={currentUser}/>}
           {currentUser&&!["client"].includes(currentUser.role)&&<LeadNudges leads={data.leads} currentUser={currentUser} onOpenLead={l=>{ try{ window.history.pushState({sfPage:"leads", sfLeadDetail:l.id},"","#leads"); }catch(_){} setPage("leads"); }}/>}
           {page==="home"&&<ProHomePage
               currentUser={currentUser} data={{...data, appSettings}}
