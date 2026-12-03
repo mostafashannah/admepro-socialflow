@@ -301,7 +301,10 @@ function meta_curl($endpoint, $post_data, $timeout = null) {
  */
 function ig_ready_video_url(string $url): string {
     try {
-        if (!defined('STORAGE_ROOT') || !defined('STORAGE_PUBLIC_URL') || !trim((string)@shell_exec('command -v ffmpeg'))) return $url;
+        // The web server's PATH is often shorter than the shell's — find ffmpeg/ffprobe by full path too.
+        $bin = function ($n) { foreach (["/usr/bin/$n", "/usr/local/bin/$n", "/snap/bin/$n", "/opt/homebrew/bin/$n"] as $c) if (@is_executable($c)) return $c; $w = trim((string)@shell_exec('command -v ' . $n)); return $w ?: null; };
+        $FF = $bin('ffmpeg'); $FP = $bin('ffprobe');
+        if (!defined('STORAGE_ROOT') || !defined('STORAGE_PUBLIC_URL') || !$FF || !$FP || !function_exists('exec') || !function_exists('shell_exec')) { error_log('[ig-ready] skipped: ' . (!$FF ? 'ffmpeg not found' : (!function_exists('exec') ? 'exec disabled' : 'storage not configured'))); return $url; }
         $dir = STORAGE_ROOT . '/socialflow-media/ig-ready'; if (!is_dir($dir)) @mkdir($dir, 0755, true);
         $name = sha1($url) . '.mp4'; $out = "$dir/$name"; $pub = rtrim(STORAGE_PUBLIC_URL, '/') . '/socialflow-media/ig-ready/' . $name;
         if (is_file($out) && filesize($out) > 10000) return $pub;
@@ -315,7 +318,7 @@ function ig_ready_video_url(string $url): string {
             if (!$ok || $code !== 200 || filesize($tmp) < 10000) { @unlink($tmp); return $url; }
             $src = $tmp;
         }
-        $probe = json_decode((string)shell_exec('ffprobe -v error -show_streams -show_format -of json ' . escapeshellarg($src) . ' 2>/dev/null'), true) ?: [];
+        $probe = json_decode((string)shell_exec(escapeshellarg($FP) . ' -v error -show_streams -show_format -of json ' . escapeshellarg($src) . ' 2>/dev/null'), true) ?: [];
         $v = null; $aud = null;
         foreach ($probe['streams'] ?? [] as $st) { if (($st['codec_type'] ?? '') === 'video' && !$v) $v = $st; if (($st['codec_type'] ?? '') === 'audio' && !$aud) $aud = $st; }
         if (!$v) { if ($tmp) @unlink($tmp); return $url; }
@@ -324,10 +327,10 @@ function ig_ready_video_url(string $url): string {
              && $aud && ($aud['codec_name'] ?? '') === 'aac';
         @set_time_limit(0);
         $in = escapeshellarg($src); $o = escapeshellarg($out . '.part.mp4');
-        if ($good) $cmd = "ffmpeg -y -v error -i $in -map 0:v:0 -map 0:a:0 -c copy -movflags +faststart $o";
+        if ($good) $cmd = escapeshellarg($FF) . " -y -v error -i $in -map 0:v:0 -map 0:a:0 -c copy -movflags +faststart $o";
         else {
             $silent = $aud ? '' : ' -f lavfi -i anullsrc=r=44100:cl=stereo';
-            $cmd = "ffmpeg -y -v error -i $in$silent -map 0:v:0 -map " . ($aud ? '0:a:0' : '1:a:0')
+            $cmd = escapeshellarg($FF) . " -y -v error -i $in$silent -map 0:v:0 -map " . ($aud ? '0:a:0' : '1:a:0')
                  . " -vf \"scale='min(1080,iw)':-2,fps=30,format=yuv420p\" -c:v libx264 -profile:v high -preset veryfast -crf 21 -maxrate 8M -bufsize 16M"
                  . " -c:a aac -b:a 128k -ar 44100 -ac 2" . ($aud ? '' : ' -shortest') . " -movflags +faststart $o";
         }
