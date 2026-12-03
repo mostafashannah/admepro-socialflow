@@ -25564,8 +25564,10 @@ function AttendanceImportTab({appSettings, onSaveSettings, isAdmin, onDeclareCom
           </div>
         )}
       </div>
-      {isAdmin&&<AttendanceRulesPanel appSettings={appSettings} onSaveSettings={onSaveSettings} onDeclareCompanyDayOff={onDeclareCompanyDayOff}/>}
-      {isAdmin&&<CheckinSettingsPanel team={team}/>}
+      {isAdmin&&<div style={{display:"flex",flexWrap:"wrap",gap:24,alignItems:"flex-start"}}>
+        <div style={{flex:"1 1 520px",minWidth:0}}><AttendanceRulesPanel appSettings={appSettings} onSaveSettings={onSaveSettings} onDeclareCompanyDayOff={onDeclareCompanyDayOff}/></div>
+        <div style={{flex:"1 1 420px",minWidth:0,position:"sticky",top:16}}><CheckinSettingsPanel team={team}/></div>
+      </div>}
     </div>
   );
 }
@@ -55783,7 +55785,7 @@ function CheckinSettingsPanel({team=[]}){
   const [cfg,setCfg]=useState(null), [ips,setIps]=useState(""), [loc,setLoc]=useState(""), [msg,setMsg]=useState("");
   useEffect(()=>{ post({action:"cfg"}).then(c=>{ setCfg(c); setIps((c.ips||[]).filter(x=>x.source==="fixed").map(x=>x.ip).join(", ")); setLoc(c.office?.lat?`${c.office.lat}, ${c.office.lng}`:""); }).catch(()=>{}); },[]);
   const btn=(bg,fg="#fff")=>({padding:"11px 16px",borderRadius:12,border:bg==="transparent"?"1px solid var(--border)":"none",background:bg,color:fg,fontWeight:700,fontSize:14,cursor:"pointer",flex:1});
-  return (<div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,padding:22,marginTop:20}}>
+  return (<div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,padding:22,marginTop:20,maxWidth:"100%"}}>
     <div style={{fontWeight:800,fontSize:17,marginBottom:4}}>SocialFlow check-in settings</div>
     <div style={{fontSize:12,color:"var(--text2)",marginBottom:14}}>Your IP now: {cfg?.my_ip||"…"} · On SocialFlow check-in: {(cfg?.members||[]).length}</div>
     <label style={{fontSize:12,fontWeight:600}}>Office fixed IPs</label>
