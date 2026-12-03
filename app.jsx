@@ -54031,7 +54031,7 @@ RULES:
         const q=String(payload.post_title||"").toLowerCase().trim();
         const post=posts.find(p=>p.id===payload.post_id) || posts.find(p=>(p.title||"").toLowerCase()===q) || posts.find(p=>q&&(p.title||"").toLowerCase().includes(q));
         if(!post){ addBotMsg(` Couldn't find task "${payload.post_title||payload.post_id}".`,"error"); return; }
-        const ALLOWED=["title","description","caption","hashtags","scheduled_date","scheduled_time","due_date","due_time","platform","post_type","priority","assigned_to","notes","stage","tov_used"];
+        const ALLOWED=["title","description","caption","hashtags","text_on_visual","scheduled_date","scheduled_time","due_date","due_time","platform","post_type","priority","assigned_to","notes","stage","tov_used"];
         const ch=payload.changes&&typeof payload.changes==="object"?payload.changes:payload;
         const patch={};
         ALLOWED.forEach(f=>{ if(ch[f]!==undefined && ch[f]!==null && f!=="post_title") patch[f]=ch[f]; });
@@ -54080,6 +54080,7 @@ RULES:
           }
           out=out.trim();
           setMessages(m=>[...m,{role:"bot",agent:who,content:`**${name}:**\n\n${out||"(no output)"}`,id:uid(),type:"success",ts:new Date().toISOString()}]);
+          if(payload.save_to_task && out){ await runOneAction({action:"add_comment",post_title:payload.save_to_task,comment_text:`${name}:\n\n${out}`},{projects:[],clients:[]}); }
           window.__sfLastProReply = out.slice(0,1500); window.__sfLastProVoice = PRO_AGENTS[who]?.voice||"onyx";
         }
       } else if(act==="nav") {
@@ -54280,11 +54281,18 @@ RULES:
             nour:"You are Nour, the agency's AI SEO Growth Agent: curious and precise about Google, keywords and website growth.",
             karim:"You are Karim, the agency's AI Sales Agent: energetic and practical about prospects, outreach and closing."};
           const hist=messages.slice(-14).map(m=>`${m.role==="user"?(currentUser?.name||"User"):(m.agent?PRO_AGENTS[m.agent]?.name:"Pro")}: ${String(m.content||"").replace(/\[ACTION:[\s\S]*$/,"").slice(0,1500)}`).join("\n\n");
-          const sys=`${personas[who]}\n\nYou are in a group chat with ${currentUser?.name||"the team"} and Pro (your supervisor). ${currentUser?.name||"They"} is now talking to YOU directly. Reply as ${A.name}, in their language (Egyptian Arabic if they write Arabic), natural and human, with your own personality. Do the work if asked (write it fully). ${window.__sfVoiceModeOn?"This is a voice conversation: keep it to 2-4 spoken sentences unless they ask for a full piece; no markdown.":"Use light markdown."}\nToday (Cairo): ${new Date().toLocaleString("en-GB",{timeZone:"Africa/Cairo"})}\n\nRecent conversation:\n${hist}`;
+          const sys=`${personas[who]}\n\nYou are in a group chat with ${currentUser?.name||"the team"} and Pro (your supervisor). ${currentUser?.name||"They"} is now talking to YOU directly. Reply as ${A.name}, in their language (Egyptian Arabic if they write Arabic), natural and human, with your own personality. Do the work if asked (write it fully). You can WRITE ON TASKS yourself: to save content onto a task add at the end [ACTION:{"action":"update_task","post_title":"<exact task title>","changes":{"description":"brief","caption":"caption","text_on_visual":"text on the design","hashtags":"#..."},"append_to_description":true}] (only the fields you fill) and/or [ACTION:{"action":"add_comment","post_title":"<exact task title>","comment_text":"..."}]. Do it when asked to add/put/save something on a task. Task titles you can use: ${(data.posts||[]).filter(p=>!["published","rejected","cancelled"].includes(p.stage)).slice(0,60).map(p=>p.title).join(" | ")} ${window.__sfVoiceModeOn?"This is a voice conversation: keep it to 2-4 spoken sentences unless they ask for a full piece; no markdown.":"Use light markdown."}\nToday (Cairo): ${new Date().toLocaleString("en-GB",{timeZone:"Africa/Cairo"})}\n\nRecent conversation:\n${hist}`;
           const {d}=await callProModel(m=>({model:m, max_tokens:window.__sfVoiceModeOn?1500:8000, system:sys, messages:[{role:"user",content:t}]}), getAIPrefs());
-          const out=(d.content?.map(b2=>b2.text||"").join("")||"").trim()||"…";
+          const raw=(d.content?.map(b2=>b2.text||"").join("")||"").trim()||"…";
+          // Sara writes straight onto tasks: brief, caption, text on visual, hashtags, comments.
+          const acts=parseActionBlockHome(raw).filter(x=>["update_task","add_comment"].includes(String(x.action||"").replace(/[^a-z_]/gi,"").toLowerCase()));
+          const out=stripActionBlocks(raw).trim()||"…";
           setTyping(false);
           setMessages(m=>[...m,{role:"bot",agent:who,content:`**${A.name}:** ${out}`,id:uid(),ts:new Date().toISOString()}]);
+          for(const x of acts){
+            if(x.action==="update_task"){ const c=x.changes||{}; const keep={}; ["description","caption","hashtags","text_on_visual","notes"].forEach(f=>{ if(c[f]!=null) keep[f]=c[f]; }); if(c.brief!=null) keep.description=c.brief; x.changes=keep; if(!Object.keys(keep).length) continue; }
+            await runOneAction(x,{projects:[],clients:[]});
+          }
           window.__sfLastProReply=out; window.__sfLastProVoice=A.voice;
         }catch(e){ setTyping(false); addBotMsg(" "+(e.message||"Agent error"),"error"); }
         return;
@@ -54483,10 +54491,10 @@ Only use data this user's role can see (sections above are already filtered).`;
         if(window.__sfRecruitTools===undefined){ try{ const rr=await fetch(window.location.origin+"/pro-recruit.php"); const rj=await rr.json(); window.__sfRecruitTools=(rj.tools||[]); }catch(_){ window.__sfRecruitTools=[]; } }
         if((window.__sfRecruitTools||[]).length) sysPrompt += `\n\n═══ LIVE SERVER TOOLS ═══\nYou have live tools for: ${(window.__sfRecruitTools||[]).map(t=>t.name).join(", ")}. The data blocks above are only a recent snapshot — for ANY finance question (a month, a client, income/expenses, profit), team report or hiring question, call the tools to get the FULL records for the exact period before answering; never say records are missing until the tool confirms it. If a tool returns an error, quote the exact error text to the user. Only add/edit/delete transactions when the user clearly asks. When the user asks to get something on WhatsApp (text or voice note), use send_to_my_whatsapp — never say you cannot send WhatsApp messages.\nYou can list and open job applications, change their status, add notes, send completion reminders, send interview invites (with times) and send job offers using your recruitment tools. Read with the tools before answering hiring questions. Only SEND an interview invite or job offer when the user has clearly asked for it and confirmed the details (who, times/salary/start date); if anything is missing, ask first.`;
         sysPrompt += `\n\nGROUP CHAT: the user can talk to Sara directly by name for creative edits; everything else comes to you. Agent deliveries are read in their own voices. When you hand work to an agent, say who is taking it.`;
-        sysPrompt += `\n\n═══ EDIT ANY TASK ═══\nYou can change anything on an existing task/post. Emit: [ACTION:{"action":"update_task","post_title":"<exact task title>","changes":{"description":"brief text","caption":"...","hashtags":"...","scheduled_date":"YYYY-MM-DD","scheduled_time":"HH:MM","due_date":"YYYY-MM-DD","platform":"instagram|tiktok|facebook|linkedin|...","post_type":"reel|static|carousel|story|...","priority":"low|medium|high|urgent","assigned_to":"name or email","notes":"...","title":"new title"},"append_to_description":false}] — include only the fields that change. Put scripts, ideas or Sara's work into the task's brief (description) with append_to_description:true, or as a comment with add_comment. Never say you can't edit a task.`;
+        sysPrompt += `\n\n═══ EDIT ANY TASK ═══\nYou can change anything on an existing task/post. Emit: [ACTION:{"action":"update_task","post_title":"<exact task title>","changes":{"description":"brief text","caption":"...","hashtags":"...","text_on_visual":"text written on the design","scheduled_date":"YYYY-MM-DD","scheduled_time":"HH:MM","due_date":"YYYY-MM-DD","platform":"instagram|tiktok|facebook|linkedin|...","post_type":"reel|static|carousel|story|...","priority":"low|medium|high|urgent","assigned_to":"name or email","notes":"...","title":"new title"},"append_to_description":false}] — include only the fields that change. Put scripts, ideas or Sara's work into the task's brief (description) with append_to_description:true, or as a comment with add_comment. Never say you can't edit a task.`;
         sysPrompt += `\n\n═══ YOUR AI TEAM — DELEGATE WORK ═══
 You supervise the AI agents and can hand any of them a task. When the user asks you to get an agent to do something (or the best way to help is an agent doing it), emit this action block exactly (the user confirms it, then the agent works and delivers the result in this chat):
-[ACTION:{"action":"delegate_to_agent","agent":"sara|yahia|mai|nour|karim","task":"clear, complete instruction with all details","client_name":"(optional)","country":"(karim only, optional)","count":"(karim only, optional)"}]
+[ACTION:{"action":"delegate_to_agent","agent":"sara|yahia|mai|nour|karim","task":"clear, complete instruction with all details","client_name":"(optional)","save_to_task":"(optional exact task title — the delivery is saved as a comment on that task)","country":"(karim only, optional)","count":"(karim only, optional)"}]
 - sara: captions, posts, calendars, articles, scripts, any writing.
 - yahia: design briefs and image-generation prompts.
 - mai: client status checks, follow-ups, client update messages, account reports.
