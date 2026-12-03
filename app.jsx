@@ -52256,7 +52256,7 @@ RULES:
         const confirmData = buildConfirmData(actions[0]);
         const msgId = uid();
         setPendingActions(p=>({...p,[msgId]:actions[0]}));
-        setMessages(m=>[...m,{role:"bot",content:displayText,id:msgId,pendingAction:true,confirmData}]);
+        window.__sfLastProPending=Date.now(); setMessages(m=>[...m,{role:"bot",content:displayText,id:msgId,pendingAction:true,confirmData}]);
       } else {
         const planLines = actions.map((a,i)=>{
           const label = a.action.replace(/_/g," ");
@@ -54806,7 +54806,7 @@ RULES:
         const confirmData = buildConfirmDataHome(actions[0]);
         const msgId = uid();
         setPendingActions({[msgId]:actions[0]}); setMessages(m=>m.map(x=>x.pendingAction?{...x,pendingAction:false,confirmData:null}:x));
-        setMessages(m=>[...m,{role:"bot",content:displayText,id:msgId,pendingAction:true,confirmData}]);
+        window.__sfLastProPending=Date.now(); setMessages(m=>[...m,{role:"bot",content:displayText,id:msgId,pendingAction:true,confirmData}]);
       } else {
         // Multi-step plan: show numbered list and a single confirm
         const planLines = actions.map((a,i)=>{
