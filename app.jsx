@@ -4453,7 +4453,7 @@ function EmptyState({icon=Icons.folder2, title="Nothing here yet", sub="", actio
 // avatar for Sara/Pro/Yahia's in-thread replies. Falls back to no photo
 // (Avatar then shows the colored initials circle it already did before).
 // The AI team's own pictures (set in Agents settings), so Pro/Sara can SEE how they look.
-function sfAgentPhoto(key){ const c=window.__SF_AI_AGENTS||{}; const map={pro:"pro",sara:"content_creator",yahia:"graphic_designer",mai:"account_executive",nour:"seo_agent",karim:"sales_agent"}; let u=(c[map[key]]||{}).avatar_url||""; if(u&&u.startsWith("/")) u=window.location.origin+u; return /^https?:/.test(u)?u:""; }
+function sfAgentPhoto(key){ const c=window.__SF_AI_AGENTS||{}; const map={pro:"pro",sara:"content_creator",yahia:"graphic_designer",mai:"account_executive",nour:"seo_agent",karim:"sales_agent"}; let u=(c[map[key]]||{}).avatar_url||""; if(u&&u.startsWith("/")) u=window.location.origin+u; return /^(https?:|data:image\/)/.test(u)?u:""; }
 function sfAgentPhotoBlocks(text, onlyKey){ const t=String(text||""); const asksLook=/شكل|صورت|صورة|ملامح|look|photo|picture|avatar|بتبان|عامل[ةه]? إزاي/i.test(t); if(!asksLook) return [];
   const names={pro:/pro|برو/i,sara:/سارة|ساره|sara/i,yahia:/يحيى|يحيي|yahia/i,mai:/(^|\s)(مي|mai)(\s|$)/i,nour:/نور|nour/i,karim:/كريم|karim/i};
   let keys=onlyKey?[onlyKey]:Object.keys(names).filter(k=>names[k].test(t)); if(!keys.length) keys=["pro","sara","mai","yahia"]; // "شكلك عامل إزاي" with no name: show the team const out=[];
@@ -4465,6 +4465,8 @@ async function sfResolvePhotoBlocks(blocks){
   for(const b of (blocks||[])){
     if(b.type!=="image"||!b._url){ out.push(b); continue; }
     try{
+      const dm=/^data:(image\/(?:jpeg|png|gif|webp));base64,(.+)$/i.exec(b._url);
+      if(dm){ out.push({type:"image",source:{type:"base64",media_type:dm[1].toLowerCase(),data:dm[2]}}); continue; }
       const ctl=new AbortController(); const tm=setTimeout(()=>ctl.abort(),5000);
       const r=await fetch(b._url,{signal:ctl.signal}); clearTimeout(tm); if(!r.ok) throw 0;
       const blob=await r.blob(); const mt=(blob.type||"").toLowerCase();
