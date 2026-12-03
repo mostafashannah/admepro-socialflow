@@ -180,31 +180,50 @@ function transcribeAudio(string $bytes, string $mimeType, ?string &$errorOut = n
     $tmpFile = tempnam(sys_get_temp_dir(), 'wa_voice_') . '.' . $ext;
     file_put_contents($tmpFile, $bytes);
 
-    $ch = curl_init('https://api.openai.com/v1/audio/transcriptions');
-    curl_setopt_array($ch, [
-        CURLOPT_POST => true,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 180, // a long recording takes real time to upload + transcribe — 60s was too tight
-        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . OPENAI_API_KEY],
-        CURLOPT_POSTFIELDS => [
-            'file' => new CURLFile($tmpFile, $mimeType, 'voice.' . $ext),
-            'model' => 'whisper-1',
-        ],
-    ]);
-    $res = curl_exec($ch);
-    $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $curlErr = curl_error($ch);
-    curl_close($ch);
-    @unlink($tmpFile);
+    // Names Pro must hear right (clients, team, products) — given to the model as a spelling hint.
+    $vocab = 'SocialFlow, Pro, Sara, Mai, Yahia, Admepro, Galaxino, Sparkino, Flavino, Bubblino, Coolino';
+    try {
+        $vp = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $names = array_merge(
+            $vp->query("SELECT name FROM clients WHERE status <> 'inactive' OR status IS NULL LIMIT 60")->fetchAll(PDO::FETCH_COLUMN),
+            $vp->query("SELECT name FROM team_members WHERE status = 'active' LIMIT 40")->fetchAll(PDO::FETCH_COLUMN));
+        if ($names) $vocab .= ', ' . implode(', ', array_filter($names));
+    } catch (Throwable $e) {}
+    $vocab = mb_substr('Egyptian Arabic mixed with English work words. Names: ' . $vocab, 0, 900);
 
-    if ($status < 200 || $status >= 300) {
-        $data = json_decode($res, true);
+    // Best model first; if it fails (no credit, model unavailable, error) fall back to whisper-1.
+    $text = null; $errorOut = null;
+    foreach (['gpt-4o-transcribe', 'whisper-1'] as $model) {
+        $ch = curl_init('https://api.openai.com/v1/audio/transcriptions');
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 180, // a long recording takes real time to upload + transcribe
+            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . OPENAI_API_KEY],
+            CURLOPT_POSTFIELDS => [
+                'file' => new CURLFile($tmpFile, $mimeType, 'voice.' . $ext),
+                'model' => $model,
+                'prompt' => $vocab,
+            ],
+        ]);
+        $res = curl_exec($ch);
+        $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr = curl_error($ch);
+        curl_close($ch);
+        if ($status >= 200 && $status < 300) {
+            $data = json_decode($res, true);
+            $text = trim($data['text'] ?? '');
+            break;
+        }
+        $data = json_decode((string)$res, true);
         $errorOut = $data['error']['message'] ?? ($curlErr ?: "OpenAI returned HTTP {$status}");
-        error_log('[transcribeAudio] failed: ' . $errorOut);
-        return null;
+        error_log("[transcribeAudio] {$model} failed: " . $errorOut);
+        if ($status === 401 || $status === 429 && str_contains((string)$res, 'insufficient_quota')) break;   // no point retrying: bad key / no credit
     }
-    $data = json_decode($res, true);
-    return trim($data['text'] ?? '') ?: null;
+    @unlink($tmpFile);
+    if ($text === null) return null;   // failed (caller can fall back)
+    $errorOut = null;
+    return $text;                       // may be '' when nothing was said
 }
 
 function identifySender(PDO $pdo, string $digits) {

@@ -53366,10 +53366,61 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
   const botKey=(ms)=>{ const b=(ms||[]).filter(m=>m.role!=="user"); const l=b[b.length-1]; return b.length+"|"+String(l?.content||"").slice(0,60); };
   const clean=(t)=>String(t||"").replace(/```[\s\S]*?```/g," ").replace(/https?:\/\/\S+/g," link ").replace(/[*_#`>|\[\]]/g,"").replace(/\s+/g," ").trim().slice(0,1500);
   const stopAll=()=>{ try{audioRef.current&&audioRef.current.pause();}catch(e){} try{recRef.current&&recRef.current.abort();}catch(e){} try{window.speechSynthesis.cancel();}catch(e){} try{mediaRef.current&&mediaRef.current.state==="recording"&&mediaRef.current.stop();}catch(e){} };
+  // What to do with a finished sentence (both hearing paths share it): sleep / wake word / send to Pro.
+  const handleHeard=(t)=>{
+    t=String(t||"").trim(); if(!aliveRef.current) return;
+    const WAKE=/^\s*(يا|ya|hey)?\s*(برو|بروو|برّو|pro|bro)(?=[\s,،.!?؟]|$)|(^|\s)(يا|ya|hey)\s*(برو|بروو|برّو|pro|bro)(?=[\s,،.!?؟]|$)/i;
+    // 2 minutes with nothing said TO Pro → asleep, even if the mic keeps hearing people talk.
+    if(!sleepRef.current && Date.now()-lastActRef.current>120000){ setSleeping(true); sleepRef.current=true; }
+    if(sleepRef.current){
+      if(t && WAKE.test(t)){ setSleeping(false); sleepRef.current=false; lastActRef.current=Date.now(); t=t.replace(WAKE," ").replace(/\s+/g," ").trim();
+        if(t.length>2){ setHeard(t); setPhase("thinking"); awaitReply(t); } else speak(langRef.current.startsWith("ar")?"أيوه، سامعك":"Yes, I'm listening"); }
+      else listen();
+      return; }
+    if(t){ missRef.current=0; lastActRef.current=Date.now(); setHeard(t); setPhase("thinking"); awaitReply(t); }
+    else listen();
+  };
+  // Hearing: OpenAI transcription (much better with Egyptian Arabic + names) is tried first.
+  // If it fails (no credit, network, server error) we switch to the free browser recognition for the rest of
+  // the session — quality may drop, but voice never stops working.
   const listen=()=>{
     if(!aliveRef.current) return;
     setHeard(""); setPhase("listening");
-    if(SR){
+    const canServer = window.__sfSttServer!==false && typeof MediaRecorder!=="undefined" && navigator.mediaDevices?.getUserMedia;
+    if(canServer) return listenServer();
+    if(SR) return listenBrowser();
+    if(typeof MediaRecorder!=="undefined") { window.__sfSttServer=true; return listenServer(); }   // nothing else available: keep trying the server
+    setPhase("idle");
+  };
+  const sttFallback=()=>{ window.__sfSttServer=false; window.__sfSttFailAt=Date.now(); setTimeout(()=>{ window.__sfSttServer=undefined; }, 10*60000); };  // retry the good path after 10 min
+  const listenServer=()=>{
+    // One microphone stream for the whole voice session (asking again every sentence would re-prompt on iPhone).
+    const live=window.__sfVoiceStream; const getStream=(live&&live.active)?Promise.resolve(live):navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}}).then(st=>(window.__sfVoiceStream=st));
+    getStream.then(stream=>{
+      if(!aliveRef.current){ return; }
+      let mr; try{ mr=new MediaRecorder(stream); }catch(e){ sttFallback(); return listen(); }
+      mediaRef.current=mr; const chunks=[]; mr.ondataavailable=e=>{ if(e.data&&e.data.size) chunks.push(e.data); };
+      // Simple voice detection: stop 1.3 s after the person stops talking; give up after 10 s of no speech.
+      let ctx=null, an=null, raf=0, spoke=false, lastLoud=Date.now(); const t0=Date.now();
+      try{ ctx=new (window.AudioContext||window.webkitAudioContext)(); const src=ctx.createMediaStreamSource(stream); an=ctx.createAnalyser(); an.fftSize=1024; src.connect(an); }catch(e){}
+      const buf=an?new Uint8Array(an.fftSize):null;
+      const tick=()=>{ if(mr.state!=="recording") return;
+        if(an){ an.getByteTimeDomainData(buf); let sum=0; for(let k=0;k<buf.length;k++){ const v=(buf[k]-128)/128; sum+=v*v; } const rms=Math.sqrt(sum/buf.length);
+          if(rms>0.035){ if(!spoke){ spoke=true; } lastLoud=Date.now(); } }
+        const now=Date.now();
+        if((spoke && now-lastLoud>1300) || now-t0>25000 || (!spoke && now-t0>10000)){ try{ mr.stop(); }catch(e){} return; }
+        raf=requestAnimationFrame(tick); };
+      mr.onstop=async()=>{ cancelAnimationFrame(raf); try{ctx&&ctx.close();}catch(e){} if(!aliveRef.current) return;
+        if(an && !spoke){ return handleHeard(""); }   // only silence/noise: don't send, keep listening
+        setPhase("thinking");
+        try{ const blob=new Blob(chunks,{type:mr.mimeType||"audio/webm"}); const ext=/mp4|m4a|aac/.test(blob.type)?"m4a":"webm";
+          const f=new File([blob],"voice."+ext,{type:blob.type});
+          const t=await transcribeAudioFile(f); handleHeard(t); }
+        catch(e){ sttFallback(); listen(); } };
+      mr.start(); if(an) raf=requestAnimationFrame(tick); else setTimeout(()=>{ try{ mr.state==="recording"&&mr.stop(); }catch(e){} }, 8000);
+    }).catch(()=>{ sttFallback(); if(SR) listenBrowser(); else setPhase("idle"); });
+  };
+  const listenBrowser=()=>{
       const r=new SR(); recRef.current=r; r.lang=langRef.current; r.interimResults=true; r.continuous=true;
       let finalText=""; let silT=null; const arm=()=>{ clearTimeout(silT); silT=setTimeout(()=>{ try{r.stop();}catch(e){} }, 1600); };
       r.onresult=(e)=>{
@@ -53382,34 +53433,8 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
         const m=t.match(/^(.+?)\s*\1$/); if(m) t=m[1].trim();
         finalText=t; setHeard(t); arm(); };
       r.onerror=(e)=>{ if(e&&e.error==="aborted") return; };
-      r.onend=()=>{ let t=finalText.trim(); if(!aliveRef.current) return;
-        const WAKE=/^\s*(يا|ya|hey)?\s*(برو|بروو|برّو|pro|bro)(?=[\s,،.!?؟]|$)|(^|\s)(يا|ya|hey)\s*(برو|بروو|برّو|pro|bro)(?=[\s,،.!?؟]|$)/i;
-        // 2 minutes with nothing said TO Pro → asleep, even if the mic keeps hearing people talk.
-        if(!sleepRef.current && Date.now()-lastActRef.current>120000){ setSleeping(true); sleepRef.current=true; }
-        if(sleepRef.current){
-          // Asleep: ignore everything until "يا برو".
-          if(t && WAKE.test(t)){ setSleeping(false); sleepRef.current=false; lastActRef.current=Date.now(); t=t.replace(WAKE," ").replace(/\s+/g," ").trim();
-            if(t.length>2){ setPhase("thinking"); awaitReply(t); } else speak(langRef.current.startsWith("ar")?"أيوه، سامعك":"Yes, I'm listening"); }
-          else listen();
-          return; }
-        if(t){ missRef.current=0; lastActRef.current=Date.now(); setPhase("thinking"); awaitReply(t); }
-        else { if(Date.now()-lastActRef.current>120000){ setSleeping(true); sleepRef.current=true; } listen(); } };
+      r.onend=()=>{ if(!aliveRef.current) return; handleHeard(finalText); };
       try{ r.start(); }catch(e){ setPhase("idle"); }
-    } else {
-      // Fallback: record ~8s and transcribe on the server.
-      navigator.mediaDevices?.getUserMedia({audio:true}).then(stream=>{
-        const mr=new MediaRecorder(stream); mediaRef.current=mr; const chunks=[];
-        mr.ondataavailable=e=>chunks.push(e.data);
-        mr.onstop=async()=>{ stream.getTracks().forEach(t=>t.stop()); if(!aliveRef.current) return; setPhase("thinking");
-          try{ const blob=new Blob(chunks,{type:mr.mimeType||"audio/webm"}); const f=new File([blob],"voice.webm",{type:blob.type});
-            let t=await transcribeAudioFile(f); t=String(t||"").trim();
-            const WAKE2=/^\s*(يا|ya|hey)?\s*(برو|pro|bro)(?=[\s,،.!?؟]|$)|(^|\s)(يا|ya|hey)\s*(برو|pro|bro)(?=[\s,،.!?؟]|$)/i;
-            if(!sleepRef.current && Date.now()-lastActRef.current>120000){ setSleeping(true); sleepRef.current=true; }
-            if(sleepRef.current){ if(t && WAKE2.test(t)){ setSleeping(false); sleepRef.current=false; lastActRef.current=Date.now(); t=t.replace(WAKE2," ").replace(/\s+/g," ").trim(); if(t.length>2){ setHeard(t); awaitReply(t); } else speak(langRef.current.startsWith("ar")?"أيوه، سامعك":"Yes, I'm listening"); } else listen(); return; }
-            if(t){ lastActRef.current=Date.now(); setHeard(t); awaitReply(t); } else setPhase("idle"); }catch(e){ setPhase("idle"); } };
-        mr.start(); setTimeout(()=>{ try{ mr.state==="recording"&&mr.stop(); }catch(e){} }, 8000);
-      }).catch(()=>setPhase("idle"));
-    }
   };
   const awaitReply=async(t)=>{
     // Same sentence twice within 10s (iPhone sometimes fires recognition twice) → send once.
@@ -53469,7 +53494,7 @@ function ProVoiceMode({messages, typing, onSend, onClose}){
     u.onend=()=>{ if(aliveRef.current) listen(); }; u.onerror=()=>{ if(aliveRef.current) setPhase("idle"); };
     window.speechSynthesis.cancel(); setTimeout(()=>{ window.speechSynthesis.speak(u); try{window.speechSynthesis.resume();}catch(e){} },60);
   };
-  useEffect(()=>{ lastBotRef.current=botKey(messages); window.__sfVoiceModeOn=true; listen(); return ()=>{ window.__sfVoiceModeOn=false; aliveRef.current=false; stopAll(); }; },[]);
+  useEffect(()=>{ lastBotRef.current=botKey(messages); window.__sfVoiceModeOn=true; listen(); return ()=>{ window.__sfVoiceModeOn=false; aliveRef.current=false; stopAll(); try{ window.__sfVoiceStream&&window.__sfVoiceStream.getTracks().forEach(t=>t.stop()); window.__sfVoiceStream=null; }catch(_){} }; },[]);
   useEffect(()=>{
     if(typing||lastBotRef.current==="__direct__") return;
     const k=botKey(messages);
