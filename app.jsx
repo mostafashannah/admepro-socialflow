@@ -35601,12 +35601,12 @@ function WebsiteOverview() {
         <div style={wCard}><p style={{fontWeight:800,fontSize:14,marginBottom:10}}>Countries</p>
           <WTopBars rows={d.countries} color="#10b981" label={c=>`${wFlag(c)} ${c==="??"?"Unknown":c}`}/></div>
         <div style={wCard}><p style={{fontWeight:800,fontSize:14,marginBottom:10}}>Devices & browsers</p>
-          <WBars rows={d.devices} color="#f59e0b" label={x=>x?x[0].toUpperCase()+x.slice(1):"—"}/><div style={{height:14}}/><WBars rows={d.browsers} color="#94a3b8"/></div>
+          <WTopBars rows={d.devices} color="#f59e0b" label={x=>x?x[0].toUpperCase()+x.slice(1):"—"}/><div style={{height:14}}/><WTopBars rows={d.browsers} color="#94a3b8"/></div>
         <div style={wCard}><p style={{fontWeight:800,fontSize:14,marginBottom:10}}>Contact clicks</p>
           <WTopBars rows={d.clicks} color="#d90b2c"/><p style={{fontSize:11,color:"var(--text3)",marginTop:10}}>Taps on phone, email and WhatsApp links. English vs Arabic views: {(d.langs||[]).map(l=>`${l.k} ${l.v}`).join(" · ")||"—"}</p></div>
         <div style={wCard}><p style={{fontWeight:800,fontSize:14,marginBottom:10}}>Campaigns (UTM)</p>
           {d.campaigns.length ? <WTopBars rows={d.campaigns} k="campaign" v="visitors" color="#ec4899" label={(c,r)=>`${c} · ${r.source||""}`}/> : <p style={{fontSize:12,color:"var(--text3)"}}>Add <code>?utm_source=…&utm_campaign=…</code> to ad links to see them here.</p>}
-          {d.live_pages.length>0&&<><p style={{fontWeight:800,fontSize:13,margin:"14px 0 8px"}}>Being viewed right now</p><WBars rows={d.live_pages} k="path" color="#10b981"/></>}</div>
+          {d.live_pages.length>0&&<><p style={{fontWeight:800,fontSize:13,margin:"14px 0 8px"}}>Being viewed right now</p><WTopBars rows={d.live_pages} k="path" color="#10b981"/></>}</div>
       </div>
     </div>);
 }
