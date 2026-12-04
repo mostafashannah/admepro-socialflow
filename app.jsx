@@ -35379,6 +35379,14 @@ function WBiField({label, value, onChange, area=false, max=null, rows=3}) {
   return (<div><span style={wLabel}>{label}</span><div style={{display:"flex",gap:10,flexWrap:"wrap"}}>{box("en")}{box("ar")}</div></div>);
 }
 
+// Top 10 with a "See all" toggle for long lists.
+function WTopBars({rows, limit=10, ...rest}) {
+  const [all,setAll]=useState(false); const list=rows||[];
+  return <>
+    <WBars rows={all?list:list.slice(0,limit)} {...rest}/>
+    {list.length>limit&&<button onClick={()=>setAll(x=>!x)} style={{marginTop:10,fontSize:12,fontWeight:700,color:"var(--text)",background:"none",border:"none",padding:0,cursor:"pointer",textDecoration:"underline"}}>{all?"Show top "+limit:`See all (${list.length})`}</button>}
+  </>;
+}
 function WBars({rows, k="k", v="v", color="var(--accent)", fmt=x=>x, label=x=>x}) {
   const max = Math.max(1,...(rows||[]).map(r=>Number(r[v])||0));
   if(!rows?.length) return <p style={{fontSize:12,color:"var(--text3)"}}>No data yet.</p>;
@@ -35587,17 +35595,17 @@ function WebsiteOverview() {
       </div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(320px,1fr))",gap:14}}>
         <div style={wCard}><p style={{fontWeight:800,fontSize:14,marginBottom:10}}>Top pages</p>
-          <WBars rows={d.pages.slice(0,10)} k="path" v="views" color="#6366f1" label={(p,r)=><a href={d.site+p} target="_blank" rel="noreferrer" style={{color:"var(--text2)"}}>{r.title?`${r.title.replace(/\s*[|–-]\s*admepro.*$/i,"")}`:p}</a>}/></div>
+          <WTopBars rows={d.pages} k="path" v="views" color="#6366f1" label={(p,r)=><a href={d.site+p} target="_blank" rel="noreferrer" style={{color:"var(--text2)"}}>{r.title?`${r.title.replace(/\s*[|–-]\s*admepro.*$/i,"")}`:p}</a>}/></div>
         <div style={wCard}><p style={{fontWeight:800,fontSize:14,marginBottom:10}}>Where visitors come from</p>
-          <WBars rows={d.sources} k="source" v="visitors" color="#0ea5e9"/></div>
+          <WTopBars rows={d.sources} k="source" v="visitors" color="#0ea5e9"/></div>
         <div style={wCard}><p style={{fontWeight:800,fontSize:14,marginBottom:10}}>Countries</p>
-          <WBars rows={d.countries.slice(0,10)} color="#10b981" label={c=>`${wFlag(c)} ${c==="??"?"Unknown":c}`}/></div>
+          <WTopBars rows={d.countries} color="#10b981" label={c=>`${wFlag(c)} ${c==="??"?"Unknown":c}`}/></div>
         <div style={wCard}><p style={{fontWeight:800,fontSize:14,marginBottom:10}}>Devices & browsers</p>
           <WBars rows={d.devices} color="#f59e0b" label={x=>x?x[0].toUpperCase()+x.slice(1):"—"}/><div style={{height:14}}/><WBars rows={d.browsers} color="#94a3b8"/></div>
         <div style={wCard}><p style={{fontWeight:800,fontSize:14,marginBottom:10}}>Contact clicks</p>
-          <WBars rows={d.clicks} color="#d90b2c"/><p style={{fontSize:11,color:"var(--text3)",marginTop:10}}>Taps on phone, email and WhatsApp links. English vs Arabic views: {(d.langs||[]).map(l=>`${l.k} ${l.v}`).join(" · ")||"—"}</p></div>
+          <WTopBars rows={d.clicks} color="#d90b2c"/><p style={{fontSize:11,color:"var(--text3)",marginTop:10}}>Taps on phone, email and WhatsApp links. English vs Arabic views: {(d.langs||[]).map(l=>`${l.k} ${l.v}`).join(" · ")||"—"}</p></div>
         <div style={wCard}><p style={{fontWeight:800,fontSize:14,marginBottom:10}}>Campaigns (UTM)</p>
-          {d.campaigns.length ? <WBars rows={d.campaigns} k="campaign" v="visitors" color="#ec4899" label={(c,r)=>`${c} · ${r.source||""}`}/> : <p style={{fontSize:12,color:"var(--text3)"}}>Add <code>?utm_source=…&utm_campaign=…</code> to ad links to see them here.</p>}
+          {d.campaigns.length ? <WTopBars rows={d.campaigns} k="campaign" v="visitors" color="#ec4899" label={(c,r)=>`${c} · ${r.source||""}`}/> : <p style={{fontSize:12,color:"var(--text3)"}}>Add <code>?utm_source=…&utm_campaign=…</code> to ad links to see them here.</p>}
           {d.live_pages.length>0&&<><p style={{fontWeight:800,fontSize:13,margin:"14px 0 8px"}}>Being viewed right now</p><WBars rows={d.live_pages} k="path" color="#10b981"/></>}</div>
       </div>
     </div>);
