@@ -25517,6 +25517,8 @@ function AttendanceImportTab({appSettings, onSaveSettings, isAdmin, onDeclareCom
       try { d = JSON.parse(raw); }
       catch(parseErr) { setResult({error: `Server returned something unexpected (not valid JSON) — first part of the response: ${raw.slice(0,400)}`}); setUploading(false); if(fileRef.current) fileRef.current.value = ""; return; }
       setResult(r.ok ? d : {error: d.error||"Upload failed"});
+      // From the 5th of the month, a sheet upload also runs last month's payroll (the 5th-of-month cron skips while no sheet is in).
+      if(r.ok && isAdmin && new Date().getDate()>=5) runPayroll(true);
     } catch(err) {
       setResult({error: err.message});
     }
@@ -25524,6 +25526,17 @@ function AttendanceImportTab({appSettings, onSaveSettings, isAdmin, onDeclareCom
     if(fileRef.current) fileRef.current.value = "";
   };
 
+  const [payBusy,setPayBusy]=useState(false), [payMsg,setPayMsg]=useState("");
+  const lastMonthLabel=(()=>{ const d=new Date(); d.setDate(1); d.setMonth(d.getMonth()-1); return d.toLocaleDateString("en-GB",{month:"long",year:"numeric"}); })();
+  const runPayroll=async(auto)=>{
+    if(!auto && !confirm(`Run payroll for ${lastMonthLabel} now? It creates the pending payroll rows (or refreshes pending ones with the latest attendance). Approved rows are not touched.`)) return;
+    setPayBusy(true); setPayMsg(auto?`Running ${lastMonthLabel} payroll…`:"");
+    try{ const r=await fetch(window.location.origin+"/payroll-run.php",{method:"POST"}); const d=await r.json();
+      if(!r.ok||d.error) setPayMsg("Payroll failed: "+(d.error||r.status));
+      else { const g=d.generate||{}; setPayMsg(g.skipped?`Payroll not run: ${g.reason}`:`✓ Payroll for ${lastMonthLabel}: ${g.created??0} new pending row(s), ${d.recompute?.recomputed??0} refreshed. Review and approve them in Finance → Payroll.`); }
+    }catch(e){ setPayMsg("Payroll failed: "+e.message); }
+    setPayBusy(false);
+  };
   return (
     <div style={{display:"grid",gridTemplateColumns:isAdmin?"repeat(auto-fit,minmax(min(100%,480px),1fr))":"1fr",gap:24,alignItems:"start"}}>
     <div style={{display:"flex",flexDirection:"column",gap:24,minWidth:0}}>
@@ -25535,6 +25548,10 @@ function AttendanceImportTab({appSettings, onSaveSettings, isAdmin, onDeclareCom
           as absences or vacation days, even if a device export has no row for them.
         </p>
         <input ref={fileRef} type="file" accept=".csv,.xls,.xlsx" onChange={handleUpload} disabled={uploading} style={{fontSize:13}}/>
+        {isAdmin&&<div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+          <button onClick={()=>runPayroll(false)} disabled={payBusy} style={{padding:"9px 16px",borderRadius:10,border:"none",background:"#000",color:"#fff",fontWeight:700,fontSize:13,cursor:"pointer",opacity:payBusy?.6:1}}>{payBusy?"Running payroll…":`Run payroll for ${lastMonthLabel}`}</button>
+          {payMsg&&<span style={{fontSize:12.5,color:payMsg.startsWith("✓")?"#05944F":"var(--text2)"}}>{payMsg}</span>}
+        </div>}
         {uploading&&<p style={{color:"var(--text2)",fontSize:13}}>Uploading...</p>}
         {result?.error&&<p style={{color:"#ef4444",fontSize:13}}>{result.error}</p>}
         {result?.ok&&(
