@@ -422,6 +422,22 @@ function proReportRange(string $period, ?string $from, ?string $to): array {
     }
     return [$a->format('Y-m-d'), $b->format('Y-m-d'), $l];
 }
+// The phase a role owns (same as the app's ROLE_OWNED_STAGE): a designer's part ends when the task leaves Design, a content creator's when it leaves Content.
+function proOwnedStage(string $role): ?string {
+    if (in_array($role, ['graphic_designer', 'senior_graphic_designer', 'video_editor', 'senior_video_editor'], true)) return 'design';
+    if ($role === 'content_creator') return 'content_creation';
+    return null;
+}
+// Who holds an open task RIGHT NOW, phase by phase (null = nobody on the team, e.g. waiting the client).
+function proTaskHolder(array $p, array $roleByEmail): ?string {
+    if (($p['leader_review_status'] ?? '') === 'pending') return null;                       // on hold: waiting the team leader
+    if ($p['stage'] === 'design') return $p['design_assigned_to'] ?: $p['assigned_to'];
+    if ($p['stage'] === 'content_creation') return $p['content_assigned_to'] ?: $p['assigned_to'];
+    if ($p['stage'] === 'client_approval') return null;                                       // with the client
+    $who = $p['assigned_to'];
+    return ($who && proOwnedStage($roleByEmail[$who] ?? '')) ? null : $who;                  // a designer/creator listed on a review task already finished their part
+}
+
 function runTeamTaskReport(PDO $pdo, array $input): array {
     [$from, $to, $label] = proReportRange((string)($input['period'] ?? 'last_week'), $input['from'] ?? null, $input['to'] ?? null);
     $members = $pdo->query("SELECT email, name, role FROM team_members WHERE status = 'active' AND role NOT IN ('admin','accountant','office_boy','client') ORDER BY name")->fetchAll(PDO::FETCH_ASSOC);
@@ -431,7 +447,12 @@ function runTeamTaskReport(PDO $pdo, array $input): array {
     $st->execute([':a' => $from, ':b' => $to]);
     $by = [];
     foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $by[$r['user_email']][] = $r;
-    $od = $pdo->query("SELECT assigned_to, COUNT(*) n FROM posts WHERE due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < CURDATE() AND stage NOT IN ('published','scheduled','approved','rejected','on_hold') AND (is_routine IS NULL OR is_routine = 0) GROUP BY assigned_to")->fetchAll(PDO::FETCH_KEY_PAIR);
+    // Overdue NOW = still in that person's own phase after its due date (a designer who moved it to review is done with it).
+    $roleByEmail = $pdo->query("SELECT email, role FROM team_members")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $od = [];
+    foreach ($pdo->query("SELECT stage, assigned_to, design_assigned_to, content_assigned_to, leader_review_status FROM posts WHERE due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < CURDATE() AND stage NOT IN ('published','scheduled','approved','rejected','on_hold','cancelled') AND (is_routine IS NULL OR is_routine = 0)")->fetchAll(PDO::FETCH_ASSOC) as $p) {
+        $h = proTaskHolder($p, $roleByEmail); if ($h) $od[$h] = ($od[$h] ?? 0) + 1;
+    }
     $out = []; $tot = ['delivered' => 0, 'on_time' => 0, 'late' => 0, 'rejected' => 0, 'overdue_now' => 0];
     foreach ($members as $m) {
         $rows = $by[$m['email']] ?? []; $n = count($rows);
@@ -454,7 +475,7 @@ function runTeamTaskReport(PDO $pdo, array $input): array {
     }
     usort($out, fn($a, $b) => $b['delivered'] <=> $a['delivered']);
     return ['ok' => true, 'period' => $label, 'from' => $from, 'to' => $to, 'totals' => $tot, 'team' => $out,
-            'note' => 'Counts first deliveries only (tasks sent back for changes are not counted twice). approx_score follows the app formula without the live late/returned penalties, so the app may show a slightly lower number. Account managers deliver few tasks of their own; judge them by their check-ins, not by this table.'];
+            'note' => 'Each person is counted for THEIR phase only: a designer/content creator delivers when they move the task to review — what happens after (review, client approval) is not on them. overdue_now = still in their own phase after the due date. Counts first deliveries only (tasks sent back for changes are not counted twice). approx_score follows the app formula without the live late/returned penalties, so the app may show a slightly lower number. Account managers deliver few tasks of their own; judge them by their check-ins, not by this table.'];
 }
 
 function runBusinessSnapshot(PDO $pdo, ?string $senderName, ?string $fromPhone): array {
@@ -2061,14 +2082,15 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
         // handed off that are just sitting in review/approval waiting on
         // someone else — otherwise it looks like they're still busy with
         // work that isn't theirs anymore.
-        $ownedStage = ['content_creator' => 'content_creation', 'graphic_designer' => 'design'][$member['role']] ?? null;
+        $ownedStage = proOwnedStage((string)$member['role']);
 
         $sql = "SELECT id, title, stage, post_type, priority, client_name,
                        due_date, due_time, scheduled_date, scheduled_time, estimated_minutes, is_routine
                 FROM posts
                 WHERE (assigned_to = :e1 OR content_assigned_to = :e2 OR design_assigned_to = :e3
                        OR JSON_CONTAINS(COALESCE(assigned_to_extra, '[]'), JSON_QUOTE(:e4)))
-                  AND stage NOT IN ('published', 'approved', 'rejected', 'cancelled')";
+                  AND stage NOT IN ('published', 'approved', 'rejected', 'cancelled', 'scheduled', 'on_hold')
+                  AND (leader_review_status IS NULL OR leader_review_status <> 'pending')";
         $params = [':e1' => $email, ':e2' => $email, ':e3' => $email, ':e4' => $email];
         if ($ownedStage) { $sql .= " AND stage = :st"; $params[':st'] = $ownedStage; }
         $sql .= " AND (due_date = :d OR due_date IS NULL OR due_date = '')";
