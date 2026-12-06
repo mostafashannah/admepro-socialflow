@@ -59859,7 +59859,13 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
   // assigned to them, when they finished it and how long that took. A task that
   // comes back (same person or a new one) gets a NEW row with its own start time.
   const TASK_LOG_TERMINAL = ["published","scheduled","approved","rejected","cancelled","on_hold"];
-  const logTaskPhase = async (post, fromStage, toStage, toAssigneeEmail, reason="") => {
+  // Calls for the same task run one after another (a stage change can fire twice in a second) — no duplicate rows.
+  const logTaskPhase = (post, fromStage, toStage, toAssigneeEmail, reason="") => {
+    window.__sfLogQ=window.__sfLogQ||{}; const k=post?.id||"x";
+    const run=(window.__sfLogQ[k]||Promise.resolve()).then(()=>logTaskPhaseNow(post, fromStage, toStage, toAssigneeEmail, reason)).catch(()=>{});
+    window.__sfLogQ[k]=run; return run;
+  };
+  const logTaskPhaseNow = async (post, fromStage, toStage, toAssigneeEmail, reason="") => {
     try {
       const nowIso = new Date().toISOString();
       const existing = (await qe("TaskLog",{post_id:post.id},"-assigned_at",100).catch(()=>({entities:[]}))).entities||[];
@@ -59873,6 +59879,8 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
         const who = (data.team||[]).find(m=>m.email===post.assigned_to);
         await ce("TaskLog",[{planned_mins:Number(post.estimated_minutes)||null, post_id:post.id, post_title:post.title, client_name:post.client_name||"", phase:fromStage, round:existing.filter(l=>l.phase===fromStage).length+1, assignee_email:post.assigned_to, assignee_name:who?.name||post.assigned_to, assigned_by:"", assigned_at:null, completed_at:nowIso, duration_mins:null, outcome: toStage!==fromStage ? `moved to ${STAGE_MAP[toStage]?.label||toStage}` : "reassigned"}]).catch(()=>{});
       }
+      // Older duplicates left open by the earlier double-logging: close them too, without counting time.
+      for(const dup of existing.filter(l=>!l.completed_at && l.id!==open?.id)) await ue("TaskLog", dup.id, {completed_at:nowIso, outcome:"duplicate"}).catch(()=>{});
       if(!TASK_LOG_TERMINAL.includes(toStage) && toAssigneeEmail) {
         const who = (data.team||[]).find(m=>m.email===toAssigneeEmail);
         await ce("TaskLog",[{planned_mins:Number(post.estimated_minutes)||null, post_id:post.id, post_title:post.title, client_name:post.client_name||"", phase:toStage, round:existing.filter(l=>l.phase===toStage).length+1, assignee_email:toAssigneeEmail, assignee_name:who?.name||toAssigneeEmail, assigned_by:currentUser?.name||"", assigned_at:nowIso, completed_at:null, duration_mins:null, outcome:""}]);
