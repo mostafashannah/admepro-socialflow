@@ -59775,8 +59775,12 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
 
     // Email notifications for stage changes
     const project = data.projects.find(p=>p.id===post.project_id);
-    // Notify the new assignee if different from current user
-    if(assignee && assignee.email !== currentUser?.email) {
+    // Notify the new assignee if different from current user — only when the task actually lands on them now
+    // (it wasn't already theirs in this same stage), and never the same task to the same person twice within 2 hours.
+    const _wasTheirs = String(post.assigned_to||"").toLowerCase()===String(assignee?.email||"").toLowerCase() && post.stage===newStage;
+    const _nk = "sf_assign_notified_"+post.id+"_"+String(assignee?.email||"").toLowerCase();
+    const _recent = (()=>{ try{ return Date.now()-Number(localStorage.getItem(_nk)||0) < 2*3600*1000; }catch(_){ return false; } })();
+    if(assignee && assignee.email !== currentUser?.email && !_wasTheirs && !_recent && (()=>{ try{ localStorage.setItem(_nk,String(Date.now())); }catch(_){} return true; })()) {
       const prefs = getNotifPrefs(assignee.email);
       withLink(sfLink("task", post.id))("task_assigned", assignee.email,
         `[SocialFlow] Task assigned to you: ${post.title}`,
