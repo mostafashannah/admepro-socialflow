@@ -45,6 +45,10 @@ foreach ($rows as $r) {
     if (!$due) { $dbg("{$r['title']}: not due today"); continue; }
     $items = json_decode((string)($r['checklist'] ?? ''), true);
     if (is_array($items) && $items) {
+        // Same routine (title + person + time) already on today's list — e.g. the template exists twice: don't add a second copy.
+        $dupe = $pdo->prepare("SELECT 1 FROM posts WHERE is_routine = 1 AND title = ? AND assigned_to = ? AND LEFT(due_date,10) = ? AND COALESCE(due_time,'') = COALESCE(?, '') LIMIT 1");
+        $dupe->execute([$r['title'], $r['assigned_to'], $today, $r['due_time']]);
+        if ($dupe->fetchColumn()) { $mark->execute([$today, $r['id']]); $dbg("{$r['title']}: same routine already on today's list"); continue; }
         $list = array_map(fn($t) => ['text' => (string)$t, 'done' => false], $items);
         $insRoutine->execute([$r['title'], $r['description'], $r['assigned_to'], $today, $r['due_time'], (int)$r['estimated_minutes'] > 0 ? (int)$r['estimated_minutes'] : 60,
             $r['priority'] ?: 'medium', json_encode($list, JSON_UNESCAPED_UNICODE)]);
