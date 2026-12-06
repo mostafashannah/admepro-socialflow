@@ -1902,6 +1902,16 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
             $c = $st->fetch(PDO::FETCH_ASSOC); if (!$c) return ['error' => 'No client matches "' . $input['client_name'] . '".'];
             $set[] = 'client_id = ?'; $vals[] = $c['id']; $set[] = 'client_name = ?'; $vals[] = $c['name']; $changes[] = 'client';
         }
+        // Close / move stage: "close" = finished (routine → done; any other task → Approved, its final step).
+        if (!empty($input['close'])) {
+            if (!empty($task['is_routine'])) { $set[] = 'routine_status = ?'; $vals[] = 'done'; }
+            else { $set[] = 'stage = ?'; $vals[] = 'approved'; }
+            $changes[] = 'closed';
+        } elseif (!empty($input['stage'])) {
+            $okStages = ['planning','content_creation','internal_review','design','design_review','client_approval','approved','scheduled','published','on_hold','rejected'];
+            if (!in_array($input['stage'], $okStages, true)) return ['error' => 'Unknown stage. Use one of: ' . implode(', ', $okStages)];
+            $set[] = 'stage = ?'; $vals[] = $input['stage']; $changes[] = 'stage → ' . $input['stage'];
+        }
         $newAssignee = null;
         if (!empty($input['assigned_to'])) {
             $st = $pdo->prepare("SELECT name, email, role FROM team_members WHERE status = 'active' AND (email = :e OR name LIKE :n) ORDER BY (email = :e2) DESC, LENGTH(name) ASC LIMIT 3");
@@ -2633,6 +2643,8 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                         'client_name'       => ['type' => 'string'],
                         'priority'          => ['type' => 'string', 'enum' => ['low', 'medium', 'high', 'urgent']],
                         'estimated_minutes' => ['type' => 'integer'],
+                        'close'             => ['type' => 'boolean', 'description' => 'true = close the task as finished (routine task → done; any other task → Approved, its final step). Use when the sender says close / خلّص / اقفل التاسك.'],
+                        'stage'             => ['type' => 'string', 'enum' => ['planning','content_creation','internal_review','design','design_review','client_approval','approved','scheduled','published','on_hold','rejected'], 'description' => 'Move the task to this stage (only when the sender names one).'],
                     ],
                     'required' => [],
                 ],

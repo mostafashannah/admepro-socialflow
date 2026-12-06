@@ -1059,7 +1059,21 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
   {
     const fixed = slots.filter(sl => sl.ghost || (posts.find(pp=>pp.id===sl.post_id)||{}).is_routine);   // finished blocks also move so they never overlap
     const movable = slots.filter(sl => !fixed.includes(sl)).sort((x,y)=>x.start_mins-y.start_mins);
-    const placed = fixed.filter(sl=>!sl.ghost).map(sl=>({a:sl.start_mins,b:sl.end_mins}));
+    // Routine blocks keep their time, but never sit on each other: the same routine twice at the same time is shown once,
+    // and two different routines at the same time go one after the other.
+    const placed = [];
+    const seenRoutine = new Set();
+    for (const sl of fixed.filter(x=>!x.ghost).sort((x,y)=>x.start_mins-y.start_mins)) {
+      const t = String((posts.find(pp=>pp.id===sl.post_id)||{}).title||"").trim().toLowerCase();
+      const key = t + "|" + sl.start_mins;
+      if (seenRoutine.has(key)) { sl._dupe = true; continue; } seenRoutine.add(key);
+      const dur = Math.max(1, sl.end_mins - sl.start_mins); let st = sl.start_mins; let g = 0;
+      let hit = placed.find(r => r.a < st+dur && r.b > st);
+      while (hit && g++ < 100) { st = hit.b; hit = placed.find(r => r.a < st+dur && r.b > st); }
+      if (st !== sl.start_mins) { sl.start_mins = st; sl.end_mins = st+dur; sl.start_time = minsToAmPm(st); sl.end_time = minsToAmPm(st+dur); sl.shifted = true; }
+      placed.push({a:sl.start_mins, b:sl.end_mins});
+    }
+    for (let i = slots.length-1; i >= 0; i--) if (slots[i]._dupe) slots.splice(i,1);
     for (const sl of movable) {
       const dur = Math.max(1, sl.end_mins - sl.start_mins); let st = sl.start_mins; let guard = 0;
       let hit = placed.find(r => r.a < st+dur && r.b > st);
