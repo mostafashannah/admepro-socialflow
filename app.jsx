@@ -45897,7 +45897,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
             const agentLabel = `${(sara.name||"").split(" — ")[0]} (AI)`; const agentRole = (sara.name||"").split(" — ")[1] || "AI Assistant";
             return (
               agentCollapsed ? (
-              <div key={`agent-${sara.id}-timeline-row`} onClick={toggleAgent} title="Click to expand" style={{display:"flex",alignItems:"center",padding:"8px 16px",borderBottom:"1px solid var(--border)",gap:10,cursor:"pointer",background:sara.color+"08"}}>
+              <div key={`agent-${sara.id}-timeline-row`} onClick={toggleAgent} title="Click to expand" style={{display:"flex",alignItems:"center",padding:"8px 16px",borderBottom:"1px solid var(--border)",gap:10,cursor:"pointer",background:"transparent"}}>
                 <div style={{width:nameColW,flexShrink:0,position:"sticky",left:0,marginLeft:-16,paddingLeft:16,alignSelf:"stretch",zIndex:4,display:"flex",alignItems:"center",gap:8,background:"var(--surface)",zIndex:3}}>
                   <span style={{fontSize:11,color:"var(--text3)",width:12}}>▸</span>
                   <div style={{width:22,height:22,borderRadius:"50%",background:sara.color,flexShrink:0,overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontSize:11,fontWeight:800}}>{avatarUrl?<img src={avatarUrl} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:"S"}</div>
@@ -45909,7 +45909,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                 <span style={{fontSize:11,color:"var(--text3)",fontWeight:700,flexShrink:0,minWidth:54,textAlign:"right"}}>{saraRuns.length} run{saraRuns.length!==1?"s":""}</span>
               </div>
               ) : (
-              <div key={`agent-${sara.id}-timeline-row`} style={{display:"flex",alignItems:"center",padding:"14px 16px",borderBottom:"1px solid var(--border)",gap:10,background:sara.color+"08"}}>
+              <div key={`agent-${sara.id}-timeline-row`} style={{display:"flex",alignItems:"center",padding:"14px 16px",borderBottom:"1px solid var(--border)",gap:10,background:"transparent"}}>
                 <div style={{width:nameColW,flexShrink:0,position:"sticky",left:0,marginLeft:-16,paddingLeft:16,alignSelf:"stretch",zIndex:4,display:"flex",alignItems:"center",gap:10,background:"var(--surface)",zIndex:3}}>
                   <div style={{width:30,height:30,borderRadius:"50%",background:sara.color,flexShrink:0,overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontSize:13,fontWeight:800}}>
                     {avatarUrl?<img src={avatarUrl} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:"S"}
