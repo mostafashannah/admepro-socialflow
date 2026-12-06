@@ -776,6 +776,8 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     // check, e.g. the double-booking conflict check in the assign modal,
     // which cares who holds it right now.)
     if (p.is_plan_parent) return false;
+    // Waiting the team leader's approval (e.g. Suha) = on hold: it doesn't take time on anyone's lane until it comes back or moves on.
+    if (!p.is_routine && p.leader_review_status === "pending") return false;
     // Routine tasks belong to whoever they're assigned to, on their own due day, whatever their role/stage.
     if (p.is_routine) return p.assigned_to === userEmail && (!p.due_date || String(p.due_date).slice(0,10) === date);
     // Work THIS person finished on the viewed day always shows for them as done
@@ -1051,6 +1053,20 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
         });
       });
     });
+  }
+  // No two blocks on one person's lane overlap: fixed blocks (routine, finished, delayed history) stay; each other block
+  // moves to the first free gap at or after its planned start, keeping its length.
+  {
+    const fixed = slots.filter(sl => sl.ghost || sl.completed_today || (posts.find(pp=>pp.id===sl.post_id)||{}).is_routine);
+    const movable = slots.filter(sl => !fixed.includes(sl)).sort((x,y)=>x.start_mins-y.start_mins);
+    const placed = fixed.filter(sl=>!sl.ghost).map(sl=>({a:sl.start_mins,b:sl.end_mins}));
+    for (const sl of movable) {
+      const dur = Math.max(1, sl.end_mins - sl.start_mins); let st = sl.start_mins; let guard = 0;
+      let hit = placed.find(r => r.a < st+dur && r.b > st);
+      while (hit && guard++ < 100) { st = hit.b; hit = placed.find(r => r.a < st+dur && r.b > st); }
+      if (st !== sl.start_mins) { sl.start_mins = st; sl.end_mins = st+dur; sl.start_time = minsToAmPm(st); sl.end_time = minsToAmPm(st+dur); sl.shifted = true; }
+      placed.push({a:sl.start_mins, b:sl.end_mins});
+    }
   }
   return slots;
 }
