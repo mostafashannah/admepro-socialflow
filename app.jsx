@@ -22383,6 +22383,7 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
     {id:"leave", label:"Leave & WFH", count: pendingLeaveCount, badge:true},
     ...(canManageRoles?[{id:"roles", label:"Roles & Permissions", count:0}]:[]),
     ...(canUploadAttendance?[{id:"attendance", label:"Attendance", count:0}]:[]),
+    ...(["admin","account_director"].includes(currentUser?.role)?[{id:"speed", label:"Task speed", count:0}]:[]),
   ];
 
   return (
@@ -22494,6 +22495,7 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
         <RolesPermissionsTab rolePerms={rolePerms} onToggle={onToggleRolePermission}/>
       )}
 
+      {tab==="speed"&&<TaskSpeedTab/>}
       {tab==="attendance"&&canUploadAttendance&&(
         <AttendanceImportTab appSettings={appSettings} onSaveSettings={onSaveSettings} isAdmin={currentUser?.role==="admin"} onDeclareCompanyDayOff={onDeclareCompanyDayOff} team={team}/>
       )}
@@ -25444,6 +25446,32 @@ function RolesPermissionsTab({rolePerms, onToggle}) {
       </table>
     </div>
   );
+}
+
+// Who is fast / slow: time from opening a task to moving it to the next phase (working hours), against the planned time.
+function TaskSpeedTab(){
+  const iso=d=>d.toISOString().slice(0,10); const [from,setFrom]=useState(iso(new Date(Date.now()-30*864e5))), [to,setTo]=useState(iso(new Date()));
+  const [d,setD]=useState(null), [err,setErr]=useState("");
+  useEffect(()=>{ setD(null); setErr(""); fetch(`${window.location.origin}/task-speed.php?from=${from}&to=${to}`).then(r=>r.json()).then(x=>x.ok?setD(x):setErr(x.error||"Error")).catch(e=>setErr(e.message)); },[from,to]);
+  const fmt=m=>m==null?"—":m>=60?`${Math.floor(m/60)}h ${m%60}m`:`${m}m`;
+  const col=r=>r==null?"var(--text3)":r<=0.9?"#05944F":r<=1.2?"var(--text)":"#E11900";
+  return <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,padding:20}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:10,marginBottom:6}}>
+      <div style={{fontWeight:800,fontSize:17}}>Task speed</div>
+      <div style={{display:"flex",gap:6,alignItems:"center",fontSize:12}}><input type="date" value={from} onChange={e=>setFrom(e.target.value)}/>→<input type="date" value={to} onChange={e=>setTo(e.target.value)}/></div>
+    </div>
+    <p style={{fontSize:12,color:"var(--text2)",marginBottom:14}}>Actual time = from when the person <b>opened</b> the task to when they <b>moved it to the next phase</b>, counting working hours only (10:00–19:00, weekends skipped). Compared with the task's planned (estimated) time. Waiting = from assigned to opened.</p>
+    {err&&<p style={{color:"#E11900",fontSize:13}}>{err}</p>}
+    {!d&&!err&&<p style={{fontSize:13,color:"var(--text3)"}}>Loading…</p>}
+    {d&&(d.members.length===0?<p style={{fontSize:13,color:"var(--text3)"}}>No finished phases in this period yet — data starts collecting from now.</p>:
+    <div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:13,minWidth:620}}>
+      <thead><tr style={{color:"var(--text3)",fontSize:10.5,textTransform:"uppercase",textAlign:"left"}}>{["Member","Phases done","Actual work","Avg per phase","Actual ÷ planned","Speed","Avg wait before opening","Closed without opening"].map(h=><th key={h} style={{padding:"6px 6px"}}>{h}</th>)}</tr></thead>
+      <tbody>{d.members.map(m=><tr key={m.name} style={{borderTop:"1px solid var(--border)"}}>
+        <td style={{padding:"8px 6px",fontWeight:700}}>{m.name}</td><td style={{padding:"8px 6px"}}>{m.phases_done}</td><td style={{padding:"8px 6px"}}>{m.work_hours}h</td>
+        <td style={{padding:"8px 6px"}}>{fmt(m.avg_work_mins)}</td><td style={{padding:"8px 6px",fontWeight:800,color:col(m.actual_vs_planned)}}>{m.actual_vs_planned==null?"—":m.actual_vs_planned+"×"}</td>
+        <td style={{padding:"8px 6px",color:col(m.actual_vs_planned)}}>{m.speed}</td><td style={{padding:"8px 6px"}}>{fmt(m.avg_wait_before_open_mins)}</td><td style={{padding:"8px 6px"}}>{m.closed_without_opening||0}</td></tr>)}</tbody>
+    </table></div>)}
+  </div>;
 }
 
 function AttendanceImportTab({appSettings, onSaveSettings, isAdmin, onDeclareCompanyDayOff, team=[]}) {
@@ -55796,6 +55824,20 @@ function NotifBell({notifications,currentUser,onNavigate,circle}) {
 //    Call / WhatsApp / Open count as action; "Later" snoozes 15 minutes and it comes back until acted on.
 // Split an agent delivery into one comment per idea ("💬 تعليق 1", "Comment 2", "الحلقة 3", "Episode 4" or --- separators). Text is kept verbatim.
 // "instagram,facebook" / ["IG","FB"] / "x" → ["instagram","facebook","twitter"] — the same keys the rest of the app uses.
+// Minutes between two times that fall inside working hours (10:00–19:00 Cairo, weekend days from the attendance rules skipped).
+function sfWorkMinutes(fromIso, toIso, rules){
+  if(!fromIso) return null; const a=new Date(fromIso), b=new Date(toIso); if(!(b>a)) return 0;
+  const weekend=(rules&&Array.isArray(rules.weekendDays)?rules.weekendDays:[5,6]).map(Number);
+  const OFF=2*60; // Cairo = UTC+2
+  let mins=0; const day=new Date(Date.UTC(a.getUTCFullYear(),a.getUTCMonth(),a.getUTCDate()));
+  for(let i=0;i<400 && day<=b;i++){
+    const dow=new Date(day.getTime()+OFF*60000).getUTCDay();
+    if(!weekend.includes(dow)){ const s=new Date(day.getTime()+(10*60-OFF)*60000), e=new Date(day.getTime()+(19*60-OFF)*60000);
+      const lo=Math.max(s,a), hi=Math.min(e,b); if(hi>lo) mins+=(hi-lo)/60000; }
+    day.setUTCDate(day.getUTCDate()+1); }
+  return Math.round(mins);
+}
+
 function sfNormPlatforms(v){
   const map={ig:"instagram",insta:"instagram",instagram:"instagram",fb:"facebook",facebook:"facebook",in:"linkedin",li:"linkedin",linkedin:"linkedin",x:"twitter",twitter:"twitter",tt:"tiktok",tk:"tiktok",tiktok:"tiktok",yt:"youtube",youtube:"youtube",web:"website",website:"website"};
   const arr=Array.isArray(v)?v:String(v||"").split(/[\s,،/|+&]+|\band\b|و/);
@@ -59824,18 +59866,26 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       const open = existing.find(l=>!l.completed_at);
       if(open) {
         const mins = open.assigned_at ? Math.max(0, Math.round((Date.now()-new Date(open.assigned_at).getTime())/60000)) : null;
-        await ue("TaskLog", open.id, {completed_at:nowIso, duration_mins:mins, outcome: reason || (toStage!==fromStage ? `moved to ${STAGE_MAP[toStage]?.label||toStage}` : "reassigned")});
+        const workMins = sfWorkMinutes(open.opened_at||open.assigned_at, nowIso, appSettings?.attendance_rules);
+        await ue("TaskLog", open.id, {completed_at:nowIso, duration_mins:mins, work_mins:workMins, outcome: reason || (toStage!==fromStage ? `moved to ${STAGE_MAP[toStage]?.label||toStage}` : "reassigned")});
       } else if(fromStage && !TASK_LOG_TERMINAL.includes(fromStage) && post.assigned_to) {
         // No open row (task predates the log): record the phase that just ended, start unknown.
         const who = (data.team||[]).find(m=>m.email===post.assigned_to);
-        await ce("TaskLog",[{post_id:post.id, post_title:post.title, client_name:post.client_name||"", phase:fromStage, round:existing.filter(l=>l.phase===fromStage).length+1, assignee_email:post.assigned_to, assignee_name:who?.name||post.assigned_to, assigned_by:"", assigned_at:null, completed_at:nowIso, duration_mins:null, outcome: toStage!==fromStage ? `moved to ${STAGE_MAP[toStage]?.label||toStage}` : "reassigned"}]).catch(()=>{});
+        await ce("TaskLog",[{planned_mins:Number(post.estimated_minutes)||null, post_id:post.id, post_title:post.title, client_name:post.client_name||"", phase:fromStage, round:existing.filter(l=>l.phase===fromStage).length+1, assignee_email:post.assigned_to, assignee_name:who?.name||post.assigned_to, assigned_by:"", assigned_at:null, completed_at:nowIso, duration_mins:null, outcome: toStage!==fromStage ? `moved to ${STAGE_MAP[toStage]?.label||toStage}` : "reassigned"}]).catch(()=>{});
       }
       if(!TASK_LOG_TERMINAL.includes(toStage) && toAssigneeEmail) {
         const who = (data.team||[]).find(m=>m.email===toAssigneeEmail);
-        await ce("TaskLog",[{post_id:post.id, post_title:post.title, client_name:post.client_name||"", phase:toStage, round:existing.filter(l=>l.phase===toStage).length+1, assignee_email:toAssigneeEmail, assignee_name:who?.name||toAssigneeEmail, assigned_by:currentUser?.name||"", assigned_at:nowIso, completed_at:null, duration_mins:null, outcome:""}]);
+        await ce("TaskLog",[{planned_mins:Number(post.estimated_minutes)||null, post_id:post.id, post_title:post.title, client_name:post.client_name||"", phase:toStage, round:existing.filter(l=>l.phase===toStage).length+1, assignee_email:toAssigneeEmail, assignee_name:who?.name||toAssigneeEmail, assigned_by:currentUser?.name||"", assigned_at:nowIso, completed_at:null, duration_mins:null, outcome:""}]);
       }
     } catch(e) { console.warn("task log failed", e); }
   };
+  // When the person a task is with opens it, stamp "opened" on their log row — work time is counted from then (not from when it landed in their queue).
+  useEffect(()=>{ const p=selectedPost; const me=String(currentUser?.email||"").toLowerCase();
+    if(!p?.id||!me||String(p.assigned_to||"").toLowerCase()!==me) return;
+    const k=p.id+"|"+me; window.__sfOpenedLog=window.__sfOpenedLog||{}; if(window.__sfOpenedLog[k]) return; window.__sfOpenedLog[k]=1;
+    qe("TaskLog",{post_id:p.id},"-assigned_at",20).then(r=>{ const row=(r.entities||[]).find(l=>!l.completed_at && String(l.assignee_email||"").toLowerCase()===me && !l.opened_at);
+      if(row) ue("TaskLog",row.id,{opened_at:new Date().toISOString()}).catch(()=>{}); }).catch(()=>{});
+  },[selectedPost?.id]);
   const handleEditPost = (updatedPost) => {
     // Same stage but a different person in charge -> close their row, open the new person's.
     try {
