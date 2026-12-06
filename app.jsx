@@ -45697,6 +45697,10 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                   <div style={{overflow:"hidden"}}>
                     <p style={{fontSize:13,fontWeight:800,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{member.name}{member.email===currentUser?.email?" (You)":""}</p>
                     <p style={{fontSize:10,fontWeight:600,color:"var(--text3)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{member.title||ROLES[member.role]?.label||""}</p>
+                    {(()=>{ // Planned (slots on the lane) vs tracked (timers) for this day; over 8h planned = overbooked
+                      const plan=memberSlots.filter(sl=>!sl.ghost).reduce((a,sl)=>a+Math.max(0,sl.end_mins-sl.start_mins),0)/60;
+                      const trk=(timeEntries||[]).filter(t=>t.user_email===member.email && String(t.date||"").slice(0,10)===dateStr).reduce((a,t)=>a+(Number(t.total_seconds)||0)+(t.status==="active"&&t.started_at?Math.max(0,(Date.now()-parseSqlUtc(t.started_at).getTime())/1000):0),0)/3600;
+                      return <p style={{fontSize:10,fontWeight:700,whiteSpace:"nowrap",color:plan>8?"#E11900":"var(--text2)"}} title="Planned = time blocks on the timeline · Tracked = timer time">Planned {plan.toFixed(1)}h{plan>8?" · overbooked":""} · Tracked {trk.toFixed(1)}h</p>; })()}
                   </div>
                   <button onClick={(e)=>{e.stopPropagation();toggleRow(member.email);}} title="Stack (collapse) this timeline" style={{marginLeft:"auto",flexShrink:0,width:22,height:22,borderRadius:6,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text3)",cursor:"pointer",fontSize:11,lineHeight:1}}>▾</button>
                 </MemberHoverCard>
