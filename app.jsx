@@ -50296,10 +50296,11 @@ const CHATBOT_SYSTEM_PROMPT = (user, page, data, focusClientId, userMessage, per
   const allContactReports = data?.contactReports||[];
   const todayStr = new Date().toISOString().slice(0,10);
   const todaysReports = allContactReports.filter(r=>(r.created_at||"").slice(0,10)===todayStr);
-  const recentReports = [...allContactReports].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,20);
-  const contactReportsBlock = recentReports.map(r=>{
+  const recentReports = [...allContactReports].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,30);
+  // The 6 newest reports go in FULL (summary, key points, action items and the transcript); older ones shortened.
+  const contactReportsBlock = recentReports.map((r,ix)=>{ const full=ix<6; const lim=full?3000:300;
     const attendees = (()=>{ try{ const p=JSON.parse(r.attendees||"[]"); return Array.isArray(p)?p.map(a=>a.name+(a.title?` (${a.title})`:"")).join(", "):""; }catch(e){ return ""; } })();
-    return `- [${(r.created_at||"").slice(0,10)} ${(r.created_at||"").slice(11,16)}] ${r.client_name||"?"} (${r.meeting_type==="call"?"call":r.meeting_type==="meeting"?"meeting":"contact"}${r.location?", "+r.location:""}) logged by ${r.created_by_name||"?"}${attendees?` | Attendees: ${attendees}`:""}${r.summary?` | Summary: ${r.summary.slice(0,250)}`:""}${r.key_points?` | Key points: ${r.key_points.replace(/\n/g," ; ").slice(0,250)}`:""}${r.action_items?` | Action items: ${r.action_items.replace(/\n/g," ; ").slice(0,200)}`:""}`;
+    return `- [${(r.created_at||"").slice(0,10)} ${(r.created_at||"").slice(11,16)}] ${r.client_name||"?"} (${r.meeting_type==="call"?"call":r.meeting_type==="meeting"?"meeting":"contact"}${r.location?", "+r.location:""}) logged by ${r.created_by_name||"?"}${attendees?` | Attendees: ${attendees}`:""}${r.summary?` | Summary: ${r.summary.slice(0,lim)}`:""}${r.key_points?` | Key points: ${r.key_points.replace(/\n/g," ; ").slice(0,lim)}`:""}${r.action_items?` | Action items: ${r.action_items.replace(/\n/g," ; ").slice(0,lim)}`:""}${full&&r.transcript?` | Full transcript: ${String(r.transcript).replace(/\s+/g," ").slice(0,6000)}`:""}`;
   }).join("\n");
 
   const overdue = allPosts.filter(p=>p.scheduled_date&&new Date(p.scheduled_date)<new Date()&&!["published","rejected"].includes(p.stage));
