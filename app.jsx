@@ -764,6 +764,7 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
   const nowFloorMins = date === today ? (new Date().getHours()*60 + new Date().getMinutes()) : null;
   const ownedStage = ROLE_OWNED_STAGE[userRole];
   const carriedIds = new Set();
+  const coworkerIds = new Set();
   const myPosts = posts.filter(p => {
     // wasOwnerOf (not just live assigned_to) so a content creator's/
     // designer's own work is still findable for them (My Tasks, etc.) even
@@ -781,6 +782,7 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     // Coworker (added next to the owner): the task sits on their lane too while it is being worked on (Brief / Content / Design).
     if (!p.is_routine && p.assigned_to !== userEmail && parseJ(p.assigned_to_extra||"[]").includes(userEmail)) {
       if (!["planning","content_creation","design"].includes(p.stage)) return false;
+      coworkerIds.add(p.id);
       return p.due_date ? String(p.due_date).slice(0,10) === date : date === today;
     }
     // Routine tasks belong to whoever they're assigned to, on their own due day, whatever their role/stage.
@@ -1059,10 +1061,20 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
       });
     });
   }
+  // Coworker blocks start when the coworker joined (if that was on this day, after the task began) and keep the task's end.
+  for (const sl of slots) {
+    if (!coworkerIds.has(sl.post_id)) continue;
+    const cp = posts.find(pp=>pp.id===sl.post_id)||{};
+    let since = cp.coworker_since; try { since = typeof since==="string" ? JSON.parse(since) : (since||{}); } catch(e) { since = {}; }
+    const js = since && since[userEmail]; if (!js) { sl.coworker = true; continue; }
+    const jd = new Date(js); const jDay = jd.toISOString().split("T")[0];
+    if (jDay === date) { const jm = jd.getHours()*60+jd.getMinutes(); if (jm > sl.start_mins && jm < sl.end_mins) { sl.start_mins = jm; sl.start_time = minsToAmPm(jm); sl.duration_mins = sl.end_mins-jm; } }
+    sl.coworker = true;
+  }
   // No two blocks on one person's lane overlap: fixed blocks (routine, finished, delayed history) stay; each other block
   // moves to the first free gap at or after its planned start, keeping its length.
   {
-    const fixed = slots.filter(sl => sl.ghost || (posts.find(pp=>pp.id===sl.post_id)||{}).is_routine);   // finished blocks also move so they never overlap
+    const fixed = slots.filter(sl => sl.ghost || sl.coworker || (posts.find(pp=>pp.id===sl.post_id)||{}).is_routine);   // coworker time was checked free when they joined   // finished blocks also move so they never overlap
     const movable = slots.filter(sl => !fixed.includes(sl)).sort((x,y)=>x.start_mins-y.start_mins);
     // Routine blocks keep their time, but never sit on each other: the same routine twice at the same time is shown once,
     // and two different routines at the same time go one after the other.
@@ -1522,7 +1534,7 @@ function sbTable(entityName) {
 // Known columns per table — used to strip unknown fields before POST/PATCH
 const SB_SCHEMA = {
   projects: ["title","description","client_id","client_name","status","start_date","end_date","platforms","team_members","project_type","posting_start","posting_end"],
-  posts: ["project_id","client_id","client_name","title","description","stage","platform","platforms","post_type","caption","hashtags","text_on_visual","design_urls","design_assets","scheduled_date","scheduled_time","assigned_to","assigned_to_extra","priority","rejection_reason","reel_hook","reel_script","reel_cta","carousel_cover","carousel_slides","music_direction","tov_used","content_language","brief","notes","external_post_id","published_platforms","platform_post_ids","estimated_minutes","content_assigned_to","due_date","due_time","task_type","revision_count","was_rejected","sector","content_completed_at","design_completed_at","design_assigned_to","published_at","pre_approval_stage","design_completed_dates","content_completed_dates","is_plan_parent","plan_items","is_routine","checklist","routine_status","routine_note","routine_flag","routine_completed_at","leader_review_status","leader_review_at","leader_review_to","leader_reviewer","leader_paused_secs","leader_review_note","x_caption"],
+  posts: ["coworker_since","project_id","client_id","client_name","title","description","stage","platform","platforms","post_type","caption","hashtags","text_on_visual","design_urls","design_assets","scheduled_date","scheduled_time","assigned_to","assigned_to_extra","priority","rejection_reason","reel_hook","reel_script","reel_cta","carousel_cover","carousel_slides","music_direction","tov_used","content_language","brief","notes","external_post_id","published_platforms","platform_post_ids","estimated_minutes","content_assigned_to","due_date","due_time","task_type","revision_count","was_rejected","sector","content_completed_at","design_completed_at","design_assigned_to","published_at","pre_approval_stage","design_completed_dates","content_completed_dates","is_plan_parent","plan_items","is_routine","checklist","routine_status","routine_note","routine_flag","routine_completed_at","leader_review_status","leader_review_at","leader_review_to","leader_reviewer","leader_paused_secs","leader_review_note","x_caption"],
   // address/website/contact_person were never real columns on the clients
   // table (mysql-schema.sql only has name/email/phone/logo_url/industry/
   // status/account_manager_id/notes/platforms/portal_password/username) —
@@ -7436,8 +7448,26 @@ function PostDetail({post,project,projects=[],team,comments,onClose,onStageChang
   // "Assigned To" card picker, saving each toggle immediately on its own.
   const toggleExtraAssigneeLive = (email) => {
     const current = parseJ(post.assigned_to_extra||"[]");
-    const next = current.includes(email) ? current.filter(e=>e!==email) : [...current, email];
-    onEdit&&onEdit({...post, assigned_to_extra: JSON.stringify(next)});
+    const since = (()=>{ const v=post.coworker_since; if(!v) return {}; if(typeof v==="object") return {...v}; try{ return JSON.parse(v)||{}; }catch(_){ return {}; } })();
+    if(current.includes(email)){ delete since[email]; onEdit&&onEdit({...post, assigned_to_extra: JSON.stringify(current.filter(e=>e!==email)), coworker_since: JSON.stringify(since)}); return; }
+    // Coworker joins from NOW (or from the task's start if it hasn't started yet) until the task's end — and must be free then.
+    const m=(team||[]).find(t=>t.email===email); const owner=(team||[]).find(t=>t.email===post.assigned_to);
+    const today=new Date().toISOString().split("T")[0]; const day=post.due_date?String(post.due_date).slice(0,10):today;
+    const own=(()=>{ try{ return generateDailySchedule(allPosts, post.assigned_to, day, owner?.role).find(sl=>sl.post_id===post.id); }catch(_){ return null; } })();
+    const est=Number(post.estimated_minutes)||60; const dueM=post.due_time?timeToMins(post.due_time):null;
+    const slotEnd=own?own.end_mins:(dueM!=null?dueM:WORKING_END*60); const slotStart=own?own.start_mins:Math.max(WORKING_START*60,slotEnd-est);
+    const nowM=new Date().getHours()*60+new Date().getMinutes();
+    const join = day===today ? Math.max(slotStart, nowM) : slotStart;
+    if(day===today && join>=slotEnd){ alert(`This task's time is already over today — ${m?.name||"they"} can't join it now.`); return; }
+    const busy=(()=>{ try{ return generateDailySchedule(allPosts, email, day, m?.role).filter(sl=>!sl.ghost && !sl.completed_today && sl.post_id!==post.id && sl.start_mins<slotEnd && sl.end_mins>join); }catch(_){ return []; } })();
+    if(busy.length){
+      const list=busy.map(sl=>{ const bp=(allPosts||[]).find(x=>x.id===sl.post_id); return `• ${bp?.title||"task"} (${sl.start_time}–${sl.end_time})`; }).join("\n");
+      if(!confirm(`${m?.name||"This person"} is busy from ${minsToAmPm(join)} to ${minsToAmPm(slotEnd)} with:\n${list}\n\nPut ${busy.length>1?"these tasks":"this task"} ON HOLD so ${m?.name?.split(" ")[0]||"they"} can join as coworker?`)) return;
+      busy.forEach(sl=>{ const bp=(allPosts||[]).find(x=>x.id===sl.post_id); if(bp && !bp.is_routine) onEdit&&onEdit({...bp, stage:"on_hold"}); });
+    }
+    const d=new Date(`${day}T00:00:00`); d.setHours(Math.floor(join/60), join%60, 0, 0);
+    since[email]=d.toISOString();
+    onEdit&&onEdit({...post, assigned_to_extra: JSON.stringify([...current, email]), coworker_since: JSON.stringify(since)});
   };
   const saveDueEdit = () => {
     if(!dueEdit) return;

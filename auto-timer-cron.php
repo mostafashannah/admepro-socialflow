@@ -36,7 +36,7 @@ foreach ($pdo->query("SELECT email, name, role FROM team_members WHERE status = 
 // (moved to review / done), they pause it or start another task by hand, or the working day ends — then the next
 // task in their queue starts by itself. One timer per person, never overlapping.
 $AUTO_END = 19 * 60;   // auto timers stop at 19:00 (end of the office day); a timer started by hand stops at 23:00
-$todayPosts = $pdo->prepare("SELECT id, title, client_name, project_id, stage, priority, scheduled_date, is_routine, routine_status, assigned_to, design_assigned_to, content_assigned_to, due_date, due_time, estimated_minutes, leader_review_status
+$todayPosts = $pdo->prepare("SELECT id, title, client_name, project_id, stage, priority, scheduled_date, is_routine, routine_status, assigned_to, design_assigned_to, content_assigned_to, due_date, due_time, estimated_minutes, leader_review_status, assigned_to_extra, coworker_since
     FROM posts WHERE (is_plan_parent IS NULL OR is_plan_parent = 0)
       AND (leader_review_status IS NULL OR leader_review_status <> 'pending')
       AND ( (is_routine = 1 AND routine_status = 'open' AND LEFT(due_date,10) = ?)
@@ -66,6 +66,29 @@ foreach ($todayPosts->fetchAll(PDO::FETCH_ASSOC) as $p) {
     $byOwner[strtolower($m['email'])][] = $p;
     $ownerOf[$p['id']] = strtolower($m['email']);
 }
+// Coworkers: a shared task also runs on each coworker's clock, from when they joined (or the task's start) to its due time.
+$cowStmt = $pdo->prepare("SELECT id, title, project_id, stage, due_date, due_time, estimated_minutes, assigned_to, assigned_to_extra, coworker_since FROM posts
+    WHERE (is_routine IS NULL OR is_routine = 0) AND (is_plan_parent IS NULL OR is_plan_parent = 0) AND stage IN ('planning','content_creation','design')
+      AND (leader_review_status IS NULL OR leader_review_status <> 'pending') AND assigned_to_extra IS NOT NULL AND assigned_to_extra <> '[]' AND LEFT(due_date,10) = ?");
+$cowStmt->execute([$today]);
+$cowWin = []; // "email|post" => [start, end]
+foreach ($cowStmt->fetchAll(PDO::FETCH_ASSOC) as $p) {
+    $extra = json_decode((string)$p['assigned_to_extra'], true) ?: [];
+    $since = json_decode((string)$p['coworker_since'], true) ?: [];
+    $est = (int)$p['estimated_minutes'] > 0 ? (int)$p['estimated_minutes'] : 60;
+    $end = preg_match('/^(\d{1,2}):(\d{2})/', (string)$p['due_time'], $mm) ? (int)$mm[1] * 60 + (int)$mm[2] : $AUTO_END;
+    $start = max($WORK_START, $end - $est);
+    foreach ($extra as $em) {
+        $m = $allMembers[strtolower((string)$em)] ?? null; if (!$m || strtolower($em) === strtolower((string)$p['assigned_to'])) continue;
+        $st = $start;
+        if (!empty($since[$em])) { $j = new DateTime($since[$em]); $j->setTimezone(new DateTimeZone('Africa/Cairo')); if ($j->format('Y-m-d') === $today) $st = max($start, (int)$j->format('H') * 60 + (int)$j->format('i')); }
+        if ($st >= $end) continue;
+        $p['_member'] = $m; $p['_est'] = $end - $st; $p['_due'] = $end; $p['_rank'] = [0, $st, 0]; $p['_cow'] = [$st, $end]; $p['priority'] = 'high'; $p['is_routine'] = 0;
+        $byOwner[strtolower($m['email'])][] = $p;
+        $cowWin[strtolower($m['email']) . '|' . $p['id']] = [$st, $end];
+        $ownerOf[$p['id']] = $ownerOf[$p['id']] ?? strtolower($m['email']);
+    }
+}
 // Planned slots, back to back (used for the alerts and the debug view).
 $placed = [];
 foreach ($byOwner as $k => $list) {
@@ -91,6 +114,10 @@ foreach ($pdo->query("SELECT * FROM time_entries WHERE status = 'active'")->fetc
     if ($nowMins >= $WORK_END) { $pauseRow($e); continue; }                                   // nothing runs past 23:00
     if ($auto && $nowMins >= $AUTO_END) { $pauseRow($e); continue; }                         // auto timers end with the office day
     if ($auto && !isset($ownerOf[$e['post_id']])) { $pauseRow($e); continue; }               // task left their phase / on hold / not theirs any more
+    $cw = $cowWin[strtolower((string)$e['user_email']) . '|' . $e['post_id']] ?? null;
+    if ($auto && $cw && $nowMins >= $cw[1]) { $pauseRow($e); continue; }                     // coworker's part ends at the task's due time
+    foreach ($cowWin as $k => [$a0, $b0]) { [$em0, $pid0] = explode('|', $k, 2);
+        if ($auto && $em0 === strtolower((string)$e['user_email']) && $pid0 !== $e['post_id'] && $nowMins >= $a0 && $nowMins < $b0) { $pauseRow($e); continue 2; } } // their shared-task window is open: switch to it
 }
 
 // 2) Anyone with no running timer gets the next task in their queue (during working hours).
@@ -104,6 +131,7 @@ if ($nowMins >= $WORK_START && $nowMins < $AUTO_END) {
         foreach ($list as $p) {
             // a routine task only starts at its own time
             if (!empty($p['is_routine']) && $nowMins < $p['_due'] - $p['_est']) continue;
+            if (!empty($p['_cow']) && ($nowMins < $p['_cow'][0] || $nowMins >= $p['_cow'][1])) continue;   // shared task: only inside their window
             $lastEntry->execute([$m['email'], $p['id'], $utcDate]); $ex = $lastEntry->fetch(PDO::FETCH_ASSOC);
             if ($ex && (int)$ex['auto_started'] !== 1) continue;   // they paused this one by hand today — respect that, go to the next
             if ($ex) $pdo->prepare("UPDATE time_entries SET status = 'active', started_at = ? WHERE id = ?")->execute([$utcNow, $ex['id']]);
