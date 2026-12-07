@@ -44,9 +44,12 @@ $todayPosts = $pdo->prepare("SELECT id, title, client_name, project_id, stage, p
              AND (due_date IS NULL OR due_date = '' OR LEFT(due_date,10) <= ?)) )");
 $todayPosts->execute([$today, $today]);
 
+$doneKeys = [];   // "email|post" — this person finished their part of a shared task
 $prio = ['urgent' => 4, 'high' => 3, 'medium' => 2, 'low' => 1];
 $byOwner = []; $ownerOf = [];
 foreach ($todayPosts->fetchAll(PDO::FETCH_ASSOC) as $p) {
+    $cs0 = json_decode((string)($p['coworker_since'] ?? ''), true) ?: [];
+    $done0 = $cs0['_done'] ?? [];
     $stp = json_decode((string)($p['task_steps'] ?? ''), true);
     if (empty($p['is_routine']) && is_array($stp) && $stp) continue;   // task flow: timed per step below
     $hasTime = preg_match('/^(\d{1,2}):(\d{2})/', (string)$p['due_time'], $mm);
@@ -57,6 +60,7 @@ foreach ($todayPosts->fetchAll(PDO::FETCH_ASSOC) as $p) {
         $owner = $p['stage'] === 'design' ? ($p['design_assigned_to'] ?: $p['assigned_to']) : ($p['content_assigned_to'] ?: $p['assigned_to']);
         $m = $members[strtolower((string)$owner)] ?? null;
         if (!$m || $OWNED[$m['role']] !== $p['stage']) continue;
+        if (!empty($done0[$owner])) { $doneKeys[strtolower($owner) . '|' . $p['id']] = 1; continue; }   // finished their part of a shared task
     }
     $due = $hasTime ? (int)$mm[1] * 60 + (int)$mm[2] : null;
     $overdue = !empty($p['due_date']) && substr($p['due_date'], 0, 10) < $today;
@@ -82,6 +86,7 @@ foreach ($cowStmt->fetchAll(PDO::FETCH_ASSOC) as $p) {
     $start = max($WORK_START, $end - $est);
     foreach ($extra as $em) {
         $m = $allMembers[strtolower((string)$em)] ?? null; if (!$m || strtolower($em) === strtolower((string)$p['assigned_to'])) continue;
+        if (!empty($since['_done'][$em])) { $doneKeys[strtolower($em) . '|' . $p['id']] = 1; continue; }
         $st = $start;
         if (!empty($since[$em])) { $j = new DateTime($since[$em]); $j->setTimezone(new DateTimeZone('Africa/Cairo')); if ($j->format('Y-m-d') === $today) $st = max($start, (int)$j->format('H') * 60 + (int)$j->format('i')); }
         if ($st >= $end) continue;
@@ -133,6 +138,7 @@ foreach ($pdo->query("SELECT * FROM time_entries WHERE status = 'active'")->fetc
     if ($nowMins >= $WORK_END) { $pauseRow($e); continue; }                                   // nothing runs past 23:00
     if ($auto && $nowMins >= $AUTO_END) { $pauseRow($e); continue; }                         // auto timers end with the office day
     if ($auto && !isset($ownerOf[$e['post_id']])) { $pauseRow($e); continue; }               // task left their phase / on hold / not theirs any more
+    if (isset($doneKeys[strtolower((string)$e['user_email']) . '|' . $e['post_id']])) { $pauseRow($e); continue; }   // done with their part (even a timer started by hand)
     $cw = $cowWin[strtolower((string)$e['user_email']) . '|' . $e['post_id']] ?? null;
     if ($auto && $cw && $nowMins >= $cw[1]) { $pauseRow($e); continue; }                     // coworker's part ends at the task's due time
     foreach ($cowWin as $k => [$a0, $b0]) { [$em0, $pid0] = explode('|', $k, 2);

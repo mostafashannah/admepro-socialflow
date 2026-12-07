@@ -780,6 +780,8 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     if (p.is_plan_parent) return false;
     // Waiting the team leader's approval (e.g. Suha) = on hold: it doesn't take time on anyone's lane until it comes back or moves on.
     if (!p.is_routine && p.leader_review_status === "pending") return false;
+    // Shared task: whoever marked their part done is free — it leaves their lane (the others keep it).
+    if (!p.is_routine && parseJ(p.assigned_to_extra||"[]").length && sfPartDone(p, userEmail) && ["planning","content_creation","design"].includes(p.stage)) return false;
     // Task flow: a task split into steps puts each person on their lane ONLY for their own step window, until they submit it.
     { const steps = parseJ(p.task_steps||"[]");
       if (!p.is_routine && Array.isArray(steps) && steps.length) {
@@ -25609,6 +25611,28 @@ function TaskFlowPanel({post, team=[], allPosts=[], currentUser, onEdit, canEdit
     ce("Notification",[{recipient_email:st.email, title:"Your part was sent back", message:`${currentUser?.name||"Your team leader"} sent back "${st.part||"your part"}" of "${post.title}"${note?`: ${note}`:"."}`, type:"info", is_read:false, link_type:"post", link_id:post.id}]).catch(()=>{});
   };
   const leaderView = post.leader_review_status==="pending" && (post.leader_reviewer===me || isManager);
+  // Shared task without steps: each person (owner + coworkers) can finish their own part and move on.
+  const crew = [post.assigned_to, ...parseJ(post.assigned_to_extra||"[]")].filter((e,i,a)=>e&&a.indexOf(e)===i);
+  const sinceObj = (()=>{ let v=post.coworker_since; try{ v=typeof v==="string"?JSON.parse(v||"{}"):(v||{}); }catch(_){ v={}; } return v||{}; })();
+  const doneMap = sinceObj._done||{};
+  const working = ["planning","content_creation","design"].includes(post.stage) && post.leader_review_status!=="pending";
+  const finishMine = ()=>{
+    const nd={...doneMap,[me]:new Date().toISOString()}; const ns={...sinceObj,_done:nd};
+    const allDone = crew.every(e=>nd[e]);
+    if(!allDone){ onEdit&&onEdit({...post, coworker_since:JSON.stringify(ns)}); return; }
+    const meM=who(me); const lead = meM?.team_leader_id ? (team||[]).find(t=>t.id===meM.team_leader_id&&t.status!=="inactive") : null;
+    if(!lead){ onEdit&&onEdit({...post, coworker_since:JSON.stringify(ns)}); alert("Everyone is done. Move the task to review."); return; }
+    onEdit&&onEdit({...post, coworker_since:JSON.stringify(ns), leader_review_status:"pending", leader_review_at:new Date().toISOString(), leader_review_to:post.stage==="content_creation"?"internal_review":"design_review", leader_reviewer:lead.email, leader_review_note:null});
+    ce("Notification",[{recipient_email:lead.email, title:"Shared task done — your approval", message:`Everyone finished their part of "${post.title}". Approve it to move it on.`, type:"info", is_read:false, link_type:"post", link_id:post.id}]).catch(()=>{});
+  };
+  if(!steps.length && crew.length>1 && working && crew.includes(me)) {
+    return <div style={{padding:12,background:"var(--surface2)",borderRadius:"var(--rs)",border:"1px solid var(--border)",display:"flex",flexDirection:"column",gap:6}}>
+      <p style={{fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em"}}>Shared task · {crew.filter(e=>doneMap[e]).length}/{crew.length} done</p>
+      {crew.map(e=><div key={e} style={{fontSize:12.5,display:"flex",gap:8,alignItems:"center"}}><b>{who(e)?.name||e}</b><span style={{fontSize:10.5,fontWeight:800,color:doneMap[e]?"#05944F":"#757575"}}>{doneMap[e]?"Done":"Working"}</span></div>)}
+      {!doneMap[me] ? <button onClick={finishMine} style={{alignSelf:"flex-start",marginTop:4,padding:"7px 14px",borderRadius:8,border:"none",background:"#000",color:"#fff",fontWeight:700,fontSize:12.5,cursor:"pointer"}}>I'm done with my part</button>
+        : <p style={{fontSize:11.5,color:"var(--text2)"}}>You're done — this task left your timeline and your next task can start. It moves on when everyone is done.</p>}
+    </div>;
+  }
   if(!steps.length && !canEdit) return null;
   const chip=st=>st.status==="submitted"?["Submitted","#05944F"]:st.status==="returned"?["Sent back","#E11900"]:["To do","#757575"];
   return <div style={{padding:12,background:"var(--surface2)",borderRadius:"var(--rs)",border:"1px solid var(--border)",display:"flex",flexDirection:"column",gap:8}}>
@@ -56037,6 +56061,9 @@ function sfWorkMinutes(fromIso, toIso, rules){
     day.setUTCDate(day.getUTCDate()+1); }
   return Math.round(mins);
 }
+
+// People who finished their part of a shared task: coworker_since._done = {email: iso}.
+function sfPartDone(p, email){ let v=p&&p.coworker_since; try{ v=typeof v==="string"?JSON.parse(v||"{}"):(v||{}); }catch(_){ v={}; } return !!(v&&v._done&&email&&v._done[email]); }
 
 function sfNormPlatforms(v){
   const map={ig:"instagram",insta:"instagram",instagram:"instagram",fb:"facebook",facebook:"facebook",in:"linkedin",li:"linkedin",linkedin:"linkedin",x:"twitter",twitter:"twitter",tt:"tiktok",tk:"tiktok",tiktok:"tiktok",yt:"youtube",youtube:"youtube",web:"website",website:"website"};
