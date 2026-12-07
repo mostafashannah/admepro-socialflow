@@ -8067,7 +8067,7 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
                   </div>
                 );
               })() : <span style={{fontSize:12,color:"var(--text3)"}}>Unassigned</span>}
-              <TaskOriginLine post={post} team={team}/>
+              <TaskOriginLine post={post} team={team} client={client}/>
             </div>
           </div>
 
@@ -25571,18 +25571,24 @@ function RolesPermissionsTab({rolePerms, onToggle}) {
 // Each person submits their part; when all parts are in, the task goes to the team leader's approval
 // (then Design Review). The leader can send back just one step.
 // Who opened the task (the account person who first assigned it) and who moved it into the phase it is in now.
-function TaskOriginLine({post, team=[]}){
+// The task's account manager: the account person who created it — or, if someone else (e.g. the admin) created it,
+// the first account person it was assigned to. Plus who moved it into the phase it is in now.
+function TaskOriginLine({post, team=[], client=null}){
   const [logs,setLogs]=useState(null);
   useEffect(()=>{ let live=true; qe("TaskLog",{post_id:post.id},"assigned_at",100).then(r=>{ if(live) setLogs(r.entities||[]); }).catch(()=>{ if(live) setLogs([]); }); return ()=>{ live=false; }; },[post.id, post.stage]);
+  if(logs===null) return null;
+  const ACC=["account_manager","account_director","account_executive"];
   const byEmail=e=>(team||[]).find(t=>String(t.email||"").toLowerCase()===String(e||"").toLowerCase());
-  const first=(logs||[])[0];
-  const creator = byEmail(post.created_by_email)?.name || (first&&first.assigned_by) || byEmail(post.created_by_email)?.name || null;
+  const creator=byEmail(post.created_by_email);
+  let am = creator && ACC.includes(creator.role) ? creator : null;
+  if(!am){ const firstAcc=(logs||[]).map(l=>byEmail(l.assignee_email)).find(m=>m&&ACC.includes(m.role)); if(firstAcc) am=firstAcc; }
+  if(!am){ const cur=byEmail(post.assigned_to); if(cur&&ACC.includes(cur.role)) am=cur; }
+  if(!am){ const ids=getAccountManagerIds(client); am=(team||[]).find(t=>ids.includes(t.id))||null; }
   const open=(logs||[]).filter(l=>!l.completed_at).slice(-1)[0] || (logs||[]).slice(-1)[0];
   const mover = open && open.assigned_by;
-  if(logs===null) return null;
   return <div style={{fontSize:12,color:"var(--text2)",marginTop:6,lineHeight:1.5}}>
-    <div>Task by: <b style={{color:"var(--text)"}}>{creator||"—"}</b></div>
-    {mover&&mover!==creator&&<div>Moved to {STAGE_MAP[post.stage]?.label||post.stage} by: <b style={{color:"var(--text)"}}>{mover}</b></div>}
+    <div>Account manager: <b style={{color:"var(--text)"}}>{am?am.name:"—"}</b></div>
+    {mover&&mover!==am?.name&&<div>Moved to {STAGE_MAP[post.stage]?.label||post.stage} by: <b style={{color:"var(--text)"}}>{mover}</b></div>}
   </div>;
 }
 
