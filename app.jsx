@@ -1554,7 +1554,7 @@ function sbTable(entityName) {
 // Known columns per table — used to strip unknown fields before POST/PATCH
 const SB_SCHEMA = {
   projects: ["title","description","client_id","client_name","status","start_date","end_date","platforms","team_members","project_type","posting_start","posting_end"],
-  posts: ["task_steps","coworker_since","project_id","client_id","client_name","title","description","stage","platform","platforms","post_type","caption","hashtags","text_on_visual","design_urls","design_assets","scheduled_date","scheduled_time","assigned_to","assigned_to_extra","priority","rejection_reason","reel_hook","reel_script","reel_cta","carousel_cover","carousel_slides","music_direction","tov_used","content_language","brief","notes","external_post_id","published_platforms","platform_post_ids","estimated_minutes","content_assigned_to","due_date","due_time","task_type","revision_count","was_rejected","sector","content_completed_at","design_completed_at","design_assigned_to","published_at","pre_approval_stage","design_completed_dates","content_completed_dates","is_plan_parent","plan_items","is_routine","checklist","routine_status","routine_note","routine_flag","routine_completed_at","leader_review_status","leader_review_at","leader_review_to","leader_reviewer","leader_paused_secs","leader_review_note","x_caption"],
+  posts: ["created_by_email","task_steps","coworker_since","project_id","client_id","client_name","title","description","stage","platform","platforms","post_type","caption","hashtags","text_on_visual","design_urls","design_assets","scheduled_date","scheduled_time","assigned_to","assigned_to_extra","priority","rejection_reason","reel_hook","reel_script","reel_cta","carousel_cover","carousel_slides","music_direction","tov_used","content_language","brief","notes","external_post_id","published_platforms","platform_post_ids","estimated_minutes","content_assigned_to","due_date","due_time","task_type","revision_count","was_rejected","sector","content_completed_at","design_completed_at","design_assigned_to","published_at","pre_approval_stage","design_completed_dates","content_completed_dates","is_plan_parent","plan_items","is_routine","checklist","routine_status","routine_note","routine_flag","routine_completed_at","leader_review_status","leader_review_at","leader_review_to","leader_reviewer","leader_paused_secs","leader_review_note","x_caption"],
   // address/website/contact_person were never real columns on the clients
   // table (mysql-schema.sql only has name/email/phone/logo_url/industry/
   // status/account_manager_id/notes/platforms/portal_password/username) —
@@ -8067,9 +8067,7 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
                   </div>
                 );
               })() : <span style={{fontSize:12,color:"var(--text3)"}}>Unassigned</span>}
-              {(()=>{ // The account manager(s) who manage this client — always shown
-                const ams=getAccountManagerIds(client).map(id=>(team||[]).find(t=>t.id===id)).filter(Boolean);
-                return <p style={{fontSize:12,color:"var(--text2)",marginTop:6}}>Account manager: <b style={{color:"var(--text)"}}>{ams.length?ams.map(a=>a.name).join(", "):"not set for this client"}</b></p>; })()}
+              <TaskOriginLine post={post} team={team}/>
             </div>
           </div>
 
@@ -25572,6 +25570,22 @@ function RolesPermissionsTab({rolePerms, onToggle}) {
 // ── Task flow: steps inside one task (who · part · time window). Same step number = parallel.
 // Each person submits their part; when all parts are in, the task goes to the team leader's approval
 // (then Design Review). The leader can send back just one step.
+// Who opened the task (the account person who first assigned it) and who moved it into the phase it is in now.
+function TaskOriginLine({post, team=[]}){
+  const [logs,setLogs]=useState(null);
+  useEffect(()=>{ let live=true; qe("TaskLog",{post_id:post.id},"assigned_at",100).then(r=>{ if(live) setLogs(r.entities||[]); }).catch(()=>{ if(live) setLogs([]); }); return ()=>{ live=false; }; },[post.id, post.stage]);
+  const byEmail=e=>(team||[]).find(t=>String(t.email||"").toLowerCase()===String(e||"").toLowerCase());
+  const first=(logs||[])[0];
+  const creator = byEmail(post.created_by_email)?.name || (first&&first.assigned_by) || byEmail(post.created_by_email)?.name || null;
+  const open=(logs||[]).filter(l=>!l.completed_at).slice(-1)[0] || (logs||[]).slice(-1)[0];
+  const mover = open && open.assigned_by;
+  if(logs===null) return null;
+  return <div style={{fontSize:12,color:"var(--text2)",marginTop:6,lineHeight:1.5}}>
+    <div>Task by: <b style={{color:"var(--text)"}}>{creator||"—"}</b></div>
+    {mover&&mover!==creator&&<div>Moved to {STAGE_MAP[post.stage]?.label||post.stage} by: <b style={{color:"var(--text)"}}>{mover}</b></div>}
+  </div>;
+}
+
 function TaskFlowPanel({post, team=[], allPosts=[], currentUser, onEdit, canEdit, isManager}){
   const steps = (()=>{ const v=parseJ(post.task_steps||"[]"); return Array.isArray(v)?v:[]; })();
   const me = String(currentUser?.email||"");
