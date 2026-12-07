@@ -15477,7 +15477,7 @@ function ClientDetailPage({client,projects,posts,assets,onBack,onPostClick,onAdd
             </div>
           </div>
           <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",justifyContent:"flex-end",position:"relative"}}>
-          {isAdmin&&onImpersonateClient&&(
+          {(isAdmin||currentUser?.role==="account_director")&&onImpersonateClient&&(
             <button onClick={()=>onImpersonateClient(client)} aria-label="View Client Portal" title="View Client Portal"
               style={{width:38,height:38,borderRadius:"50%",border:"1px solid var(--border2)",background:"var(--surface2)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,cursor:"pointer"}}>
               <Ico d={Icons.eye} size={15} stroke="var(--text2)"/>
@@ -56256,7 +56256,7 @@ function App() {
     setPage("dashboard");
   };
   const impersonateClient = (client) => {
-    if(currentUser?.role!=="admin" || !client) return;
+    if(!["admin","account_director"].includes(currentUser?.role) || !client) return;   // admin + account director can view a client's portal
     try{
       localStorage.setItem("sf_impersonator", JSON.stringify(currentUser));
       localStorage.setItem("sf_impersonator_return_page", page);
