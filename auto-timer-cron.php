@@ -36,7 +36,7 @@ foreach ($pdo->query("SELECT email, name, role FROM team_members WHERE status = 
 // (moved to review / done), they pause it or start another task by hand, or the working day ends — then the next
 // task in their queue starts by itself. One timer per person, never overlapping.
 $AUTO_END = 19 * 60;   // auto timers stop at 19:00 (end of the office day); a timer started by hand stops at 23:00
-$todayPosts = $pdo->prepare("SELECT id, title, client_name, project_id, stage, priority, scheduled_date, is_routine, routine_status, assigned_to, design_assigned_to, content_assigned_to, due_date, due_time, estimated_minutes, leader_review_status, assigned_to_extra, coworker_since
+$todayPosts = $pdo->prepare("SELECT id, title, client_name, project_id, stage, priority, scheduled_date, is_routine, routine_status, assigned_to, design_assigned_to, content_assigned_to, due_date, due_time, estimated_minutes, leader_review_status, assigned_to_extra, coworker_since, task_steps
     FROM posts WHERE (is_plan_parent IS NULL OR is_plan_parent = 0)
       AND (leader_review_status IS NULL OR leader_review_status <> 'pending')
       AND ( (is_routine = 1 AND routine_status = 'open' AND LEFT(due_date,10) = ?)
@@ -47,6 +47,8 @@ $todayPosts->execute([$today, $today]);
 $prio = ['urgent' => 4, 'high' => 3, 'medium' => 2, 'low' => 1];
 $byOwner = []; $ownerOf = [];
 foreach ($todayPosts->fetchAll(PDO::FETCH_ASSOC) as $p) {
+    $stp = json_decode((string)($p['task_steps'] ?? ''), true);
+    if (empty($p['is_routine']) && is_array($stp) && $stp) continue;   // task flow: timed per step below
     $hasTime = preg_match('/^(\d{1,2}):(\d{2})/', (string)$p['due_time'], $mm);
     if (!empty($p['is_routine'])) {
         if (!$hasTime) continue;                                   // routine tasks keep their fixed time
@@ -69,7 +71,7 @@ foreach ($todayPosts->fetchAll(PDO::FETCH_ASSOC) as $p) {
 // Coworkers: a shared task also runs on each coworker's clock, from when they joined (or the task's start) to its due time.
 $cowStmt = $pdo->prepare("SELECT id, title, project_id, stage, due_date, due_time, estimated_minutes, assigned_to, assigned_to_extra, coworker_since FROM posts
     WHERE (is_routine IS NULL OR is_routine = 0) AND (is_plan_parent IS NULL OR is_plan_parent = 0) AND stage IN ('planning','content_creation','design')
-      AND (leader_review_status IS NULL OR leader_review_status <> 'pending') AND assigned_to_extra IS NOT NULL AND assigned_to_extra <> '[]' AND LEFT(due_date,10) = ?");
+      AND (leader_review_status IS NULL OR leader_review_status <> 'pending') AND assigned_to_extra IS NOT NULL AND assigned_to_extra <> '[]' AND (task_steps IS NULL OR task_steps = '[]') AND LEFT(due_date,10) = ?");
 $cowStmt->execute([$today]);
 $cowWin = []; // "email|post" => [start, end]
 foreach ($cowStmt->fetchAll(PDO::FETCH_ASSOC) as $p) {
@@ -86,6 +88,23 @@ foreach ($cowStmt->fetchAll(PDO::FETCH_ASSOC) as $p) {
         $p['_member'] = $m; $p['_est'] = $end - $st; $p['_due'] = $end; $p['_rank'] = [0, $st, 0]; $p['_cow'] = [$st, $end]; $p['priority'] = 'high'; $p['is_routine'] = 0;
         $byOwner[strtolower($m['email'])][] = $p;
         $cowWin[strtolower($m['email']) . '|' . $p['id']] = [$st, $end];
+        $ownerOf[$p['id']] = $ownerOf[$p['id']] ?? strtolower($m['email']);
+    }
+}
+// Task flow steps: each person's clock runs only inside their own step window, until they submit their part.
+$stepStmt = $pdo->prepare("SELECT id, title, project_id, stage, due_date, due_time, task_steps FROM posts
+    WHERE task_steps IS NOT NULL AND task_steps <> '[]' AND stage IN ('planning','content_creation','design')
+      AND (leader_review_status IS NULL OR leader_review_status <> 'pending') AND LEFT(due_date,10) = ?");
+$stepStmt->execute([$today]);
+foreach ($stepStmt->fetchAll(PDO::FETCH_ASSOC) as $p) {
+    foreach ((json_decode((string)$p['task_steps'], true) ?: []) as $stp) {
+        if (($stp['status'] ?? '') === 'submitted') continue;
+        $m = $allMembers[strtolower((string)($stp['email'] ?? ''))] ?? null; if (!$m) continue;
+        if (!preg_match('/^(\d{1,2}):(\d{2})/', (string)($stp['from'] ?? ''), $a) || !preg_match('/^(\d{1,2}):(\d{2})/', (string)($stp['to'] ?? ''), $b)) continue;
+        $st = (int)$a[1] * 60 + (int)$a[2]; $en = (int)$b[1] * 60 + (int)$b[2]; if ($en <= $st) continue;
+        $q = $p; $q['_member'] = $m; $q['_est'] = $en - $st; $q['_due'] = $en; $q['_rank'] = [0, $st, 0]; $q['_cow'] = [$st, $en]; $q['priority'] = 'high'; $q['is_routine'] = 0; $q['estimated_minutes'] = $en - $st;
+        $byOwner[strtolower($m['email'])][] = $q;
+        $cowWin[strtolower($m['email']) . '|' . $p['id']] = [$st, $en];
         $ownerOf[$p['id']] = $ownerOf[$p['id']] ?? strtolower($m['email']);
     }
 }

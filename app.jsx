@@ -765,6 +765,7 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
   const ownedStage = ROLE_OWNED_STAGE[userRole];
   const carriedIds = new Set();
   const coworkerIds = new Set();
+  const stepIds = new Map();
   const myPosts = posts.filter(p => {
     // wasOwnerOf (not just live assigned_to) so a content creator's/
     // designer's own work is still findable for them (My Tasks, etc.) even
@@ -779,6 +780,16 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     if (p.is_plan_parent) return false;
     // Waiting the team leader's approval (e.g. Suha) = on hold: it doesn't take time on anyone's lane until it comes back or moves on.
     if (!p.is_routine && p.leader_review_status === "pending") return false;
+    // Task flow: a task split into steps puts each person on their lane ONLY for their own step window, until they submit it.
+    { const steps = parseJ(p.task_steps||"[]");
+      if (!p.is_routine && Array.isArray(steps) && steps.length) {
+        if (!["planning","content_creation","design"].includes(p.stage)) return false;
+        const mine = steps.filter(st => st && st.email === userEmail && st.status !== "submitted");
+        if (!mine.length) return false;
+        const onDay = p.due_date ? String(p.due_date).slice(0,10) === date : date === today;
+        if (!onDay) return false;
+        stepIds.set(p.id, mine[0]); return true;
+      } }
     // Coworker (added next to the owner): the task sits on their lane too while it is being worked on (Brief / Content / Design).
     if (!p.is_routine && p.assigned_to !== userEmail && parseJ(p.assigned_to_extra||"[]").includes(userEmail)) {
       if (!["planning","content_creation","design"].includes(p.stage)) return false;
@@ -1061,9 +1072,16 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
       });
     });
   }
+  // Task-flow steps sit exactly on their own window.
+  for (const sl of slots) {
+    const st = stepIds.get(sl.post_id); if (!st) continue;
+    const a = timeToMins(st.from||""), b = timeToMins(st.to||"");
+    if (a!=null && b!=null && b>a) { sl.start_mins=a; sl.end_mins=b; sl.start_time=minsToAmPm(a); sl.end_time=minsToAmPm(b); sl.duration_mins=b-a; }
+    sl.coworker = true; sl.step_part = st.part||""; sl.step_n = st.n;
+  }
   // Coworker blocks start when the coworker joined (if that was on this day, after the task began) and keep the task's end.
   for (const sl of slots) {
-    if (!coworkerIds.has(sl.post_id)) continue;
+    if (!coworkerIds.has(sl.post_id) || stepIds.has(sl.post_id)) continue;
     const cp = posts.find(pp=>pp.id===sl.post_id)||{};
     let since = cp.coworker_since; try { since = typeof since==="string" ? JSON.parse(since) : (since||{}); } catch(e) { since = {}; }
     const js = since && since[userEmail]; if (!js) { sl.coworker = true; continue; }
@@ -1534,7 +1552,7 @@ function sbTable(entityName) {
 // Known columns per table — used to strip unknown fields before POST/PATCH
 const SB_SCHEMA = {
   projects: ["title","description","client_id","client_name","status","start_date","end_date","platforms","team_members","project_type","posting_start","posting_end"],
-  posts: ["coworker_since","project_id","client_id","client_name","title","description","stage","platform","platforms","post_type","caption","hashtags","text_on_visual","design_urls","design_assets","scheduled_date","scheduled_time","assigned_to","assigned_to_extra","priority","rejection_reason","reel_hook","reel_script","reel_cta","carousel_cover","carousel_slides","music_direction","tov_used","content_language","brief","notes","external_post_id","published_platforms","platform_post_ids","estimated_minutes","content_assigned_to","due_date","due_time","task_type","revision_count","was_rejected","sector","content_completed_at","design_completed_at","design_assigned_to","published_at","pre_approval_stage","design_completed_dates","content_completed_dates","is_plan_parent","plan_items","is_routine","checklist","routine_status","routine_note","routine_flag","routine_completed_at","leader_review_status","leader_review_at","leader_review_to","leader_reviewer","leader_paused_secs","leader_review_note","x_caption"],
+  posts: ["task_steps","coworker_since","project_id","client_id","client_name","title","description","stage","platform","platforms","post_type","caption","hashtags","text_on_visual","design_urls","design_assets","scheduled_date","scheduled_time","assigned_to","assigned_to_extra","priority","rejection_reason","reel_hook","reel_script","reel_cta","carousel_cover","carousel_slides","music_direction","tov_used","content_language","brief","notes","external_post_id","published_platforms","platform_post_ids","estimated_minutes","content_assigned_to","due_date","due_time","task_type","revision_count","was_rejected","sector","content_completed_at","design_completed_at","design_assigned_to","published_at","pre_approval_stage","design_completed_dates","content_completed_dates","is_plan_parent","plan_items","is_routine","checklist","routine_status","routine_note","routine_flag","routine_completed_at","leader_review_status","leader_review_at","leader_review_to","leader_reviewer","leader_paused_secs","leader_review_note","x_caption"],
   // address/website/contact_person were never real columns on the clients
   // table (mysql-schema.sql only has name/email/phone/logo_url/industry/
   // status/account_manager_id/notes/platforms/portal_password/username) —
@@ -8050,6 +8068,7 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
             </div>
           </div>
 
+          <TaskFlowPanel post={post} team={team} allPosts={allPosts} currentUser={currentUser} onEdit={onEdit} canEdit={canAssignPeople} isManager={isManager}/>
           {(()=>{ // Coworker requests waiting for the account team (they need someone's task put on hold)
             let since={}; try{ since = typeof post.coworker_since==="string" ? JSON.parse(post.coworker_since||"{}") : (post.coworker_since||{}); }catch(_){ since={}; }
             const pend=Object.entries(since||{}).filter(([,v])=>v&&typeof v==="object"&&v.pending);
@@ -25545,6 +25564,85 @@ function RolesPermissionsTab({rolePerms, onToggle}) {
 }
 
 // Who is fast / slow: time from opening a task to moving it to the next phase (working hours), against the planned time.
+// ── Task flow: steps inside one task (who · part · time window). Same step number = parallel.
+// Each person submits their part; when all parts are in, the task goes to the team leader's approval
+// (then Design Review). The leader can send back just one step.
+function TaskFlowPanel({post, team=[], allPosts=[], currentUser, onEdit, canEdit, isManager}){
+  const steps = (()=>{ const v=parseJ(post.task_steps||"[]"); return Array.isArray(v)?v:[]; })();
+  const me = String(currentUser?.email||"");
+  const [open,setOpen]=useState(false);
+  const [f,setF]=useState({n:steps.length?Math.max(...steps.map(x=>Number(x.n)||1)):1, email:"", part:"", from:"", to:""});
+  const save=(next, extra={})=>onEdit&&onEdit({...post, task_steps:JSON.stringify(next), ...extra});
+  const day = post.due_date?String(post.due_date).slice(0,10):new Date().toISOString().split("T")[0];
+  const who = e=>(team||[]).find(t=>t.email===e);
+  const add=()=>{
+    if(!f.email||!f.from||!f.to||f.to<=f.from){ alert("Pick the person and a from/to time (to after from)."); return; }
+    const m=who(f.email); const a=timeToMins(f.from), b=timeToMins(f.to);
+    const busy=(()=>{ try{ return generateDailySchedule(allPosts, f.email, day, m?.role).filter(sl=>!sl.ghost&&!sl.completed_today&&sl.post_id!==post.id&&sl.start_mins<b&&sl.end_mins>a); }catch(_){ return []; } })();
+    if(busy.length){
+      const list=busy.map(sl=>`• ${(allPosts||[]).find(x=>x.id===sl.post_id)?.title||"task"} (${sl.start_time}–${sl.end_time})`).join("\n");
+      if(!isManager){ alert(`${m?.name||"This person"} is busy ${minsToAmPm(a)}–${minsToAmPm(b)} with:\n${list}\n\nPick another time, or ask the account team to free them.`); return; }
+      if(!confirm(`${m?.name||"This person"} is busy ${minsToAmPm(a)}–${minsToAmPm(b)} with:\n${list}\n\nPut ${busy.length>1?"these tasks":"this task"} ON HOLD?`)) return;
+      busy.forEach(sl=>{ const bp=(allPosts||[]).find(x=>x.id===sl.post_id); if(bp&&!bp.is_routine) onEdit&&onEdit({...bp, stage:"on_hold"}); });
+    }
+    const next=[...steps,{id:uid(), n:Number(f.n)||1, email:f.email, part:f.part.trim(), from:f.from, to:f.to, status:"todo"}].sort((x,y)=>(x.n-y.n)||String(x.from).localeCompare(String(y.from)));
+    const ex=parseJ(post.assigned_to_extra||"[]"); const exNext=f.email!==post.assigned_to?[...new Set([...ex,f.email])]:ex;
+    save(next,{assigned_to_extra:JSON.stringify(exNext)});
+    setF(x=>({...x,email:"",part:"",from:x.to,to:""}));
+  };
+  const remove=id=>save(steps.filter(x=>x.id!==id));
+  const submit=st=>{
+    const next=steps.map(x=>x.id===st.id?{...x,status:"submitted",submitted_at:new Date().toISOString(),note:""}:x);
+    const allDone=next.every(x=>x.status==="submitted");
+    if(!allDone){ save(next); return; }
+    // Everyone has submitted → the team leader approves before Design Review.
+    const meM=who(me); const leader=meM?.team_leader_id?(team||[]).find(t=>t.id===meM.team_leader_id&&t.status!=="inactive"):null;
+    const lead = leader || (()=>{ const o=who(post.assigned_to); return o?.team_leader_id?(team||[]).find(t=>t.id===o.team_leader_id):null; })();
+    if(!lead){ save(next); alert("All parts are in. No team leader is set — move the task to Design Review."); return; }
+    save(next,{leader_review_status:"pending", leader_review_at:new Date().toISOString(), leader_review_to:"design_review", leader_reviewer:lead.email, leader_review_note:null});
+    ce("Notification",[{recipient_email:lead.email, title:"All parts submitted — your approval", message:`Every step of "${post.title}" is submitted. Approve it to send it to Design Review, or send a step back.`, type:"info", is_read:false, link_type:"post", link_id:post.id}]).catch(()=>{});
+  };
+  const sendBack=st=>{
+    const note=prompt(`What should ${who(st.email)?.name?.split(" ")[0]||"they"} change in "${st.part||"their part"}"?`); if(note===null) return;
+    const next=steps.map(x=>x.id===st.id?{...x,status:"returned",note}:x);
+    save(next,{leader_review_status:null, leader_review_at:null, leader_review_to:null, leader_reviewer:null, leader_review_note:note||null});
+    ce("Notification",[{recipient_email:st.email, title:"Your part was sent back", message:`${currentUser?.name||"Your team leader"} sent back "${st.part||"your part"}" of "${post.title}"${note?`: ${note}`:"."}`, type:"info", is_read:false, link_type:"post", link_id:post.id}]).catch(()=>{});
+  };
+  const leaderView = post.leader_review_status==="pending" && (post.leader_reviewer===me || isManager);
+  if(!steps.length && !canEdit) return null;
+  const chip=st=>st.status==="submitted"?["Submitted","#05944F"]:st.status==="returned"?["Sent back","#E11900"]:["To do","#757575"];
+  return <div style={{padding:12,background:"var(--surface2)",borderRadius:"var(--rs)",border:"1px solid var(--border)",display:"flex",flexDirection:"column",gap:8}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+      <p style={{fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em"}}>Task flow {steps.length?`· ${steps.filter(x=>x.status==="submitted").length}/${steps.length} submitted`:""}</p>
+      {canEdit&&<button onClick={()=>setOpen(o=>!o)} style={{fontSize:11.5,fontWeight:700,background:"none",border:"none",color:"var(--text)",cursor:"pointer",textDecoration:"underline"}}>{open?"Done":"+ Add step"}</button>}
+    </div>
+    {steps.map(st=>{ const [lbl,c]=chip(st); return <div key={st.id} style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",fontSize:12.5}}>
+      <span style={{fontWeight:800,minWidth:18}}>{st.n}.</span>
+      <span style={{fontWeight:700}}>{who(st.email)?.name||st.email}</span>
+      <span style={{color:"var(--text2)"}}>{st.part||"—"} · {st.from}–{st.to}</span>
+      <span style={{fontSize:10.5,fontWeight:800,color:c,border:`1px solid ${c}55`,borderRadius:99,padding:"1px 8px"}}>{lbl}</span>
+      {st.status==="returned"&&st.note&&<span style={{fontSize:11.5,color:"#E11900"}}>“{st.note}”</span>}
+      <span style={{marginLeft:"auto",display:"flex",gap:6}}>
+        {st.email===me&&st.status!=="submitted"&&<button onClick={()=>submit(st)} style={{padding:"4px 10px",borderRadius:7,border:"none",background:"#000",color:"#fff",fontWeight:700,fontSize:11.5,cursor:"pointer"}}>Submit my part</button>}
+        {leaderView&&st.status==="submitted"&&<button onClick={()=>sendBack(st)} style={{padding:"4px 10px",borderRadius:7,border:"1px solid #E11900",background:"transparent",color:"#E11900",fontWeight:700,fontSize:11.5,cursor:"pointer"}}>Send back</button>}
+        {canEdit&&st.status!=="submitted"&&<button onClick={()=>remove(st.id)} title="Remove step" style={{background:"none",border:"none",color:"var(--text3)",cursor:"pointer",fontSize:13}}>✕</button>}
+      </span>
+    </div>; })}
+    {open&&canEdit&&<div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center",borderTop:"1px solid var(--border)",paddingTop:8}}>
+      <input type="number" min={1} value={f.n} onChange={e=>setF({...f,n:e.target.value})} title="Step number — same number runs in parallel" style={{width:46,padding:6,borderRadius:7,border:"1px solid var(--border2)",background:"var(--surface)",color:"var(--text)"}}/>
+      <select value={f.email} onChange={e=>setF({...f,email:e.target.value})} style={{padding:6,borderRadius:7,border:"1px solid var(--border2)",background:"var(--surface)",color:"var(--text)"}}>
+        <option value="">Who…</option>{(team||[]).filter(t=>t.status!=="inactive"&&!["client","accountant","office_boy"].includes(t.role)).map(t=><option key={t.email} value={t.email}>{t.name}</option>)}
+      </select>
+      <input value={f.part} onChange={e=>setF({...f,part:e.target.value})} placeholder="Part (e.g. Reels)" style={{flex:"1 1 110px",padding:6,borderRadius:7,border:"1px solid var(--border2)",background:"var(--surface)",color:"var(--text)"}}/>
+      <input type="time" value={f.from} onChange={e=>setF({...f,from:e.target.value})} style={{padding:5,borderRadius:7,border:"1px solid var(--border2)",background:"var(--surface)",color:"var(--text)"}}/>
+      <span>→</span>
+      <input type="time" value={f.to} onChange={e=>setF({...f,to:e.target.value})} style={{padding:5,borderRadius:7,border:"1px solid var(--border2)",background:"var(--surface)",color:"var(--text)"}}/>
+      <button onClick={add} style={{padding:"6px 14px",borderRadius:7,border:"none",background:"#000",color:"#fff",fontWeight:700,fontSize:12,cursor:"pointer"}}>Add</button>
+    </div>}
+    {steps.length>0&&<p style={{fontSize:11,color:"var(--text3)"}}>Same number = at the same time. Each person sees only their step on their timeline. When every part is submitted, the team leader approves it before Design Review.</p>}
+  </div>;
+}
+
 function TaskSpeedTab(){
   const iso=d=>d.toISOString().slice(0,10); const [from,setFrom]=useState(iso(new Date(Date.now()-30*864e5))), [to,setTo]=useState(iso(new Date()));
   const [d,setD]=useState(null), [err,setErr]=useState("");
