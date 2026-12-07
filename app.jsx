@@ -25580,14 +25580,17 @@ function TaskOriginLine({post, team=[], client=null}){
   const ACC=["account_manager","account_director","account_executive"];
   const byEmail=e=>(team||[]).find(t=>String(t.email||"").toLowerCase()===String(e||"").toLowerCase());
   const creator=byEmail(post.created_by_email);
-  let am = creator && ACC.includes(creator.role) ? creator : null;
-  if(!am){ const firstAcc=(logs||[]).map(l=>byEmail(l.assignee_email)).find(m=>m&&ACC.includes(m.role)); if(firstAcc) am=firstAcc; }
+  // The first account person the task was ASSIGNED to manages it (Monay creates → Haneen assigned → Haneen);
+  // only if it was never assigned to an account person does the account-team creator count.
+  let am = (logs||[]).map(l=>byEmail(l.assignee_email)).find(m=>m&&ACC.includes(m.role)) || null;
   if(!am){ const cur=byEmail(post.assigned_to); if(cur&&ACC.includes(cur.role)) am=cur; }
+  if(!am && creator && ACC.includes(creator.role)) am=creator;
   if(!am){ const ids=getAccountManagerIds(client); am=(team||[]).find(t=>ids.includes(t.id))||null; }
   const open=(logs||[]).filter(l=>!l.completed_at).slice(-1)[0] || (logs||[]).slice(-1)[0];
   const mover = open && open.assigned_by;
   return <div style={{fontSize:12,color:"var(--text2)",marginTop:6,lineHeight:1.5}}>
     <div>Account manager: <b style={{color:"var(--text)"}}>{am?am.name:"—"}</b></div>
+    {creator&&creator.email!==am?.email&&<div>Created by: <b style={{color:"var(--text)"}}>{creator.name}</b></div>}
     {mover&&mover!==am?.name&&<div>Moved to {STAGE_MAP[post.stage]?.label||post.stage} by: <b style={{color:"var(--text)"}}>{mover}</b></div>}
   </div>;
 }
