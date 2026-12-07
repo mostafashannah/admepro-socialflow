@@ -7460,12 +7460,24 @@ function PostDetail({post,project,projects=[],team,comments,onClose,onStageChang
     const join = day===today ? Math.max(slotStart, nowM) : slotStart;
     if(day===today && join>=slotEnd){ alert(`This task's time is already over today — ${m?.name||"they"} can't join it now.`); return; }
     const busy=(()=>{ try{ return generateDailySchedule(allPosts, email, day, m?.role).filter(sl=>!sl.ghost && !sl.completed_today && sl.post_id!==post.id && sl.start_mins<slotEnd && sl.end_mins>join); }catch(_){ return []; } })();
+    const d=new Date(`${day}T00:00:00`); d.setHours(Math.floor(join/60), join%60, 0, 0);
     if(busy.length){
       const list=busy.map(sl=>{ const bp=(allPosts||[]).find(x=>x.id===sl.post_id); return `• ${bp?.title||"task"} (${sl.start_time}–${sl.end_time})`; }).join("\n");
-      if(!confirm(`${m?.name||"This person"} is busy from ${minsToAmPm(join)} to ${minsToAmPm(slotEnd)} with:\n${list}\n\nPut ${busy.length>1?"these tasks":"this task"} ON HOLD so ${m?.name?.split(" ")[0]||"they"} can join as coworker?`)) return;
-      busy.forEach(sl=>{ const bp=(allPosts||[]).find(x=>x.id===sl.post_id); if(bp && !bp.is_routine) onEdit&&onEdit({...bp, stage:"on_hold"}); });
+      const holdIds=busy.map(sl=>sl.post_id).filter(id=>{ const bp=(allPosts||[]).find(x=>x.id===id); return bp && !bp.is_routine; });
+      const first=m?.name?.split(" ")[0]||"they";
+      if(!isManager){
+        // Not the account team: ask first — the account team approves putting the clashing task(s) on hold.
+        if(!confirm(`${m?.name||"This person"} is busy from ${minsToAmPm(join)} to ${minsToAmPm(slotEnd)} with:\n${list}\n\nSend a request to the account team to put ${busy.length>1?"these tasks":"this task"} on hold so ${first} can join?`)) return;
+        since[email]={pending:true, join:d.toISOString(), hold:holdIds, by:currentUser?.name||"", at:new Date().toISOString()};
+        onEdit&&onEdit({...post, coworker_since: JSON.stringify(since)});
+        (team||[]).filter(t=>["admin","account_director","account_manager"].includes(t.role) && t.status!=="inactive").forEach(t=>
+          ce("Notification",[{recipient_email:t.email, title:"Coworker request — approval needed", message:`${currentUser?.name||"Someone"} wants ${m?.name||"a team member"} to join "${post.title}" from ${minsToAmPm(join)}. That means putting on hold: ${busy.map(sl=>(allPosts||[]).find(x=>x.id===sl.post_id)?.title||"task").join(", ")}. Open the task to approve or reject.`, type:"info", is_read:false, link_type:"post", link_id:post.id}]).catch(()=>{}));
+        alert(`Request sent. ${first} will be added once the account team approves.`);
+        return;
+      }
+      if(!confirm(`${m?.name||"This person"} is busy from ${minsToAmPm(join)} to ${minsToAmPm(slotEnd)} with:\n${list}\n\nPut ${busy.length>1?"these tasks":"this task"} ON HOLD so ${first} can join as coworker?`)) return;
+      holdIds.forEach(id=>{ const bp=(allPosts||[]).find(x=>x.id===id); if(bp) onEdit&&onEdit({...bp, stage:"on_hold"}); });
     }
-    const d=new Date(`${day}T00:00:00`); d.setHours(Math.floor(join/60), join%60, 0, 0);
     since[email]=d.toISOString();
     onEdit&&onEdit({...post, assigned_to_extra: JSON.stringify([...current, email]), coworker_since: JSON.stringify(since)});
   };
@@ -8038,6 +8050,24 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
             </div>
           </div>
 
+          {(()=>{ // Coworker requests waiting for the account team (they need someone's task put on hold)
+            let since={}; try{ since = typeof post.coworker_since==="string" ? JSON.parse(post.coworker_since||"{}") : (post.coworker_since||{}); }catch(_){ since={}; }
+            const pend=Object.entries(since||{}).filter(([,v])=>v&&typeof v==="object"&&v.pending);
+            if(!pend.length) return null;
+            const decide=(email,ok)=>{ const s2={...since}; const r=s2[email];
+              if(ok){ (r.hold||[]).forEach(id=>{ const bp=(allPosts||[]).find(x=>x.id===id); if(bp) onEdit&&onEdit({...bp, stage:"on_hold"}); });
+                s2[email]=r.join; const ex=parseJ(post.assigned_to_extra||"[]"); onEdit&&onEdit({...post, assigned_to_extra:JSON.stringify([...new Set([...ex,email])]), coworker_since:JSON.stringify(s2)}); }
+              else { delete s2[email]; onEdit&&onEdit({...post, coworker_since:JSON.stringify(s2)}); } };
+            return <div style={{padding:12,background:"#FFF7E6",border:"1px solid #F5C26B",borderRadius:"var(--rs)",display:"flex",flexDirection:"column",gap:8,color:"#000"}}>
+              {pend.map(([email,r])=>{ const who=(team||[]).find(t=>t.email===email); const holds=(r.hold||[]).map(id=>(allPosts||[]).find(x=>x.id===id)?.title).filter(Boolean);
+                return <div key={email} style={{fontSize:12.5,lineHeight:1.5}}>
+                  <b>{r.by||"Someone"}</b> asked to add <b>{who?.name||email}</b> as coworker from {new Date(r.join).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}{holds.length?<> — needs <b>{holds.join(", ")}</b> put on hold</>:null}.
+                  {isManager ? <div style={{display:"flex",gap:8,marginTop:6}}>
+                    <button onClick={()=>decide(email,true)} style={{padding:"6px 14px",borderRadius:8,border:"none",background:"#000",color:"#fff",fontWeight:700,fontSize:12,cursor:"pointer"}}>Approve</button>
+                    <button onClick={()=>decide(email,false)} style={{padding:"6px 14px",borderRadius:8,border:"1px solid #000",background:"transparent",color:"#000",fontWeight:700,fontSize:12,cursor:"pointer"}}>Reject</button>
+                  </div> : <div style={{fontSize:11.5,color:"#7a5a00",marginTop:2}}>Waiting for the account team to approve.</div>}
+                </div>; })}
+            </div>; })()}
           {/* Extra-assignee picker — anyone besides the primary Assigned To
               (which still drives the workflow/ownership logic above) can be
               tagged on as an additional person working this task; toggling a
