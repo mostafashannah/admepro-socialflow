@@ -778,6 +778,11 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     if (p.is_plan_parent) return false;
     // Waiting the team leader's approval (e.g. Suha) = on hold: it doesn't take time on anyone's lane until it comes back or moves on.
     if (!p.is_routine && p.leader_review_status === "pending") return false;
+    // Coworker (added next to the owner): the task sits on their lane too while it is being worked on (Brief / Content / Design).
+    if (!p.is_routine && p.assigned_to !== userEmail && parseJ(p.assigned_to_extra||"[]").includes(userEmail)) {
+      if (!["planning","content_creation","design"].includes(p.stage)) return false;
+      return p.due_date ? String(p.due_date).slice(0,10) === date : date === today;
+    }
     // Routine tasks belong to whoever they're assigned to, on their own due day, whatever their role/stage.
     if (p.is_routine) return p.assigned_to === userEmail && (!p.due_date || String(p.due_date).slice(0,10) === date);
     // Work THIS person finished on the viewed day always shows for them as done
@@ -7993,8 +7998,9 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
                         </div>
                       ))}
                     </div>
-                    <span style={{fontSize:13,fontWeight:600,lineHeight:1.3}}>
-                      {all.length===1 ? all[0].name : all.map(p=>p.name).join(", ")}
+                    <span style={{fontSize:13,fontWeight:600,lineHeight:1.35}}>
+                      {all[0].name}<span style={{fontSize:10.5,fontWeight:700,color:"var(--text3)",marginLeft:5}}>OWNER</span>
+                      {all.length>1&&<span style={{display:"block",fontSize:12,fontWeight:500,color:"var(--text2)"}}>Coworkers: {all.slice(1).map(p=>p.name).join(", ")}</span>}
                     </span>
                   </div>
                 );
@@ -8008,7 +8014,7 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
               row saves immediately, no separate "Save" step. */}
           {showAssigneePicker&&canAssignPeople&&(
             <div style={{padding:12,background:"var(--surface2)",borderRadius:"var(--rs)",border:"1px solid var(--border)",display:"flex",flexDirection:"column",gap:6}}>
-              <p style={{fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em"}}>Add People to This Task</p>
+              <p style={{fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em"}}>Add coworkers — they share this task and see it on their timeline (the owner stays in charge)</p>
               {/* Quick-add by typing first names, comma or space separated
                   ("nuha, monay, mostafa") — matches against each active
                   member's first name (or full name) instead of clicking
