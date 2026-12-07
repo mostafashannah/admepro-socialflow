@@ -8067,6 +8067,9 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
                   </div>
                 );
               })() : <span style={{fontSize:12,color:"var(--text3)"}}>Unassigned</span>}
+              {(()=>{ // The account manager(s) who manage this client — always shown
+                const ams=getAccountManagerIds(client).map(id=>(team||[]).find(t=>t.id===id)).filter(Boolean);
+                return <p style={{fontSize:12,color:"var(--text2)",marginTop:6}}>Account manager: <b style={{color:"var(--text)"}}>{ams.length?ams.map(a=>a.name).join(", "):"not set for this client"}</b></p>; })()}
             </div>
           </div>
 
