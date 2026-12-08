@@ -33,7 +33,7 @@ if ((trim((string)($lead['client_name'] ?? '')) !== '' && strtolower(trim((strin
 // Approved WhatsApp templates (work any time — no 24-hour window): list them, or send one to this lead.
 if ($action === 'templates' || $action === 'template') {
     require_once __DIR__ . '/growth-lib.php';
-    if (gWabaId() === '') { echo json_encode(['rows' => [], 'error' => 'Could not find the WhatsApp Business Account. Add WA_WABA_ID to config.php (WhatsApp Manager → Account tools → Business account ID).']); exit; }
+    if (gWabaId() === '') { echo json_encode(['rows' => [], 'error' => 'Could not find the WhatsApp Business Account of the Pro number. Add WA_WABA_ID to config.php (Meta Business Settings → Accounts → WhatsApp accounts → the account of +20 10 00531842 → ID).']); exit; }
     $ch = curl_init('https://graph.facebook.com/v19.0/' . gWabaId() . '/message_templates?limit=200&fields=name,language,status,category,components');
     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . WA_ACCESS_TOKEN]]);
     $j = json_decode((string)curl_exec($ch), true); curl_close($ch);
