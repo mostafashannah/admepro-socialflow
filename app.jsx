@@ -31500,7 +31500,7 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
           <A k="report" icon="contact_report" label="Contact report"/>
           <A k="proposal" icon="proposal" label="Proposal"/>
           <A k="followup" icon="followup" label="Follow-up"/>
-          <A k="note" icon="note" label="Note"/>
+          <A k="note" icon="note" label="Log activity"/>
           {lead.status==="closed_won"&&!Number(lead.converted)&&<A k="convert" icon="converted" label="Convert to client" primary onClick={()=>onConvert(lead)}/>}
         </div>
 
@@ -31535,7 +31535,7 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
             setNote(""); setFollowupDate(""); setSaving(false); setPanel(null); }}/>
         </div>}
         {panel==="note"&&<div style={box}>
-          <H>Add to the journey</H>
+          <H>Log what you did (call, WhatsApp, email, meeting or a note)</H>
           <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
             {["note","call","whatsapp","email","meeting"].map(k=><button key={k} onClick={()=>setNoteType(k)} style={{padding:"4px 10px",borderRadius:99,fontSize:11.5,fontWeight:700,background:noteType===k?"var(--accent)":"var(--surface)",color:noteType===k?"#fff":"var(--text2)",border:`1px solid ${noteType===k?"var(--accent)":"var(--border2)"}`}}><span style={{display:"inline-flex",alignItems:"center",gap:5}}>{I(k,12)}{k}</span></button>)}
           </div>
