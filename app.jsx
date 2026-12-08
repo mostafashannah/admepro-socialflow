@@ -35183,7 +35183,7 @@ function TaskDurationSettingsPanel({appSettings, onSaveSettings}){
   ];
 
   return (
-    <div style={{display:"flex",flexDirection:"column",gap:20,maxWidth:"min(1100px,100%)"}}>
+    <div style={{display:"flex",flexDirection:"column",gap:20}}>
       <div>
         <p style={{fontSize:13,color:"var(--text2)"}}>Controls how "Estimated" time is guessed for a task when nobody has set an explicit duration on it — used across My Timeline, Smart Schedule, and My Performance. A task's own manually-set duration always overrides this.</p>
       </div>
@@ -35465,7 +35465,7 @@ function StorageSettingsPanel({appSettings, onSaveSettings, currentUser}) {
   };
 
   return (
-    <div style={{display:"flex",flexDirection:"column",gap:20,maxWidth:800}}>
+    <div style={{display:"flex",flexDirection:"column",gap:20}}>
       <div>
         <h3 style={{fontFamily:"'Montserrat',sans-serif",fontWeight:800,fontSize:16}}>Storage</h3>
         <p style={{fontSize:12,color:"var(--text3)",marginTop:2}}>See where disk space is going, and clean up files no longer referenced anywhere in the app.</p>
@@ -35585,7 +35585,7 @@ function ContractPolicySettingsPanel({appSettings, onSaveSettings}) {
   };
 
   return (
-    <div style={{display:"flex",flexDirection:"column",gap:20,maxWidth:"min(900px,100%)"}}>
+    <div style={{display:"flex",flexDirection:"column",gap:20}}>
       <div>
         <p style={{fontSize:13,color:"var(--text2)"}}>Edit the master employment contract template used when you press "Generate Employee Contract" on a team member's profile. Merge tags in double curly braces (e.g. <code>{"{{employee_name}}"}</code>) are automatically replaced with that person's real data.</p>
       </div>
@@ -35663,7 +35663,7 @@ function MaiReportSettings() {
   const card = {background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:"16px 20px",display:"flex",flexDirection:"column",gap:10};
   if(loading) return <div style={{padding:30}}><Spinner size={20}/></div>;
   return (
-    <div style={{display:"flex",flexDirection:"column",gap:14,maxWidth:760}}>
+    <div style={{display:"flex",flexDirection:"column",gap:14}}>
       <div style={card}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
           <div><h3 style={{fontSize:16,fontWeight:800}}>Mai — Daily Client Check</h3><p style={{fontSize:12,color:"var(--text3)",marginTop:2}}>The morning WhatsApp from Mai about each client's posting pace and pipeline. Switch it off to stop it for everyone.</p></div>
@@ -35736,7 +35736,7 @@ function DailyReportSettings() {
   const card = {background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:"16px 20px",display:"flex",flexDirection:"column",gap:10};
   if(loading) return <div style={{padding:30}}><Spinner size={20}/></div>;
   return (
-    <div style={{display:"flex",flexDirection:"column",gap:14,maxWidth:760}}>
+    <div style={{display:"flex",flexDirection:"column",gap:14}}>
       <div style={card}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
           <div><h3 style={{fontSize:16,fontWeight:800}}>WhatsApp Daily Report</h3><p style={{fontSize:12,color:"var(--text3)",marginTop:2}}>A summary sent to WhatsApp at the time you choose.{f.last_sent_date?` Last sent: ${String(f.last_sent_date).slice(0,10)}.`:""}</p></div>
@@ -38062,7 +38062,7 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
       {settingsTab==="points"&&<PointsSettings appSettings={appSettings} onSaveSettings={onSaveSettings}/>}
       {/* ── BRANDING TAB ── */}
       {settingsTab==="branding"&&(
-      <div style={{display:"flex",flexDirection:"column",gap:24,maxWidth:"min(1100px,100%)"}}>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,460px),1fr))",alignItems:"start",gap:20}}>
 
       {/* BRANDING */}
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:24,display:"flex",flexDirection:"column",gap:16}}>
@@ -38158,7 +38158,7 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
       />
 
       {/* Save */}
-      <div style={{display:"flex",alignItems:"center",gap:12}}>
+      <div style={{display:"flex",alignItems:"center",gap:12,gridColumn:"1 / -1",position:"sticky",bottom:0,background:"var(--bg)",padding:"12px 0",borderTop:"1px solid var(--border)"}}>
         <Btn onClick={handleSave} disabled={saving}>
           {saving?<><Spinner size={14}/> Saving…</>:<><Ico d={Icons.check} size={15}/> Save Settings</>}
         </Btn>
@@ -38198,13 +38198,13 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
       )}
 
       {/* ── SYSTEM LOG TAB ── */}
-      {settingsTab==="daily_report"&&<div style={{display:"flex",flexDirection:"column",gap:14}}><DailyReportSettings/><MaiReportSettings/></div>}
+      {settingsTab==="daily_report"&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,460px),1fr))",alignItems:"start",gap:16}}><DailyReportSettings/><MaiReportSettings/></div>}
       {settingsTab==="signins"&&<SignInHistory/>}
       {settingsTab==="syslog"&&<SystemLogPage activityLogs={activityLogs} systemSessions={systemSessions} currentUser={currentUser} team={team} onRefresh={()=>{ onRefreshLogs&&onRefreshLogs(); onRefreshSessions&&onRefreshSessions(); }}/>}
 
       {/* ── STORAGE TAB ── */}
       {settingsTab==="storage"&&(
-        <div style={{display:"flex",flexDirection:"column",gap:20}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,460px),1fr))",alignItems:"start",gap:16}}>
           <StorageSettingsPanel appSettings={appSettings} onSaveSettings={onSaveSettings} currentUser={currentUser}/>
 
           <div style={{padding:16,background:"var(--surface2)",border:"1px solid var(--border)",borderRadius:"var(--rs)"}}>
@@ -47013,7 +47013,7 @@ function PointsSettings({appSettings, onSaveSettings}) {
   };
   const inp = {padding:"7px 10px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",fontSize:13};
   return (
-    <div style={{display:"flex",flexDirection:"column",gap:16,maxWidth:720}}>
+    <div style={{display:"flex",flexDirection:"column",gap:16}}>
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:16,display:"flex",alignItems:"center",gap:12}}>
         <PermSwitch checked={form.enabled} onChange={()=>setForm({...form,enabled:!form.enabled})}/>
         <div>
