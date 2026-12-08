@@ -155,7 +155,7 @@ function ai_review_cv($pdoRef, $applicationId, $cvContent, $jobTitle, $jobDescri
         CURLOPT_TIMEOUT => 60,
         CURLOPT_HTTPHEADER => ["x-api-key: " . ANTHROPIC_API_KEY, "anthropic-version: 2023-06-01", "Content-Type: application/json"],
     ]);
-    $res = curl_exec($ch);
+    $res = curl_exec($ch); require_once __DIR__ . '/usage-lib.php'; usage_record_claude($res, 'recruitment');
     $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
 

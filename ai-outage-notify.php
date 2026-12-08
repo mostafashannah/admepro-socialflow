@@ -18,7 +18,10 @@ require_once __DIR__ . '/config.php';
 // that same provider succeeds again, so the banner doesn't outlive the
 // actual outage once someone tops up credit.
 function recordAiCallResult(string $provider, int $httpStatus, string $rawBody) {
-    if ($httpStatus >= 200 && $httpStatus < 300) { clearAiOutageStatus($provider); return; }
+    if ($httpStatus >= 200 && $httpStatus < 300) {
+        try { require_once __DIR__ . '/usage-lib.php'; if ($provider === 'Anthropic') usage_record_claude($rawBody); elseif ($provider === 'OpenAI') usage_record_openai($rawBody, (string)($_GET['mode'] ?? '') === 'transcribe' ? 'whisper-1' : (((string)($_GET['mode'] ?? '')) === 'image' || ((string)($_GET['mode'] ?? '')) === 'edit' ? 'gpt-image-1' : '')); } catch (Throwable $e) {}
+        clearAiOutageStatus($provider); return;
+    }
     notifyAdminOfAiOutage($provider, $rawBody);
 }
 

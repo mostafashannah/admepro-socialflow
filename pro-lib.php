@@ -214,6 +214,7 @@ function transcribeAudio(string $bytes, string $mimeType, ?string &$errorOut = n
             $data = json_decode($res, true);
             $text = trim($data['text'] ?? '');
             $GLOBALS['sf_stt_model'] = $model;
+            try { require_once __DIR__ . '/usage-lib.php'; usage_record_openai($data, $model, 'voice'); } catch (Throwable $e) {}
             break;
         }
         $data = json_decode((string)$res, true);
@@ -3182,6 +3183,7 @@ function sendWhatsAppVoiceReply($to, $text) {
         CURLOPT_POSTFIELDS => json_encode(['model' => 'gpt-4o-mini-tts', 'voice' => 'onyx', 'input' => $speak, 'response_format' => 'opus', 'speed' => 1.25, 'instructions' => 'You are Pro, the same calm, warm, confident male voice every time. ' . (preg_match('/[\x{0600}-\x{06FF}]/u', $speak) ? 'Speak natural Egyptian Arabic, friendly and clear, steady pace and tone.' : 'Speak natural English, friendly and clear, steady pace and tone.')])]);
     $audio = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
     if ($code !== 200 || !$audio) { error_log('[wa-voice] tts failed ' . $code); return false; }
+    try { require_once __DIR__ . '/usage-lib.php'; usage_record_tts($speak, 'gpt-4o-mini-tts', 'whatsapp-voice'); } catch (Throwable $e) {}
     $tmp = tempnam(sys_get_temp_dir(), 'prov') . '.ogg'; file_put_contents($tmp, $audio);
     $ch = curl_init('https://graph.facebook.com/v19.0/' . WA_PHONE_ID . '/media');
     curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30,

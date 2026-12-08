@@ -83,7 +83,7 @@ function sfSystemHealthReport(PDO $pdo, bool $withSuggestions = true) {
         curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 120,
             CURLOPT_HTTPHEADER => ['x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01', 'Content-Type: application/json'],
             CURLOPT_POSTFIELDS => json_encode(['model' => 'claude-sonnet-5-5', 'max_tokens' => 1500, 'messages' => [['role' => 'user', 'content' => $prompt]]])]);
-        $r = json_decode((string)curl_exec($ch), true); curl_close($ch);
+        $r = json_decode((string)curl_exec($ch), true); curl_close($ch); require_once __DIR__ . '/usage-lib.php'; usage_record_claude($r, 'system-health');
         $txt = trim(implode('', array_map(fn($b) => $b['text'] ?? '', $r['content'] ?? [])));
         if ($txt !== '') $out['suggestions'] = $txt;
     }

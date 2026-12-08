@@ -326,7 +326,7 @@ function gClaude(array $req, $timeout = 240) {
             CURLOPT_HTTPHEADER => ['x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01', 'anthropic-beta: server-side-fallback-2026-07-01', 'Content-Type: application/json']]);
         $res = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); $err = curl_error($ch); curl_close($ch);
         if ($err || $code !== 200) return [false, '', [], $err ?: "Claude HTTP $code: " . mb_substr((string)$res, 0, 300)];
-        $j = json_decode((string)$res, true);
+        $j = json_decode((string)$res, true); require_once __DIR__ . '/usage-lib.php'; usage_record_claude($j, 'growth');
         foreach ($j['content'] ?? [] as $b) {
             if (($b['type'] ?? '') === 'text') {
                 $text .= $b['text'];

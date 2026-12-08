@@ -77,7 +77,7 @@ function wp_claude(string $prompt, int $maxTokens = 8000): array {
     curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode(['model' => 'claude-sonnet-5-5', 'max_tokens' => $maxTokens, 'messages' => [['role' => 'user', 'content' => $prompt]]]),
         CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 150, CURLOPT_CONNECTTIMEOUT => 10,
         CURLOPT_HTTPHEADER => ['x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01', 'Content-Type: application/json']]);
-    $res = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); $err = curl_error($ch); curl_close($ch);
+    $res = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); $err = curl_error($ch); curl_close($ch); if ($code === 200) { require_once __DIR__ . '/usage-lib.php'; usage_record_claude($res, 'website'); }
     if ($err || $code < 200 || $code >= 300) return [false, 'The AI could not write the article (' . ($err ?: "HTTP $code") . ')'];
     $t = ''; foreach ((json_decode((string)$res, true)['content'] ?? []) as $b) $t .= $b['text'] ?? '';
     return [true, $t];

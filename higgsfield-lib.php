@@ -39,6 +39,7 @@ function hf_submit(string $kind, array $in): array {
     [$code, $d, $err] = hf_call('POST', hf_base() . '/' . ltrim($model, '/'), $body);
     $rid = $d['request_id'] ?? ($d['id'] ?? null);
     if ($code >= 300 || !$rid) return ['error' => 'Higgsfield refused (HTTP ' . $code . '): ' . (is_array($d) ? json_encode($d) : $err)];
+    try { require_once __DIR__ . '/usage-lib.php'; usage_record_higgs($kind, $model); } catch (Throwable $e) {}
     return ['request_id' => $rid, 'status_url' => $d['status_url'] ?? (hf_base() . '/requests/' . $rid . '/status'), 'model' => $model];
 }
 // Check a job. Returns ['status'=>queued|in_progress|completed|failed, 'url'=>media url when done].

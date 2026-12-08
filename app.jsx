@@ -2251,7 +2251,11 @@ function speedTokens(speed, base) {
 const AI_MODEL_PRICES = {
   "claude-haiku-4-5-20251001": [1.00, 5.00],
   "claude-sonnet-4-6": [3.00, 15.00],
-  "claude-sonnet-5-5": [3.00, 15.00], // estimate — same tier as Sonnet 4.6
+  "claude-sonnet-5-5": [2.00, 10.00],
+  "claude-opus-5-5": [4.00, 20.00],
+  "claude-opus-5": [5.00, 25.00],
+  "claude-haiku-5-5": [0.10, 0.50],
+  "claude-fable-5-2": [8.00, 40.00],
   "claude-opus-4-8": [5.00, 25.00],
   "claude-fable-5": [10.00, 50.00],
   "gpt-5.1": [1.25, 10.00],
@@ -4577,8 +4581,9 @@ const SF_AGENT_DEFAULT_PIC={pro:"pro",content_creator:"sara",account_executive:"
 const SF_AGENT_REAL_PHOTO={
   pro:"https://d8j0ntlcm91z4.cloudfront.net/user_3ETQin5fZ5ErcPk0u7wXS311rcH/hf_20261203_102736_4a4c3402-ebe8-4655-91f8-08558ce62ba9.png",
   sales_agent:"https://d8j0ntlcm91z4.cloudfront.net/user_3ETQin5fZ5ErcPk0u7wXS311rcH/hf_20261203_102833_9f83de38-191c-43d8-be27-f70a202e2804.png",
-  dev_agent:"https://d8j0ntlcm91z4.cloudfront.net/user_3ETQin5fZ5ErcPk0u7wXS311rcH/hf_20261203_102841_866e85d6-0af7-43c9-8ec7-2699c3587063.png"};
-function sfAgentDefaultPic(id){ if(SF_AGENT_REAL_PHOTO[id]) return SF_AGENT_REAL_PHOTO[id]; if(id==="video_agent") return ""; const f=SF_AGENT_DEFAULT_PIC[id]; return f?`/brand/illustrations/agents/${f}.svg`:""; }
+  dev_agent:"https://d8j0ntlcm91z4.cloudfront.net/user_3ETQin5fZ5ErcPk0u7wXS311rcH/hf_20261203_102841_866e85d6-0af7-43c9-8ec7-2699c3587063.png",
+  video_agent:"https://d8j0ntlcm91z4.cloudfront.net/user_3ETQin5fZ5ErcPk0u7wXS311rcH/hf_20261208_172921_303eed5b-27d0-40ce-a41e-31b3d3563b23.png"};
+function sfAgentDefaultPic(id){ if(SF_AGENT_REAL_PHOTO[id]) return SF_AGENT_REAL_PHOTO[id]; const f=SF_AGENT_DEFAULT_PIC[id]; return f?`/brand/illustrations/agents/${f}.svg`:""; }
 // Higgsfield access per agent (Agents settings). On unless the admin switched it off.
 function agentHiggsAllowed(who){ const id={yahia:"graphic_designer",ziad:"video_agent"}[who]||who; try{ return ((window.__SF_AI_AGENTS||{})[id]||{}).higgsfield!==false; }catch(_){ return true; } }
 function sfAgentPhoto(key){ const c=window.__SF_AI_AGENTS||{}; const map={pro:"pro",sara:"content_creator",yahia:"graphic_designer",mai:"account_executive",nour:"seo_agent",karim:"sales_agent",adam:"dev_agent",ziad:"video_agent"}; let u=(c[map[key]]||{}).avatar_url||sfAgentDefaultPic(map[key]); if(u&&u.startsWith("/")) u=window.location.origin+u; return /^(https?:|data:image\/)/.test(u)?u:""; }
@@ -4614,7 +4619,7 @@ function commentAvatarUrl(comment, team) {
   if(email==="yahia@ai.socialflow") return agentsCfg?.graphic_designer?.avatar_url||sfAgentDefaultPic("graphic_designer");
   if(email==="mai@ai.socialflow") return agentsCfg?.account_executive?.avatar_url||sfAgentDefaultPic("account_executive");
   if(email==="nour@ai.socialflow") return agentsCfg?.seo_agent?.avatar_url||sfAgentDefaultPic("seo_agent");
-  if(email==="ziad@ai.socialflow") return agentsCfg?.video_agent?.avatar_url||sfAgentDefaultPic("graphic_designer");
+  if(email==="ziad@ai.socialflow") return agentsCfg?.video_agent?.avatar_url||sfAgentDefaultPic("video_agent");
   if(email==="karim@ai.socialflow") return agentsCfg?.sales_agent?.avatar_url||sfAgentDefaultPic("sales_agent");
   if(email==="adam@ai.socialflow") return agentsCfg?.dev_agent?.avatar_url||sfAgentDefaultPic("dev_agent");
   const member = (team||[]).find(m=>m.email===email) || (team||[]).find(m=>m.name===comment.author_name);
@@ -38343,6 +38348,51 @@ function StaticAgentLogSection({agentId, logs}) {
     </>
   );
 }
+// AI spend recorded on the SERVER for everyone (app, WhatsApp Pro, crons, agents): Claude, OpenAI, Higgsfield.
+function ApiUsageCard(){
+  const now=new Date(); const ym=d=>d.toISOString().slice(0,7);
+  const [month,setMonth]=useState(ym(now)); const [d,setD]=useState(null); const [err,setErr]=useState("");
+  useEffect(()=>{ let live=true; setD(null); setErr("");
+    fetch("/usage-report.php?month="+month).then(r=>r.json()).then(j=>{ if(!live) return; if(j.error) setErr(j.error); else setD(j); }).catch(()=>live&&setErr("Couldn't load usage."));
+    return ()=>{ live=false; }; },[month]);
+  const months=[0,1,2,3,4,5].map(i=>{ const x=new Date(now.getFullYear(),now.getMonth()-i,15); return ym(x); });
+  const fmt=n=>Number(n||0).toLocaleString(); const usd=n=>"$"+Number(n||0).toFixed(2);
+  const name={claude:"Claude (Anthropic)",openai:"OpenAI",higgsfield:"Higgsfield"};
+  const total=(d?.providers||[]).reduce((a,p)=>a+Number(p.cost||0),0);
+  const card={padding:"14px 16px",background:"var(--surface2)",borderRadius:12,border:"1px solid var(--border)"};
+  return <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22,display:"flex",flexDirection:"column",gap:14}}>
+    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap"}}>
+      <div><p style={{fontWeight:800,fontSize:14,marginBottom:2}}>AI usage & cost</p>
+        <p style={{fontSize:12,color:"var(--text3)"}}>Recorded on the server for every call — the app, WhatsApp Pro, voice, agents and scheduled jobs.</p></div>
+      <select value={month} onChange={e=>setMonth(e.target.value)} style={{...inputSt,width:"auto"}}>{months.map(m=><option key={m} value={m}>{m}</option>)}</select>
+    </div>
+    {err&&<p style={{fontSize:12.5,color:"#ef4444"}}>{err}</p>}
+    {!d&&!err&&<p style={{fontSize:12.5,color:"var(--text3)"}}>Loading…</p>}
+    {d&&<>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10}}>
+        <div style={card}><p style={{fontSize:11,color:"var(--text3)",marginBottom:4}}>Total this month</p><p style={{fontSize:22,fontWeight:800,fontVariantNumeric:"tabular-nums"}}>{usd(total)}</p></div>
+        {(d.providers||[]).map(p=><div key={p.provider} style={card}>
+          <p style={{fontSize:11,color:"var(--text3)",marginBottom:4}}>{name[p.provider]||p.provider}</p>
+          <p style={{fontSize:20,fontWeight:800,fontVariantNumeric:"tabular-nums"}}>{usd(p.cost)}</p>
+          <p style={{fontSize:11,color:"var(--text3)",marginTop:3}}>{fmt(p.calls)} {p.provider==="higgsfield"?"generations":"calls"}{p.provider!=="higgsfield"?` · ${fmt(Number(p.input_tokens)+Number(p.cache_read||0)+Number(p.cache_write||0))} in / ${fmt(p.output_tokens)} out`:""}{Number(p.web_searches)>0?` · ${fmt(p.web_searches)} web searches`:""}</p>
+        </div>)}
+      </div>
+      {!(d.providers||[]).length&&<p style={{fontSize:12.5,color:"var(--text3)"}}>No calls recorded for this month yet{d.first?"":" — recording starts with the next AI call"}.</p>}
+      {(d.models||[]).length>0&&<div>
+        <p style={{fontSize:11,fontWeight:800,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:6}}>By model</p>
+        {(d.models||[]).map((m,i)=><div key={i} style={{display:"flex",gap:10,fontSize:12.5,padding:"5px 0",borderBottom:"1px solid var(--border)"}}>
+          <span style={{flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis"}}>{m.model||"—"}</span><span style={{color:"var(--text3)"}}>{fmt(m.calls)} calls</span><span style={{fontWeight:700,width:70,textAlign:"right"}}>{usd(m.cost)}</span></div>)}
+      </div>}
+      {(d.sources||[]).length>0&&<div>
+        <p style={{fontSize:11,fontWeight:800,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:6}}>By where it was used</p>
+        {(d.sources||[]).map((m,i)=><div key={i} style={{display:"flex",gap:10,fontSize:12.5,padding:"5px 0",borderBottom:"1px solid var(--border)"}}>
+          <span style={{flex:1}}>{m.source||"—"}</span><span style={{color:"var(--text3)"}}>{fmt(m.calls)} calls</span><span style={{fontWeight:700,width:70,textAlign:"right"}}>{usd(m.cost)}</span></div>)}
+      </div>}
+      <p style={{fontSize:11,color:"var(--text3)",margin:0}}>Claude: exact tokens from Anthropic (input, output, cache, web searches) × list prices. OpenAI: tokens where reported; voice and Whisper are estimates. Higgsfield: {d.higgs_price_set?"price per item from config.php":"counted only — add HIGGSFIELD_IMAGE_USD / HIGGSFIELD_VIDEO_USD in config.php to price them"}. Your real invoice is on each provider's billing page.</p>
+    </>}
+  </div>;
+}
+
 function AgentCard({def, cfg, models, onSave, logs, onBackfill, backfillRunning}) {
   const [model,setModel] = useState(cfg?.model||(def.id==="dev_agent"?"claude-opus-5-5":DEFAULT_AI_MODEL));
   const [fallbackModel,setFallbackModel] = useState(cfg?.fallback_model||"");
@@ -38505,9 +38555,9 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
 
   const MODELS = [
     {id:"claude-haiku-4-5-20251001", name:"Claude Haiku 4.5", tier:"Fast & cheap", input:1.00, output:5.00, ctx:"200K"},
-    {id:"claude-sonnet-5-5", name:"Claude Sonnet 5.5", tier:"Newest Sonnet (default)", input:3.00, output:15.00, ctx:"1M"},
+    {id:"claude-sonnet-5-5", name:"Claude Sonnet 5.5", tier:"Newest Sonnet (default)", input:2.00, output:10.00, ctx:"1M"},
     {id:"claude-sonnet-4-6", name:"Claude Sonnet 4.6", tier:"Balanced", input:3.00, output:15.00, ctx:"1M"},
-    {id:"claude-opus-5-5", name:"Claude Opus 5.5", tier:"Newest Opus — Adam (developer)", input:5.00, output:25.00, ctx:"1M"},
+    {id:"claude-opus-5-5", name:"Claude Opus 5.5", tier:"Newest Opus — Adam (developer)", input:4.00, output:20.00, ctx:"1M"},
     {id:"claude-opus-4-8", name:"Claude Opus 4.8", tier:"Most capable", input:5.00, output:25.00, ctx:"1M"},
     {id:"claude-fable-5", name:"Claude Fable 5", tier:"Frontier", input:10.00, output:50.00, ctx:"1M"},
     {id:"gpt-5.1", name:"GPT-5.1 (OpenAI)", tier:"OpenAI flagship", input:1.25, output:10.00, ctx:"400K"},
@@ -38577,7 +38627,7 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
   const totalCostOpenAI = usageOpenAI ? (usageOpenAI.est_cost||0).toFixed(4) : "0.0000";
 
   return (
-    <div style={{display:"flex",flexDirection:"column",gap:20,maxWidth:"min(700px,100%)"}}>
+    <div style={{display:"flex",flexDirection:"column",gap:20,maxWidth:"min(1280px,100%)",width:"100%"}}>
 
       {/* The agent crew */}
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>
@@ -38615,10 +38665,12 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
         <Btn size="sm" onClick={async()=>{ if(!confirm("Switch all AI agents to Claude Sonnet 5.5?")) return; for(const d of AI_AGENT_DEFS.filter(a=>a.id!=="pro")) { await saveAgent(d.id, {...(agentsCfg[d.id]||{}), model:DEFAULT_AI_MODEL}); } try{ localStorage.setItem("sf_ai_model", DEFAULT_AI_MODEL); }catch(e){} setModel(DEFAULT_AI_MODEL); alert("All agents now use Claude Sonnet 5.5."); }}>Switch all to Sonnet 5.5</Btn>
       </div>
 
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,420px),1fr))",gap:16,alignItems:"start"}}>
       {AI_AGENT_DEFS.filter(a=>a.id!=="pro").map(def=>(
         <AgentCard key={def.id} def={def} cfg={agentsCfg[def.id]} models={MODELS} onSave={saveAgent} logs={activityLogs}
           onBackfill={def.id==="content_creator"?onBackfillSaraMemory:null} backfillRunning={backfillRunning}/>
       ))}
+      </div>
 
       {/* Reply Bot — informational only. It runs server-side (reply-bot-lib.php,
           triggered by meta-inbox-webhook.php the instant a customer DM comes
@@ -38743,70 +38795,7 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
         </button>
       </div>
 
-      {/* Token Usage */}
-      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>
-        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16}}>
-          <div>
-            <p style={{fontWeight:800,fontSize:14,marginBottom:2}}> Token Usage</p>
-            <p style={{fontSize:12,color:"var(--text3)"}}>Tracked since last reset</p>
-          </div>
-          <button onClick={resetUsage} style={{padding:"5px 12px",borderRadius:8,fontSize:11,fontWeight:600,background:"#ef444411",color:"#ef4444",border:"1px solid #ef444433",cursor:"pointer"}}>Reset</button>
-        </div>
-        {!usage?(
-          <p style={{fontSize:13,color:"var(--text3)",textAlign:"center",padding:20}}>No usage data yet. Token usage is tracked after each AI request.</p>
-        ):(
-          <div style={{display:"grid",gridTemplateColumns:"repeat(2,1fr)",gap:12}}>
-            {[
-              {label:"Input Tokens", value:(usage.input_tokens||0).toLocaleString(), color:"#6366f1"},
-              {label:"Output Tokens", value:(usage.output_tokens||0).toLocaleString(), color:"#10b981"},
-              {label:"Total Calls", value:(usage.total_calls||0).toLocaleString(), color:"#f59e0b"},
-              {label:"Est. Cost", value:`$${totalCost}`, color:"#ef4444"},
-            ].map(s=>(
-              <div key={s.label} style={{padding:"14px 16px",background:"var(--surface2)",borderRadius:12,border:"1px solid var(--border)"}}>
-                <p style={{fontSize:11,color:"var(--text3)",marginBottom:4}}>{s.label}</p>
-                <p style={{fontSize:22,fontWeight:800,color:s.color,fontVariantNumeric:"tabular-nums"}}>{s.value}</p>
-              </div>
-            ))}
-          </div>
-        )}
-        {usage?.last_call&&(
-          <p style={{fontSize:11,color:"var(--text3)",marginTop:10}}>Last AI call: {new Date(usage.last_call).toLocaleString()}</p>
-        )}
-      </div>
-
-      {/* OpenAI Usage — kept separate from the Claude/Anthropic card above so
-          the two providers' spend never blend together into one number.
-          Covers GPT chat calls (agentAI routes here for any "gpt-" model),
-          Whisper voice transcription, and gpt-image-1 generation. */}
-      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>
-        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16}}>
-          <div>
-            <p style={{fontWeight:800,fontSize:14,marginBottom:2}}> OpenAI Usage</p>
-            <p style={{fontSize:12,color:"var(--text3)"}}>GPT, Whisper & image generation — tracked since last reset</p>
-          </div>
-          <button onClick={resetUsageOpenAI} style={{padding:"5px 12px",borderRadius:8,fontSize:11,fontWeight:600,background:"#ef444411",color:"#ef4444",border:"1px solid #ef444433",cursor:"pointer"}}>Reset</button>
-        </div>
-        {!usageOpenAI?(
-          <p style={{fontSize:13,color:"var(--text3)",textAlign:"center",padding:20}}>No OpenAI usage yet — tracked after Yahia/GPT-5.1 calls, voice transcription, or AI image generation.</p>
-        ):(
-          <div style={{display:"grid",gridTemplateColumns:"repeat(2,1fr)",gap:12}}>
-            {[
-              {label:"Input Tokens", value:(usageOpenAI.input_tokens||0).toLocaleString(), color:"#6366f1"},
-              {label:"Output Tokens", value:(usageOpenAI.output_tokens||0).toLocaleString(), color:"#10b981"},
-              {label:"Total Calls", value:(usageOpenAI.total_calls||0).toLocaleString(), color:"#f59e0b"},
-              {label:"Est. Cost", value:`$${totalCostOpenAI}`, color:"#ef4444"},
-            ].map(s=>(
-              <div key={s.label} style={{padding:"14px 16px",background:"var(--surface2)",borderRadius:12,border:"1px solid var(--border)"}}>
-                <p style={{fontSize:11,color:"var(--text3)",marginBottom:4}}>{s.label}</p>
-                <p style={{fontSize:22,fontWeight:800,color:s.color,fontVariantNumeric:"tabular-nums"}}>{s.value}</p>
-              </div>
-            ))}
-          </div>
-        )}
-        {usageOpenAI?.last_call&&(
-          <p style={{fontSize:11,color:"var(--text3)",marginTop:10}}>Last call: {new Date(usageOpenAI.last_call).toLocaleString()} ({usageOpenAI.model||"—"})</p>
-        )}
-      </div>
+      <ApiUsageCard/>
 
       {/* API Status */}
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>

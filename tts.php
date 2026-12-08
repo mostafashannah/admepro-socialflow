@@ -17,5 +17,6 @@ curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CU
         'instructions' => (($in['voice'] ?? 'onyx') === 'onyx' ? 'You are Pro, the same calm, warm, confident male voice every time. ' : 'Keep the same voice and character every time. ') . ($ar ? 'Speak natural Egyptian Arabic, friendly and clear, steady pace and tone.' : 'Speak natural English, friendly and clear, steady pace and tone.')])]);
 $audio = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
 if ($code !== 200 || !$audio) { http_response_code(502); exit; }
+try { require_once __DIR__ . '/usage-lib.php'; usage_record_tts($text, 'gpt-4o-mini-tts', 'pro-voice'); } catch (Throwable $e) {}
 header('Content-Type: audio/mpeg');
 echo $audio;

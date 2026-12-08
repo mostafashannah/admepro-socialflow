@@ -127,7 +127,7 @@ function sara_youtube_meta(PDO $pdo, array $post, string $message): ?array {
         curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode(['model' => 'claude-sonnet-5-5', 'max_tokens' => 1500, 'messages' => [['role' => 'user', 'content' => $prompt]]]),
             CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60, CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_HTTPHEADER => ['x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01', 'Content-Type: application/json']]);
-        $res = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+        $res = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch); if ($code == 200) { require_once __DIR__ . '/usage-lib.php'; usage_record_claude($res, 'zernio'); }
         if ($code < 200 || $code >= 300 || !$res) return null;
         $t = ''; foreach ((json_decode($res, true)['content'] ?? []) as $b) $t .= $b['text'] ?? '';
         if (!preg_match('/\{[\s\S]*\}/', $t, $m)) return null;
