@@ -18,7 +18,7 @@ if (!$s || ($s['user_type'] ?? '') !== 'team') { http_response_code(403); echo j
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') { http_response_code(405); echo json_encode(['error' => 'POST only']); exit; }
 $in = json_decode((string)file_get_contents('php://input'), true) ?: [];
 $leadId = preg_replace('/[^A-Za-z0-9-]/', '', (string)($in['lead_id'] ?? '')); $action = (string)($in['action'] ?? '');
-if ($leadId === '' || !in_array($action, ['no_answer', 'call_later', 'not_qualified', 'reply', 'brief', 'meeting', 'welcome', 'templates', 'template'], true)) { http_response_code(400); echo json_encode(['error' => 'lead_id and a valid action are required']); exit; }
+if ($leadId === '' || !in_array($action, ['no_answer', 'call_later', 'not_qualified', 'reply', 'brief', 'meeting', 'welcome', 'templates', 'template', 'upload'], true)) { http_response_code(400); echo json_encode(['error' => 'lead_id and a valid action are required']); exit; }
 
 $pdo = authPdo();
 $st = $pdo->prepare("SELECT id, name, phone, email, client_id, client_name, notes FROM leads WHERE id = :id LIMIT 1"); $st->execute([':id' => $leadId]); $lead = $st->fetch(PDO::FETCH_ASSOC);
@@ -30,6 +30,17 @@ if (trim((string)($lead['client_name'] ?? '')) === '' && trim((string)($lead['cl
     try { $oc = $pdo->prepare("SELECT 1 FROM clients WHERE id = :c AND LOWER(TRIM(name)) = 'admepro' LIMIT 1"); $oc->execute([':c' => $lead['client_id']]); $ownClientId = (bool)$oc->fetchColumn(); } catch (Throwable $e) {}
 }
 if ((trim((string)($lead['client_name'] ?? '')) !== '' && strtolower(trim((string)$lead['client_name'])) !== 'admepro') || (trim((string)($lead['client_name'] ?? '')) === '' && trim((string)($lead['client_id'] ?? '')) !== '' && !$ownClientId)) { http_response_code(403); echo json_encode(['error' => "This lead belongs to a client, so no action can be taken on it from here."]); exit; }
+// Attach a file to the lead (e.g. the proposal PDF) — saved only, nothing is sent to the lead.
+if ($action === 'upload') {
+    if (!preg_match('~^data:(application/pdf|image/(png|jpeg|webp)|application/vnd\.openxmlformats-officedocument\.(presentationml\.presentation|wordprocessingml\.document));base64,(.+)$~s', (string)($in['file_data'] ?? ''), $fm)) { http_response_code(400); echo json_encode(['error' => 'Only PDF, PowerPoint, Word or image files.']); exit; }
+    $bin = base64_decode($fm[5], true);
+    if ($bin === false || strlen($bin) > 25 * 1024 * 1024) { http_response_code(400); echo json_encode(['error' => 'The file is too large (25 MB max).']); exit; }
+    $ext = ['application/pdf' => 'pdf', 'image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp'][$fm[1]] ?? (str_contains($fm[1], 'presentation') ? 'pptx' : 'docx');
+    $dir = STORAGE_ROOT . '/socialflow-media/lead-files'; if (!is_dir($dir)) @mkdir($dir, 0755, true);
+    $stored = bin2hex(random_bytes(10)) . '.' . $ext;
+    if (@file_put_contents("$dir/$stored", $bin) === false) { http_response_code(500); echo json_encode(['error' => 'Could not save the file.']); exit; }
+    echo json_encode(['ok' => true, 'url' => rtrim(STORAGE_PUBLIC_URL, '/') . '/socialflow-media/lead-files/' . $stored, 'name' => preg_replace('~[^\w .()-]+~u', '_', (string)($in['file_name'] ?? "file.$ext"))]); exit;
+}
 // Approved WhatsApp templates (work any time — no 24-hour window): list them, or send one to this lead.
 if ($action === 'templates' || $action === 'template') {
     require_once __DIR__ . '/growth-lib.php';

@@ -30876,6 +30876,7 @@ const LEAD_STATUSES = [
   {key:"new", label:"New", color:"#6b7280", emoji:""},
   {key:"contacted", label:"Contacted", color:"#3b82f6", emoji:""},
   {key:"follow_up", label:"Follow-up", color:"#f59e0b", emoji:""},
+  {key:"no_answer", label:"No answer", color:"#a16207", emoji:""},
   {key:"meeting", label:"Meeting booked", color:"#0ea5e9", emoji:""},
   {key:"negotiation", label:"Negotiation", color:"#8b5cf6", emoji:""},
   {key:"closed_won", label:"Closed Won", color:"#10b981", emoji:""},
@@ -30967,7 +30968,7 @@ const TB_CTRL = {height:26,minHeight:0,lineHeight:"24px",fontSize:11,fontWeight:
 const leadGroupOf = (src) => { const s=String(src||"other").toLowerCase(); const g=LEAD_GROUPS.find(g=>g.sources.includes(s)); return g?g.key:"other"; };
 
 const ACTIVITY_ICONS = {
-  note:"", call:"", email:"", meeting:"",
+  note:"", call:"", whatsapp:"", email:"", meeting:"", contact_report:"", proposal:"",
   followup:"", status_change:"", converted:"",
 };
 
@@ -31115,6 +31116,12 @@ function LeadProfileSection({lead, onUpdateLead}) {
 // Lead Detail Panel
 // Qualification verdict the reply bot saves on a lead from the chat questionnaire: tag "qual:<verdict>" + a "Qualification:" line in the notes.
 const QUAL_META = {qualified:{label:"Qualified",color:"#16a34a"}, maybe:{label:"Needs info",color:"#d97706"}, not_qualified:{label:"Not qualified",color:"#6b7280"}};
+// Contact tries without a reply (counted on the server: one per day with a call / message / template since the lead's last reply).
+function leadTries(lead){
+  let tags = lead && lead.tags; if(typeof tags==="string"){ try{ tags=JSON.parse(tags); }catch(e){ tags=[]; } }
+  tags = Array.isArray(tags)?tags:[]; const t = tags.find(x=>String(x).indexOf("attempts:")===0);
+  return {n: t?parseInt(String(t).slice(9))||0:0, flagged: tags.includes("noreply3"), tags};
+}
 function leadQual(lead){
   let tags = lead && lead.tags; if(typeof tags==="string"){ try{ tags=JSON.parse(tags); }catch(e){ tags=[]; } }
   const t = (Array.isArray(tags)?tags:[]).find(x=>String(x).indexOf("qual:")===0); if(!t) return null;
@@ -31199,6 +31206,66 @@ function LeadChat({lead}) {
     </div>);
 }
 
+// Meeting contact report + proposal sent, saved on the lead (activity rows; the proposal file is stored, never sent).
+function LeadRecordBox({lead, leadActs, currentUser, onUpdateLead, onAddActivity}){
+  const [mode,setMode]=useState(null); const [busy,setBusy]=useState(false); const [err,setErr]=useState("");
+  const [rep,setRep]=useState({date:new Date().toISOString().slice(0,10), type:"office", attendees:"", summary:"", needs:"", budget:"", next:"", followup:""});
+  const [prop,setProp]=useState({file:null, value:lead.value||"", note:"", followup:""});
+  const fileRef=useRef(null);
+  const reports=leadActs.filter(a=>a.type==="contact_report"), proposals=leadActs.filter(a=>a.type==="proposal");
+  const today=new Date().toISOString().slice(0,10);
+  const meetingDue = lead.status==="meeting" && lead.followup_date && String(lead.followup_date).slice(0,10)<=today
+    && !reports.some(r=>String(r.created_date||r.created_at||"").slice(0,10)>=String(lead.followup_date).slice(0,10));
+  const inp={width:"100%",padding:"8px 10px",borderRadius:8,border:"1px solid var(--border)",background:"var(--bg)",color:"var(--text)",fontSize:13};
+  const saveReport=async()=>{ if(!rep.summary.trim()){ setErr("Write what happened in the meeting."); return; } setBusy(true); setErr("");
+    const txt=`MEETING CONTACT REPORT — ${rep.date} (${rep.type==="phone"?"phone call":rep.type==="online"?"online":"office visit"})`
+      +(rep.attendees?`\nAttendees: ${rep.attendees}`:"")+`\nSummary: ${rep.summary}`+(rep.needs?`\nWhat they need: ${rep.needs}`:"")+(rep.budget?`\nBudget: ${rep.budget}`:"")+(rep.next?`\nNext steps: ${rep.next}`:"");
+    await onAddActivity({lead_id:lead.id,type:"contact_report",content:txt,followup_date:rep.followup||undefined,author_name:currentUser?.name||"User",author_email:currentUser?.email});
+    if(rep.followup) await onUpdateLead({...lead, followup_date:rep.followup});
+    setBusy(false); setMode(null); setRep(r=>({...r,summary:"",needs:"",budget:"",next:"",attendees:"",followup:""})); };
+  const pick=e=>{ const f=e.target.files?.[0]; e.target.value=""; if(!f) return; if(f.size>25*1024*1024){ setErr("The file is over 25 MB."); return; } const rd=new FileReader(); rd.onload=ev=>setProp(p=>({...p,file:{name:f.name,data:ev.target.result}})); rd.readAsDataURL(f); };
+  const saveProposal=async()=>{ if(!prop.file){ setErr("Attach the proposal file."); return; } setBusy(true); setErr("");
+    try{ const r=await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:lead.id,action:"upload",file_data:prop.file.data,file_name:prop.file.name})}); const j=await r.json().catch(()=>({error:"Bad response"}));
+      if(j.error){ setErr(j.error); setBusy(false); return; }
+      const v=parseFloat(prop.value)||0;
+      await onAddActivity({lead_id:lead.id,type:"proposal",content:`PROPOSAL SENT: ${j.name}\n${j.url}${v?`\nValue: ${v.toLocaleString()}`:""}${prop.note?`\nNote: ${prop.note}`:""}`,followup_date:prop.followup||undefined,author_name:currentUser?.name||"User",author_email:currentUser?.email});
+      let tags=lead.tags; if(typeof tags==="string"){ try{tags=JSON.parse(tags);}catch(_){tags=[];} } tags=Array.isArray(tags)?tags:[];
+      await onUpdateLead({...lead, tags:[...new Set([...tags,"proposal_sent"])], ...(v?{value:v}:{}), ...(prop.followup?{followup_date:prop.followup}:{}),
+        ...(["new","contacted","follow_up","no_answer","meeting"].includes(lead.status||"new")?{status:"negotiation"}:{})});
+      setMode(null); setProp({file:null,value:v||"",note:"",followup:""});
+    }catch(_){ setErr("Connection problem"); } setBusy(false); };
+  const btn=(on)=>({padding:"7px 14px",borderRadius:99,border:"1px solid var(--border)",background:on?"var(--accent)":"var(--surface)",color:on?"#fff":"var(--text)",fontWeight:700,fontSize:12.5,cursor:"pointer"});
+  return <div style={{display:"flex",flexDirection:"column",gap:8}}>
+    {meetingDue&&<div style={{padding:"9px 12px",borderRadius:10,background:"#0ea5e914",border:"1px solid #0ea5e955",fontSize:12.5,fontWeight:700,color:"#0369a1"}}>The meeting was on {String(lead.followup_date).slice(0,10)} — add the contact report.</div>}
+    <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+      <button style={btn(mode==="report")} onClick={()=>{setErr("");setMode(m=>m==="report"?null:"report");}}>Contact report{reports.length?` (${reports.length})`:""}</button>
+      <button style={btn(mode==="proposal")} onClick={()=>{setErr("");setMode(m=>m==="proposal"?null:"proposal");}}>Proposal sent{proposals.length?` (${proposals.length})`:""}</button>
+    </div>
+    {mode==="report"&&<div style={{display:"flex",flexDirection:"column",gap:6,padding:10,border:"1px solid var(--border)",borderRadius:12}}>
+      <div style={{display:"flex",gap:6}}><input type="date" value={rep.date} onChange={e=>setRep({...rep,date:e.target.value})} style={inp}/>
+        <select value={rep.type} onChange={e=>setRep({...rep,type:e.target.value})} style={inp}><option value="office">Office visit</option><option value="online">Online</option><option value="phone">Phone call</option></select></div>
+      <input dir="auto" placeholder="Who attended" value={rep.attendees} onChange={e=>setRep({...rep,attendees:e.target.value})} style={inp}/>
+      <textarea dir="auto" rows={3} placeholder="What happened in the meeting *" value={rep.summary} onChange={e=>setRep({...rep,summary:e.target.value})} style={inp}/>
+      <textarea dir="auto" rows={2} placeholder="What they need (services, platforms, goals)" value={rep.needs} onChange={e=>setRep({...rep,needs:e.target.value})} style={inp}/>
+      <input dir="auto" placeholder="Budget (if mentioned)" value={rep.budget} onChange={e=>setRep({...rep,budget:e.target.value})} style={inp}/>
+      <textarea dir="auto" rows={2} placeholder="Next steps (e.g. send proposal by Thursday)" value={rep.next} onChange={e=>setRep({...rep,next:e.target.value})} style={inp}/>
+      <label style={{fontSize:11.5,color:"var(--text2)"}}>Next follow-up <input type="date" value={rep.followup} onChange={e=>setRep({...rep,followup:e.target.value})} style={{...inp,width:"auto",marginLeft:6}}/></label>
+      <button disabled={busy} onClick={saveReport} style={{...btn(true),alignSelf:"flex-start"}}>{busy?"Saving…":"Save contact report"}</button>
+    </div>}
+    {mode==="proposal"&&<div style={{display:"flex",flexDirection:"column",gap:6,padding:10,border:"1px solid var(--border)",borderRadius:12}}>
+      <input ref={fileRef} type="file" accept="application/pdf,.pptx,.docx,image/png,image/jpeg,image/webp" style={{display:"none"}} onChange={pick}/>
+      <button onClick={()=>fileRef.current?.click()} style={{...btn(false),alignSelf:"flex-start"}}>{prop.file?`📎 ${prop.file.name}`:"Attach the proposal (PDF, PPTX, DOCX)"}</button>
+      <input type="number" placeholder="Proposal value" value={prop.value} onChange={e=>setProp({...prop,value:e.target.value})} style={inp}/>
+      <input dir="auto" placeholder="Note (e.g. sent on WhatsApp, package B)" value={prop.note} onChange={e=>setProp({...prop,note:e.target.value})} style={inp}/>
+      <label style={{fontSize:11.5,color:"var(--text2)"}}>Follow up on <input type="date" value={prop.followup} onChange={e=>setProp({...prop,followup:e.target.value})} style={{...inp,width:"auto",marginLeft:6}}/></label>
+      <p style={{fontSize:11,color:"var(--text3)",margin:0}}>The file is saved on the lead only, not sent to them. The lead moves to Negotiation.</p>
+      <button disabled={busy} onClick={saveProposal} style={{...btn(true),alignSelf:"flex-start"}}>{busy?"Saving…":"Save proposal"}</button>
+    </div>}
+    {err&&<p style={{fontSize:12,color:"#ef4444",margin:0}}>{err}</p>}
+    {[...proposals].slice(0,3).map(a=>{ const url=(String(a.content).match(/https?:\/\/\S+/)||[])[0]; return <div key={a.id} style={{fontSize:12,padding:"7px 10px",borderRadius:8,background:"var(--surface2)"}}>Proposal · {fmtDateTime(a.created_date)} · {url?<a href={url} target="_blank" rel="noreferrer" style={{color:"var(--accent)",fontWeight:700}}>Open file</a>:"no file"}</div>; })}
+  </div>;
+}
+
 function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivity, onConvert, currentUser, onDeleteLead}) {
   // Plain state, not persisted — opening any lead should always start on
   // Overview, not silently reopen to whatever tab was last viewed.
@@ -31250,6 +31317,24 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
                 {lead.source&&<Badge label={lead.source} color="#6b7280" xs/>}
                 {lead.value>0&&<Badge label={`$${lead.value.toLocaleString()}`} color="#10b981" xs/>}
               </div>
+              {(()=>{ const t=leadTries(lead); if(!t.n) return null; const canDecide=["admin","account_director"].includes(currentUser?.role);
+                const clear=extra=>({...lead, tags:[...t.tags.filter(x=>x!=="noreply3"&&!String(x).startsWith("attempts:")&&!String(x).startsWith("reset:")), ...(extra||[])]});
+                const ams=(team||[]).filter(m=>["account_manager","account_executive","account_director"].includes(m.role)&&m.status!=="inactive"&&m.email!==lead.assigned_to);
+                return <div style={{marginTop:10,padding:"10px 12px",borderRadius:10,background:t.flagged?"#ef444414":"#f59e0b14",border:"1px solid "+(t.flagged?"#ef444455":"#f59e0b55")}}>
+                  <div style={{fontSize:12.5,fontWeight:800,color:t.flagged?"#ef4444":"#b45309"}}>Contacted on {t.n} day{t.n>1?"s":""} with no reply{t.flagged?" — waiting for the account director":""}</div>
+                  <p style={{fontSize:11.5,color:"var(--text2)",margin:"3px 0 0"}}>Every call, WhatsApp, email, message or template counts (once per day). It resets when the lead replies. After 3 tries the account director decides.</p>
+                  {t.flagged&&canDecide&&<div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:8}}>
+                    <button onClick={async()=>{ await onUpdateLead({...clear(), status:"no_answer"}); await onAddActivity({lead_id:lead.id,type:"status_change",content:`Moved to No answer after ${t.n} tries with no reply`,author_name:currentUser?.name||"User"}); }} style={{padding:"6px 12px",borderRadius:99,border:"none",background:"#a16207",color:"#fff",fontWeight:700,fontSize:12,cursor:"pointer"}}>Move to No answer</button>
+                    <select defaultValue="" onChange={async e=>{ const em=e.target.value; if(!em) return; const m=ams.find(x=>x.email===em); if(!window.confirm(`Give ${lead.name} to ${m?.name||em}? The try count starts again for them.`)){ e.target.value=""; return; }
+                        await onUpdateLead({...clear(["reset:"+new Date().toISOString().slice(0,19).replace("T"," ")]), assigned_to:em});
+                        await onAddActivity({lead_id:lead.id,type:"note",content:`Reassigned to ${m?.name||em} after ${t.n} tries with no reply (by ${currentUser?.name||"account director"})`,author_name:currentUser?.name||"User"});
+                        try{ await ce("Notification",[{recipient_email:em,title:`New lead for you: ${lead.name}`,message:`Reassigned after ${t.n} tries with no reply. Try a fresh approach.`,type:"info",is_read:0,link_type:"page",link_id:"growth_leads"}]); }catch(_){} }}
+                      style={{padding:"6px 10px",borderRadius:99,border:"1px solid var(--border)",background:"var(--surface)",color:"var(--text)",fontSize:12,fontWeight:700}}>
+                      <option value="">Give to another account manager…</option>
+                      {ams.map(m=><option key={m.email} value={m.email}>{m.name}</option>)}
+                    </select>
+                  </div>}
+                </div>; })()}
               {(()=>{ const q=leadQual(lead); return q&&<div style={{marginTop:10,padding:"9px 12px",borderRadius:10,background:q.color+"14",border:"1px solid "+q.color+"44"}}>
                 <div style={{display:"flex",alignItems:"center",gap:8}}><span style={{fontSize:12,fontWeight:800,color:q.color}}>{q.k==="qualified"?"✓ ":""}{q.label}{q.score!=null?" · "+q.score+"/100":""}</span><span style={{fontSize:10,color:"var(--text3)"}}>AI check of the chat answers</span></div>
                 {q.reason&&<p style={{fontSize:12,color:"var(--text2)",marginTop:3}}>{q.reason}</p>}
@@ -31391,6 +31476,7 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
                 </div>
               </div>
             )}
+            <LeadRecordBox lead={lead} leadActs={leadActs} currentUser={currentUser} onUpdateLead={onUpdateLead} onAddActivity={onAddActivity}/>
           </>)}
 
           {/* ACTIVITY */}
@@ -31405,7 +31491,7 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
                       <Badge label={a.type.replace("_"," ")} color="#6b7280" xs/>
                       <span style={{fontSize:10,color:"var(--text3)",marginLeft:"auto"}}>{fmtDateTime(a.created_date)}</span>
                     </div>
-                    <p style={{fontSize:13,lineHeight:1.5}}>{a.content}</p>
+                    <p style={{fontSize:13,lineHeight:1.5,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{String(a.content||"").split(/(https?:\/\/\S+)/).map((x,i)=>/^https?:\/\//.test(x)?<a key={i} href={x} target="_blank" rel="noreferrer" style={{color:"var(--accent)"}}>{x}</a>:x)}</p>
                     {a.followup_date&&<p style={{fontSize:11,color:"#f59e0b",marginTop:3}}> Follow-up: {fmtFollowup(a.followup_date)}</p>}
                   </div>
                 </div>
@@ -31416,7 +31502,7 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
             {/* Add note */}
             <div style={{display:"flex",flexDirection:"column",gap:8,borderTop:"1px solid var(--border)",paddingTop:14}}>
               <div style={{display:"flex",gap:6}}>
-                {["note","call","email","meeting"].map(t=>(
+                {["note","call","whatsapp","email","meeting"].map(t=>(
                   <button key={t} onClick={()=>setNoteType(t)} style={{
                     padding:"4px 10px",borderRadius:99,fontSize:11,fontWeight:700,
                     background:noteType===t?"var(--accent)":"var(--surface2)",
@@ -31548,6 +31634,7 @@ function LeadCard({lead, onClick, team, onShortcut}) {
         {lead.platforms?.slice(0,3).map(p=><PChip key={p} platform={p} xs/>)}
         {lead.source&&!lead.platforms?.some(p=>p.toLowerCase()===lead.source.toLowerCase())&&<Badge label={lead.source} color="#6b7280" xs/>}
         {assignee&&<Badge label={assignee.name} color="#8b5cf6" xs/>}
+        {(()=>{ const t=leadTries(lead); return t.n>0&&<span title={`Contacted on ${t.n} day${t.n>1?"s":""} with no reply`} style={{fontSize:10,fontWeight:800,padding:"2px 8px",borderRadius:99,background:t.flagged?"#ef444422":"#f59e0b22",color:t.flagged?"#ef4444":"#b45309"}}>{t.n} {t.n>1?"tries":"try"}, no reply</span>; })()}
         {(()=>{ const q=leadQual(lead); return q&&<span title={q.reason||q.label} style={{fontSize:10,fontWeight:800,padding:"2px 8px",borderRadius:99,background:q.color+"22",color:q.color}}>{q.k==="qualified"?"✓ ":""}{q.label}{q.score!=null?" · "+q.score:""}</span>; })()}
       </div>
       {lead.followup_date&&(
