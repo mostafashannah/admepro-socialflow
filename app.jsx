@@ -3941,6 +3941,7 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
+@media (max-width:900px){.sf-settings{flex-direction:column!important;gap:14px!important}.sf-settings-nav{position:static!important;flex:none!important;width:100%;flex-direction:row!important;overflow-x:auto;gap:6px!important;padding-bottom:4px}.sf-settings-nav>div:first-child{display:none}.sf-settings-group{flex-direction:row!important;gap:4px!important}.sf-settings-group>div:first-child{display:none!important}.sf-settings-group button{border:1px solid var(--border)!important;border-radius:99px!important}}
 @keyframes sfNudgeIn{from{transform:translateX(120%);opacity:0}to{transform:none;opacity:1}}
 @media (max-width:760px){.sf-lead-nudges{bottom:calc(env(safe-area-inset-bottom) + 76px)!important;right:12px!important}}
 @media (max-width:760px){.modal-box{max-height:calc(var(--app-height,100vh) - env(safe-area-inset-top) - 14px)!important}.modal-header{background:var(--surface)!important;position:sticky;top:0;z-index:3}.modal-header button{min-height:36px}}
@@ -38018,49 +38019,39 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
   const PRESET_COLORS=["#d90b2c","#2563eb","#7c3aed","#059669","#d97706","#dc2626","#0891b2","#be185d","#111827"];
 
   return(
-    <div style={{display:"flex",flexDirection:"column",gap:20,maxWidth:settingsTab==="ai_model"?"none":"min(900px,100%)",width:"100%"}} className="fade-in">
-      {/* Page header */}
-      <div>
-        <h2 style={{fontFamily:"'Montserrat',sans-serif",fontSize:24,fontWeight:800,display:"flex",alignItems:"center",gap:10}}>
-          System Settings
-          <span style={{fontSize:11,fontWeight:700,color:"var(--text3)",background:"var(--surface2)",padding:"3px 9px",borderRadius:99}}>{APP_VERSION}</span>
-        </h2>
-        <p style={{fontSize:13,color:"var(--text2)",marginTop:2}}>Manage agency branding, configuration, and integrations</p>
-      </div>
-
-      {/* Tab nav — grouped: a few main sections, each with its own small sub-tabs */}
+    <div className="fade-in sf-settings" style={{display:"flex",gap:24,alignItems:"flex-start",width:"100%"}}>
+      {/* SETTINGS MENU — every section and its pages in one place (a scrolling row on phones) */}
       {(()=>{
         const GROUPS = [
-          {k:"general", label:"General", subs:[["branding","Branding"],["flags","Feature Flags"]]},
-          {k:"connections", label:"Connections", subs:[["integrations","Integrations"],["email","Email"],["notify_rules","Notifications"]]},
-          {k:"ai", label:"AI & Tasks", subs:[["ai_model","AI Agents"],["durations","Task Estimates"]]},
-          {k:"reports", label:"Reports", subs:[["daily_report","Daily Reports"]]},
-          {k:"people", label:"People & Policy", subs:[["contract","Contract & Policy"],["points","Reward Points"]]},
-          {k:"system", label:"System", subs:[["storage","Storage"],["syslog","System Log"],["signins","Sign-ins"]]},
+          {k:"general", label:"General", ico:Icons.settings, subs:[["branding","Branding"],["flags","Feature Flags"]]},
+          {k:"connections", label:"Connections", ico:Icons.plug, subs:[["integrations","Integrations"],["email","Email"],["notify_rules","Notifications"]]},
+          {k:"ai", label:"AI & Tasks", ico:Icons.robot, subs:[["ai_model","AI Agents"],["durations","Task Estimates"]]},
+          {k:"reports", label:"Reports", ico:Icons.chart2, subs:[["daily_report","Daily Reports"]]},
+          {k:"people", label:"People & Policy", ico:Icons.users, subs:[["contract","Contract & Policy"],["points","Reward Points"]]},
+          {k:"system", label:"System", ico:Icons.shield, subs:[["storage","Storage"],["syslog","System Log"],["signins","Sign-ins"]]},
         ];
-        const group = GROUPS.find(g=>g.subs.some(([k])=>k===settingsTab)) || GROUPS[0];
         const errCount = (activityLogs||[]).filter(a=>a.status==="error").length;
         return (
-          <div style={{display:"flex",flexDirection:"column",gap:10}}>
-            <div className="tab-nav" style={{display:"flex",gap:2,borderBottom:"1px solid var(--border)",flexWrap:"nowrap",overflowX:"auto"}}>
-              {GROUPS.map(g=>{ const on = g.k===group.k; return (
-                <button key={g.k} onClick={()=>setSettingsTab(g.subs[0][0])} style={{padding:"10px 20px",fontSize:14,fontWeight:700,borderBottom:`3px solid ${on?"var(--accent)":"transparent"}`,color:on?"var(--accent)":"var(--text2)",transition:"all 0.15s",display:"flex",alignItems:"center",gap:6,whiteSpace:"nowrap"}}>
-                  {g.label}
-                  {g.k==="system"&&errCount>0&&<span style={{background:"#ef4444",color:"#fff",borderRadius:99,fontSize:9,fontWeight:800,padding:"1px 6px"}}>{errCount}</span>}
-                </button>
-              ); })}
+          <nav className="sf-settings-nav" style={{flex:"0 0 240px",position:"sticky",top:12,display:"flex",flexDirection:"column",gap:18}}>
+            <div style={{padding:"4px 10px"}}>
+              <p className="nb-keep" style={{fontSize:22,fontWeight:700,letterSpacing:"-0.02em",margin:0}}>Settings</p>
+              <p style={{fontSize:12,color:"var(--text3)",margin:"2px 0 0"}}>{APP_VERSION}</p>
             </div>
-            {group.subs.length>1&&(
-              <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-                {group.subs.map(([k,l])=>(
-                  <button key={k} onClick={()=>setSettingsTab(k)} style={{padding:"6px 14px",borderRadius:99,fontSize:12,fontWeight:700,border:`1px solid ${settingsTab===k?"var(--accent)":"var(--border2)"}`,background:settingsTab===k?"var(--accent)":"var(--surface)",color:settingsTab===k?"#fff":"var(--text2)",cursor:"pointer"}}>{l}</button>
-                ))}
+            {GROUPS.map(g=>(
+              <div key={g.k} className="sf-settings-group" style={{display:"flex",flexDirection:"column",gap:2}}>
+                <div style={{display:"flex",alignItems:"center",gap:8,padding:"0 10px 4px",fontSize:11.5,fontWeight:600,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em"}}>
+                  <Ico d={g.ico} size={13} stroke="var(--text3)"/>{g.label}
+                  {g.k==="system"&&errCount>0&&<span style={{marginLeft:"auto",background:"#E11900",color:"#fff",borderRadius:99,fontSize:10,fontWeight:700,padding:"1px 7px",textTransform:"none",letterSpacing:0}}>{errCount}</span>}
+                </div>
+                {g.subs.map(([k,l])=>{ const on=settingsTab===k; return (
+                  <button key={k} onClick={()=>setSettingsTab(k)} style={{textAlign:"left",padding:"9px 12px",borderRadius:"var(--rs)",border:"none",background:on?"var(--surface2)":"transparent",color:on?"var(--text)":"var(--text2)",fontWeight:on?700:500,fontSize:14,cursor:"pointer",whiteSpace:"nowrap"}}>{l}</button>
+                ); })}
               </div>
-            )}
-          </div>
+            ))}
+          </nav>
         );
       })()}
-
+      <div style={{flex:1,minWidth:0,display:"flex",flexDirection:"column",gap:20}}>
       {settingsTab==="notify_rules"&&currentUser?.role==="admin"&&<NotifyRulesPanel appSettings={appSettings} onSaveSettings={onSaveSettings}/>}
       {settingsTab==="points"&&<PointsSettings appSettings={appSettings} onSaveSettings={onSaveSettings}/>}
       {/* ── BRANDING TAB ── */}
@@ -38311,6 +38302,7 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
           {flagsSaved&&<p style={{fontSize:12,color:"#10b981",fontWeight:600}}>✓ Saved</p>}
         </div>
       )}
+      </div>
     </div>
   );
 }
