@@ -198,6 +198,15 @@ try {
         try { $pdo->prepare("UPDATE mkt_contacts SET unsub_wa = 0, wa_opt_in = 1, updated_at = NOW() WHERE REPLACE(phone,'+','') = ? AND unsub_wa = 1")->execute([$from]); } catch (Throwable $e) {}
     }
 
+    // A "No answer" lead replying to Karim's follow-up: back to Contacted and to the account director (or Dead on "stop").
+    try {
+        require_once __DIR__ . '/wa-lib.php';
+        if ($text !== '' && !waIsTeamNumber($pdo, $from)) {
+            require_once __DIR__ . '/lead-nurture-lib.php';
+            if (nurture_on_reply($pdo, (string)$from, (string)$text)) exit;
+        }
+    } catch (Throwable $e) { error_log('[wa-webhook] nurture reply: ' . $e->getMessage()); }
+
     // Marketing cycle: a non-team number replying to a WhatsApp campaign becomes a lead (assigned by rotation).
     try {
         require_once __DIR__ . '/wa-lib.php';
