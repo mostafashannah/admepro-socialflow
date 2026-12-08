@@ -17,7 +17,7 @@ $leads = $pdo->query("SELECT id, name, phone, notes, tags, assigned_to, client_i
 $directors = $pdo->query("SELECT name, email, whatsapp_number FROM team_members WHERE role = 'account_director' AND (status IS NULL OR status <> 'inactive')")->fetchAll(PDO::FETCH_ASSOC);
 $qIn  = $pdo->prepare("SELECT MAX(created_at) FROM customer_messages WHERE direction = 'in' AND customer_id IN (?, ?, ?)");
 $qAct = $pdo->prepare("SELECT DISTINCT DATE(created_at) FROM lead_activities WHERE lead_id = ? AND created_at > ?
-                        AND (type IN ('call','email','whatsapp','contact_attempt') OR content LIKE '%message sent%' OR content LIKE '%template%sent%')");
+                        AND (type IN ('call','email','whatsapp','contact_attempt') OR content LIKE '%message sent%' OR content LIKE '%template%sent%') AND content NOT LIKE '%NOT sent%'");
 $qOut = $pdo->prepare("SELECT DISTINCT DATE(created_at) FROM customer_messages WHERE direction = 'out' AND sent_by = 'human' AND customer_id IN (?, ?, ?) AND created_at > ?");
 $upd  = $pdo->prepare("UPDATE leads SET tags = ? WHERE id = ?");
 $n = 0; $flagged = 0;
@@ -29,17 +29,22 @@ foreach ($leads as $l) {
     $src = preg_match('/src_id:(?:whatsapp|instagram|messenger):(\S+)/', (string)$l['notes'], $m) ? $m[1] : $d;
     $ids = [$src, $d, '+' . $d];
     $qIn->execute($ids); $lastIn = (string)$qIn->fetchColumn();
-    $reset = ''; foreach ($tags as $t) if (str_starts_with((string)$t, 'reset:')) $reset = substr($t, 6);
+    $reset = ''; $ownerTag = null; foreach ($tags as $t) { if (str_starts_with((string)$t, 'reset:')) $reset = substr($t, 6); if (str_starts_with((string)$t, 'owner:')) $ownerTag = substr($t, 6); }
+    // reassigned (by Monay, Pro, rotation or by hand) → the new owner starts from zero tries
+    $owner = strtolower((string)$l['assigned_to']);
+    if ($ownerTag !== null && $ownerTag !== $owner) { $reset = date('Y-m-d H:i:s'); $tags = array_values(array_filter($tags, fn($t) => !str_starts_with((string)$t, 'reset:'))); $tags[] = 'reset:' . $reset; }
     $from = max($lastIn ?: '1970-01-01 00:00:00', $reset ?: '1970-01-01 00:00:00');
     $qAct->execute([$l['id'], $from]); $days = $qAct->fetchAll(PDO::FETCH_COLUMN);
     $qOut->execute([$ids[0], $ids[1], $ids[2], $from]); $days = array_unique(array_merge($days, $qOut->fetchAll(PDO::FETCH_COLUMN)));
     $tries = count($days);
     $was3 = in_array('noreply3', $tags, true);
-    $new = array_values(array_filter($tags, fn($t) => !str_starts_with((string)$t, 'attempts:') && $t !== 'noreply3'));
+    $new = array_values(array_filter($tags, fn($t) => !str_starts_with((string)$t, 'attempts:') && !str_starts_with((string)$t, 'owner:') && $t !== 'noreply3'));
+    $new[] = 'owner:' . $owner;
     if ($tries > 0) $new[] = 'attempts:' . $tries;
     $hit = $tries >= TRIES_LIMIT;
     if ($hit) $new[] = 'noreply3';
-    if ($new !== $tags) { $upd->execute([json_encode($new, JSON_UNESCAPED_UNICODE), $l['id']]); $n++; }
+    $orig = json_decode((string)$l['tags'], true); if (!is_array($orig)) $orig = [];
+    if ($new !== $orig) { $upd->execute([json_encode($new, JSON_UNESCAPED_UNICODE), $l['id']]); $n++; }
     // old leads that were already past 3 tries before this started: tag them quietly (no flood of messages to Monay)
     $recent = $days && max($days) >= date('Y-m-d', strtotime('-2 days'));
     if ($hit && !$was3 && $recent) {   // just reached 3 tries → hand to the account director

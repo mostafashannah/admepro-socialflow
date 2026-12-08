@@ -31634,6 +31634,7 @@ function LeadCard({lead, onClick, team, onShortcut}) {
         {lead.platforms?.slice(0,3).map(p=><PChip key={p} platform={p} xs/>)}
         {lead.source&&!lead.platforms?.some(p=>p.toLowerCase()===lead.source.toLowerCase())&&<Badge label={lead.source} color="#6b7280" xs/>}
         {assignee&&<Badge label={assignee.name} color="#8b5cf6" xs/>}
+        {leadTries(lead).tags.includes("proposal_sent")&&<span style={{fontSize:10,fontWeight:800,padding:"2px 8px",borderRadius:99,background:"#8b5cf622",color:"#7c3aed"}}>Proposal sent</span>}
         {(()=>{ const t=leadTries(lead); return t.n>0&&<span title={`Contacted on ${t.n} day${t.n>1?"s":""} with no reply`} style={{fontSize:10,fontWeight:800,padding:"2px 8px",borderRadius:99,background:t.flagged?"#ef444422":"#f59e0b22",color:t.flagged?"#ef4444":"#b45309"}}>{t.n} {t.n>1?"tries":"try"}, no reply</span>; })()}
         {(()=>{ const q=leadQual(lead); return q&&<span title={q.reason||q.label} style={{fontSize:10,fontWeight:800,padding:"2px 8px",borderRadius:99,background:q.color+"22",color:q.color}}>{q.k==="qualified"?"✓ ":""}{q.label}{q.score!=null?" · "+q.score:""}</span>; })()}
       </div>

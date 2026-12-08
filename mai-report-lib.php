@@ -227,7 +227,7 @@ function maiApplyLeadUpdates(PDO $pdo, $accountManagerEmail, array $leadUpdates)
         $pdo->prepare("INSERT INTO lead_activities (id, lead_id, content, author_name, type) VALUES (UUID(), :lid, :content, 'Mai (via AM check-in)', 'note')")
             ->execute([':lid' => $lead['id'], ':content' => $note]);
         $newStatus = trim($u['status'] ?? '');
-        if ($newStatus && in_array($newStatus, ['new', 'contacted', 'follow_up', 'negotiation', 'closed_won', 'closed_lost'], true) && $newStatus !== $lead['status']) {
+        if ($newStatus && in_array($newStatus, ['new', 'contacted', 'follow_up', 'no_answer', 'meeting', 'negotiation', 'closed_won', 'closed_lost', 'dead'], true) && $newStatus !== $lead['status']) {
             $pdo->prepare("UPDATE leads SET status = :s WHERE id = :id")->execute([':s' => $newStatus, ':id' => $lead['id']]);
         }
     }
