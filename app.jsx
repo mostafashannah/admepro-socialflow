@@ -39888,9 +39888,11 @@ function NbTopSearch({names, onGo, title}){
 }
 
 // Dashboard: one "+ New" button with every add shortcut (new design).
-function NbAddMenu({go}){
+function NbAddMenu({go, can=()=>true}){
   const [open,setOpen]=useState(false);
-  const items=[["New post","tasks",null],["New client","clients","New Client"],["New project","projects","New Project"],["Add lead","leads","Add Lead"],["New invoice","invoices","New Invoice"],["New subscription","subscriptions","New Subscription"],["Add transaction","finance","Add Transaction"]];
+  const items0=[["New post","tasks",null],["New client","clients","New Client"],["New project","projects","New Project"],["Add lead","leads","Add Lead"],["New invoice","invoices","New Invoice"],["New subscription","subscriptions","New Subscription"],["Add transaction","finance","Add Transaction"]];
+  const items=items0.filter(([,pg])=>can(pg));   // only what this role is allowed to create
+  if(!items.length) return null;
   const run=([,pg,aria])=>{ setOpen(false);
     if(!aria){ window.__sfNewPost=true; go(pg); return; }
     go(pg); let n=0; const t=setInterval(()=>{ const el=document.querySelector(`[aria-label="${aria}"]`); if(el){ clearInterval(t); el.click(); } else if(++n>40) clearInterval(t); },100); };
@@ -61452,7 +61454,9 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
                   {(()=>{ const NBADD={clients:["+ New client","New Client"],projects:["+ New project","New Project"],leads:["+ Add lead","Add Lead"],growth:["+ Add lead","Add Lead"],subscriptions:["+ New subscription","New Subscription"],invoices:["+ New invoice","New Invoice"],finance:["+ Add transaction","Add Transaction"],templates:["+ New template","New Template"],users:[document.querySelector('[aria-label="Add Client User"]')?"+ Add client user":"+ Invite member",document.querySelector('[aria-label="Add Client User"]')?"Add Client User":"Invite User"]};
                     const cfg=NBADD[page];
                     const click=()=>{ if(cfg){ const el=document.querySelector(`[aria-label="${cfg[1]}"]`); if(el){ el.click(); return; } } window.__sfNewPost=true; if(page==="tasks") window.dispatchEvent(new Event("sf-new-post")); else {setPage("tasks");setSelectedClientId(null);} };
-                    if(page==="dashboard") return <NbAddMenu go={k=>{setPage(k);setSelectedClientId(null);}}/>;
+                    if(page==="dashboard") return <NbAddMenu go={k=>{setPage(k);setSelectedClientId(null);}} can={pg=>{ const adm=currentUser?.role==="admin"; const hp=k=>adm||hasPerm(currentUser, rolePermsMap, k);
+                      const acct=["admin","account_manager","account_director","account_executive"].includes(currentUser?.role);
+                      return pg==="tasks"?(acct||hp("clients.manage")):(pg==="clients"||pg==="projects")?hp("clients.manage"):pg==="leads"?hp("crm.leads"):["invoices","subscriptions","finance"].includes(pg)?hp("finance.full"):adm; }}/>;
                     return <button onClick={click} style={{height:40,padding:"0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14,whiteSpace:"nowrap",margin:"0 6px"}}>{cfg?cfg[0]:"+ New post"}</button>; })()}
                 </>}
                 {/* Notifications dropdown */}
