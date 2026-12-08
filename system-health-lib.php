@@ -55,6 +55,42 @@ function sfSystemHealth(PDO $pdo) {
     $n = shCount($pdo, "SELECT COUNT(*) FROM leave_requests WHERE status = 'pending' AND created_at < NOW() - INTERVAL 3 DAY");
     if ($n) $add('HR', 'medium', "$n leave/WFH request(s) waiting more than 3 days", 'Approve or reject them (you can ask Pro to do it).');
 
+    // ── Storage: free space, biggest folders, duplicates, old records (read-only; nothing is deleted here) ──
+    $fmt = fn($b) => $b >= 1073741824 ? round($b / 1073741824, 1) . ' GB' : ($b >= 1048576 ? round($b / 1048576) . ' MB' : round($b / 1024) . ' KB');
+    $root = defined('STORAGE_ROOT') ? STORAGE_ROOT : __DIR__ . '/uploads';
+    try {
+        $free = @disk_free_space($root); $total = @disk_total_space($root);
+        if ($free !== false && $total) {
+            $pct = round($free / $total * 100);
+            if ($pct < 10) $add('Storage', 'high', 'Server disk almost full: only ' . $fmt($free) . " free ($pct%)", 'Remove duplicate assets and turn on auto-delete in Settings → System → Storage, or upgrade the server disk.');
+            elseif ($pct < 20) $add('Storage', 'medium', 'Server disk getting full: ' . $fmt($free) . " free ($pct%)", 'Clean up duplicates and old files in Settings → System → Storage.');
+        }
+        if (is_dir($root)) {   // size per top folder (stops after 150,000 files so the check stays fast)
+            $sizes = []; $n = 0; $big = [];
+            $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
+            foreach ($it as $f) {
+                if (++$n > 150000) break;
+                if (!$f->isFile()) continue;
+                $rel = substr($f->getPathname(), strlen($root) + 1); $parts = explode('/', $rel);
+                $top = count($parts) > 2 ? $parts[0] . '/' . $parts[1] : $parts[0];
+                $sz = $f->getSize(); $sizes[$top] = ($sizes[$top] ?? 0) + $sz;
+                if ($sz > 200 * 1048576) $big[] = $rel . ' (' . $fmt($sz) . ')';
+            }
+            arsort($sizes); $sum = array_sum($sizes);
+            if ($sum > 0) $add('Storage', 'low', 'Uploads use ' . $fmt($sum) . ' — biggest: ' . implode(', ', array_map(fn($k, $v) => "$k " . $fmt($v), array_slice(array_keys($sizes), 0, 5), array_slice($sizes, 0, 5))), 'Check whether old campaign/reel files in the biggest folders can be archived or deleted.');
+            if ($big) $add('Storage', 'low', count($big) . ' very large file(s) over 200 MB: ' . $names($big, 4), 'Keep only the final versions of big videos; delete drafts.');
+        }
+    } catch (Throwable $e) {}
+    try {
+        $dup = $pdo->query("SELECT COUNT(*) - COUNT(DISTINCT LOWER(TRIM(name)), COALESCE(category,'')) n FROM assets")->fetchColumn();
+        $dupUrl = $pdo->query("SELECT COALESCE(SUM(c - 1), 0) FROM (SELECT COUNT(*) c FROM assets WHERE file_url <> '' GROUP BY file_url HAVING c > 1) x")->fetchColumn();
+        if ((int)$dup > 0 || (int)$dupUrl > 0) $add('Storage', 'medium', (int)$dup . ' duplicate asset(s) by name and ' . (int)$dupUrl . ' extra record(s) pointing to the same file', 'Settings → System → Storage → Scan for Duplicates → Remove.');
+    } catch (Throwable $e) {}
+    $old = shCount($pdo, "SELECT COUNT(*) FROM activity_logs WHERE created_at < NOW() - INTERVAL 180 DAY");
+    if ($old && $old > 20000) $add('Storage', 'low', number_format($old) . ' activity-log rows older than 6 months', 'They slow the System Log down; ask the developer to archive logs older than 6 months.');
+    $oldWa = shCount($pdo, "SELECT COUNT(*) FROM whatsapp_send_log WHERE created_at < NOW() - INTERVAL 90 DAY");
+    if ($oldWa && $oldWa > 20000) $add('Storage', 'low', number_format($oldWa) . ' WhatsApp send-log rows older than 3 months', 'Safe to archive.');
+
     // ── System errors (user experience) ──
     try {
         $s = $pdo->query("SELECT action, COUNT(*) n FROM activity_logs WHERE status = 'error' AND created_at >= NOW() - INTERVAL 7 DAY GROUP BY action ORDER BY n DESC LIMIT 5");
