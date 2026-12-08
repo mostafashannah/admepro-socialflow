@@ -629,8 +629,9 @@ const POST_TYPE_DURATIONS = {
   social_post: 30, story_reel: 120, caption_copy: 30, graphic_design: 180,
   campaign: 240, ad_creative: 120, blog: 240,
 };
-const WORKING_START = 11; // 11am
-const WORKING_END = 23; // 11pm
+let WORKING_START = 11; // 11am — Settings → Working hours (timeline day)
+let WORKING_END = 23; // 11pm
+let OFFICE_START_MIN = 10*60, OFFICE_END_MIN = 19*60;   // paid office day (task speed, auto timers)
 const WORKING_MINS = (WORKING_END - WORKING_START) * 60; // 540 mins
 
 // ── Smart Schedule Engine ──────────────────────────────────────
@@ -31284,7 +31285,7 @@ function LeadRecordBox({lead, leadActs, currentUser, onUpdateLead, onAddActivity
       let mailed="";
       if(prop.email && prop.to.trim()){   // also email it to the lead with the fixed proposal email, file attached
         const ar=/[\u0600-\u06FF]/.test(String(lead.name||""));
-        const tp=LEAD_EMAIL_TEMPLATES.find(x=>x.id===(ar?"proposal_ar":"proposal_en"));
+        const tp=(window.__SF_LEAD_MAIL_TPLS||[]).find(x=>x.id===(ar?"proposal_ar":"proposal_en"))||LEAD_EMAIL_TEMPLATES.find(x=>x.id===(ar?"proposal_ar":"proposal_en"));
         try{ const r2=await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:lead.id,action:"email",no_log:1,to:prop.to.trim(),subject:leadMailFill(tp.subject,lead,currentUser?.name),body:leadMailFill(tp.body,lead,currentUser?.name),file_data:prop.file.data,file_name:prop.file.name})}); const j2=await r2.json().catch(()=>({}));
           mailed = j2.sent?`\nEmailed to ${prop.to.trim()}.`:`\nEmail NOT sent: ${j2.error||j2.send_error||"unknown"}`; if(!j2.sent) setErr("Proposal saved, but the email was not sent: "+(j2.error||j2.send_error||"unknown")); }catch(_){ mailed="\nEmail NOT sent (connection)."; }
       }
@@ -31305,11 +31306,12 @@ function LeadRecordBox({lead, leadActs, currentUser, onUpdateLead, onAddActivity
     {ok&&<p style={{fontSize:12,color:"#16a34a",margin:0,fontWeight:700}}>{ok}</p>}
     {mode==="email"&&<div style={{display:"flex",flexDirection:"column",gap:6,padding:10,border:"1px solid var(--border)",borderRadius:12}}>
       {(()=>{ let mine=[]; try{ mine=JSON.parse(localStorage.getItem("sf_lead_mail_tpls")||"[]"); }catch(_){}
-        const all=[...LEAD_EMAIL_TEMPLATES,...mine.map(x=>({...x,mine:true}))];
+        const team=window.__SF_LEAD_MAIL_TPLS||LEAD_EMAIL_TEMPLATES;
+        const all=[...team,...mine.map(x=>({...x,mine:true}))];
         return <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
           <select defaultValue="" onChange={e=>{ const t=all.find(x=>x.id===e.target.value); if(t) setMail(m=>({...m,subject:leadMailFill(t.subject,lead,currentUser?.name),body:leadMailFill(t.body,lead,currentUser?.name)})); e.target.value=""; }} style={{...inp,width:"auto",flex:1}}>
             <option value="">Use a template… (or write your own below)</option>
-            <optgroup label="Ready templates">{LEAD_EMAIL_TEMPLATES.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</optgroup>
+            <optgroup label="Team templates">{team.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</optgroup>
             {mine.length>0&&<optgroup label="My templates">{mine.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</optgroup>}
           </select>
           <button title="Save this subject and message as your own template" onClick={()=>{ if(!mail.subject.trim()||!mail.body.trim()){ setErr("Write a subject and message first."); return; } const label=window.prompt("Template name:"); if(!label) return;
@@ -31470,7 +31472,7 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
                 const ams=(team||[]).filter(m=>["account_manager","account_executive","account_director"].includes(m.role)&&m.status!=="inactive"&&m.email!==lead.assigned_to);
                 return <div style={{marginTop:10,padding:"10px 12px",borderRadius:10,background:t.flagged?"#ef444414":"#f59e0b14",border:"1px solid "+(t.flagged?"#ef444455":"#f59e0b55")}}>
                   <div style={{fontSize:12.5,fontWeight:800,color:t.flagged?"#ef4444":"#b45309"}}>Contacted on {t.n} day{t.n>1?"s":""} with no reply{t.flagged?" — waiting for the account director":""}</div>
-                  <p style={{fontSize:11.5,color:"var(--text2)",margin:"3px 0 0"}}>Every call, WhatsApp, email, message or template counts (once per day). It resets when the lead replies. After 3 tries the account director decides.</p>
+                  <p style={{fontSize:11.5,color:"var(--text2)",margin:"3px 0 0"}}>Every call, WhatsApp, email, message or template counts (once per day). It resets when the lead replies. After {Number((window.__SF_LEADS_CFG||{}).tries)||3} tries the account director decides.</p>
                   {t.flagged&&canDecide&&<div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:8}}>
                     <button onClick={async()=>{ await onUpdateLead({...clear(), status:"no_answer"}); await onAddActivity({lead_id:lead.id,type:"status_change",content:`Moved to No answer after ${t.n} tries with no reply`,author_name:currentUser?.name||"User"}); }} style={{padding:"6px 12px",borderRadius:99,border:"none",background:"#a16207",color:"#fff",fontWeight:700,fontSize:12,cursor:"pointer"}}>Move to No answer</button>
                     <select defaultValue="" onChange={async e=>{ const em=e.target.value; if(!em) return; const m=ams.find(x=>x.email===em); if(!window.confirm(`Give ${lead.name} to ${m?.name||em}? The try count starts again for them.`)){ e.target.value=""; return; }
@@ -38030,7 +38032,8 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
       {/* SETTINGS MENU — every section and its pages in one place (a scrolling row on phones) */}
       {(()=>{
         const GROUPS = [
-          {k:"general", label:"General", ico:Icons.settings, subs:[["branding","Branding"],["flags","Feature Flags"]]},
+          {k:"general", label:"General", ico:Icons.settings, subs:[["branding","Branding"],["hours","Working hours"],["flags","Feature Flags"]]},
+          {k:"sales", label:"Sales & Leads", ico:Icons.leads, subs:[["leads_cfg","Follow-up rules"],["lead_emails","Email templates"]]},
           {k:"connections", label:"Connections", ico:Icons.plug, subs:[["integrations","Integrations"],["email","Email"],["notify_rules","Notifications"]]},
           {k:"ai", label:"AI & Tasks", ico:Icons.robot, subs:[["ai_model","AI Agents"],["durations","Task Estimates"]]},
           {k:"reports", label:"Reports", ico:Icons.chart2, subs:[["daily_report","Daily Reports"]]},
@@ -38201,6 +38204,9 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
       {/* ── SYSTEM LOG TAB ── */}
       {settingsTab==="daily_report"&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,460px),1fr))",alignItems:"start",gap:16}}><DailyReportSettings/><MaiReportSettings/></div>}
       {settingsTab==="health"&&<SystemHealthPanel/>}
+      {settingsTab==="hours"&&<WorkHoursPanel appSettings={appSettings} onSaveSettings={onSaveSettings}/>}
+      {settingsTab==="leads_cfg"&&<LeadsCfgPanel appSettings={appSettings} onSaveSettings={onSaveSettings}/>}
+      {settingsTab==="lead_emails"&&<LeadEmailTemplatesPanel appSettings={appSettings} onSaveSettings={onSaveSettings}/>}
       {settingsTab==="signins"&&<SignInHistory/>}
       {settingsTab==="syslog"&&<SystemLogPage activityLogs={activityLogs} systemSessions={systemSessions} currentUser={currentUser} team={team} onRefresh={()=>{ onRefreshLogs&&onRefreshLogs(); onRefreshSessions&&onRefreshSessions(); }}/>}
 
@@ -38397,6 +38403,83 @@ function AiServicesStatus({selectedModel}){
 }
 
 // Settings → System → Health: the same checks as the weekly WhatsApp report, live, any time.
+// ── Settings panels that save into app_settings.feature_flags (always merged into the LATEST copy) ──
+const sfFF=appSettings=>{ const raw=appSettings?.feature_flags; return typeof raw==="string"?parseJ(raw,{}):(raw||{}); };
+const sfCard={background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:20,display:"flex",flexDirection:"column",gap:12};
+const sfInp={padding:"9px 12px",borderRadius:"var(--rs)",border:"1px solid var(--border)",background:"var(--surface2)",color:"var(--text)",fontSize:14};
+const SfSave=({onClick,saved,busy})=><div style={{display:"flex",alignItems:"center",gap:10,gridColumn:"1 / -1"}}><button onClick={onClick} disabled={busy} style={{padding:"10px 20px",borderRadius:"var(--rs)",border:"none",background:"var(--text)",color:"var(--bg)",fontWeight:600,fontSize:14,cursor:"pointer"}}>{busy?"Saving…":"Save"}</button>{saved&&<span style={{fontSize:13,color:"#05944F",fontWeight:600}}>Saved</span>}</div>;
+const SfH=({t,sub})=><div><p className="nb-keep" style={{fontSize:16,fontWeight:700,margin:0}}>{t}</p>{sub&&<p style={{fontSize:12.5,color:"var(--text3)",margin:"3px 0 0",lineHeight:1.5}}>{sub}</p>}</div>;
+function useSfSave(appSettings,onSaveSettings,key){ const [saved,setSaved]=useState(false),[busy,setBusy]=useState(false);
+  const save=async(val,extra={})=>{ setBusy(true); await onSaveSettings({feature_flags:{...sfFF(appSettings),[key]:val},...extra}); setBusy(false); setSaved(true); setTimeout(()=>setSaved(false),2000); };
+  return {saved,busy,save}; }
+
+function WorkHoursPanel({appSettings,onSaveSettings}){
+  const w0=sfFF(appSettings).work_hours||{};
+  const ar=(()=>{ const r=appSettings?.attendance_rules; return typeof r==="string"?parseJ(r,{}):(r||{}); })();
+  const [w,setW]=useState({office_start:w0.office_start||"10:00",office_end:w0.office_end||"19:00",day_start:w0.day_start||"11:00",day_end:w0.day_end||"23:00"});
+  const [wk,setWk]=useState((Array.isArray(ar.weekendDays)?ar.weekendDays:[5,6]).map(Number));
+  const [hol,setHol]=useState((ar.holidays||[]).map(h=>typeof h==="string"?{date:h,name:""}:h));
+  const {saved,busy,save}=useSfSave(appSettings,onSaveSettings,"work_hours");
+  const DAYS=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+  const T=(k,l)=><label style={{display:"flex",flexDirection:"column",gap:5,fontSize:12.5,fontWeight:600,color:"var(--text2)"}}>{l}<input type="time" value={w[k]} onChange={e=>setW({...w,[k]:e.target.value})} style={sfInp}/></label>;
+  return <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,420px),1fr))",gap:16,alignItems:"start"}}>
+    <div style={sfCard}><SfH t="Office day" sub="The paid working day. Used for task speed (work time counts only inside these hours) and auto timers (they stop at the end)."/>
+      <div style={{display:"flex",gap:12,flexWrap:"wrap"}}>{T("office_start","Starts")}{T("office_end","Ends")}</div></div>
+    <div style={sfCard}><SfH t="Timeline day" sub="The window the team timeline fills with tasks, and when any timer still running stops."/>
+      <div style={{display:"flex",gap:12,flexWrap:"wrap"}}>{T("day_start","From")}{T("day_end","Until")}</div></div>
+    <div style={sfCard}><SfH t="Weekend" sub="Days off — skipped by task speed, check-in and attendance."/>
+      <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{DAYS.map((d,i)=><button key={d} onClick={()=>setWk(x=>x.includes(i)?x.filter(y=>y!==i):[...x,i])} style={{padding:"8px 14px",borderRadius:99,border:"1px solid var(--border)",background:wk.includes(i)?"var(--text)":"var(--surface)",color:wk.includes(i)?"var(--bg)":"var(--text)",fontWeight:600,cursor:"pointer"}}>{d}</button>)}</div></div>
+    <div style={sfCard}><SfH t="Holidays" sub="Official days off. Same list the attendance sheet uses."/>
+      {hol.map((h,i)=><div key={i} style={{display:"flex",gap:8,alignItems:"center"}}><input type="date" value={h.date} onChange={e=>setHol(x=>x.map((y,j)=>j===i?{...y,date:e.target.value}:y))} style={sfInp}/><input placeholder="Name (optional)" value={h.name||""} onChange={e=>setHol(x=>x.map((y,j)=>j===i?{...y,name:e.target.value}:y))} style={{...sfInp,flex:1}}/><button onClick={()=>setHol(x=>x.filter((_,j)=>j!==i))} style={{...sfInp,cursor:"pointer"}}>Remove</button></div>)}
+      <button onClick={()=>setHol(x=>[...x,{date:"",name:""}])} style={{alignSelf:"flex-start",padding:"8px 14px",borderRadius:"var(--rs)",border:"1px solid var(--border)",background:"var(--surface)",color:"var(--text)",fontWeight:600,cursor:"pointer"}}>Add holiday</button></div>
+    <SfSave busy={busy} saved={saved} onClick={()=>save(w,{attendance_rules:{...ar,weekendDays:wk,holidays:hol.filter(h=>h.date)}})}/>
+  </div>;
+}
+
+function LeadsCfgPanel({appSettings,onSaveSettings}){
+  const c0=sfFF(appSettings).leads_cfg||{};
+  const [c,setC]=useState({tries:3,nurture_on:true,wa1_day:7,email_day:14,wa2_day:30,dead_after:7,hour_from:11,hour_to:19,daily_cap:20,...c0});
+  const {saved,busy,save}=useSfSave(appSettings,onSaveSettings,"leads_cfg");
+  const N=(k,l,hint,min,max)=><label style={{display:"flex",flexDirection:"column",gap:5,fontSize:12.5,fontWeight:600,color:"var(--text2)"}}>{l}<input type="number" min={min} max={max} value={c[k]} onChange={e=>setC({...c,[k]:e.target.value===""?"":Number(e.target.value)})} style={{...sfInp,width:120}}/>{hint&&<span style={{fontWeight:400,fontSize:11.5,color:"var(--text3)"}}>{hint}</span>}</label>;
+  return <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,420px),1fr))",gap:16,alignItems:"start"}}>
+    <div style={sfCard}><SfH t="Tries before the account director decides" sub="A try = a day with a call, WhatsApp, email, message or template. It resets when the lead replies or gets a new owner."/>
+      {N("tries","Tries with no reply","Then the lead goes to the account director (Monay).",1,10)}</div>
+    <div style={sfCard}><SfH t="Karim's follow-up of “No answer” leads" sub="Slow and polite: a reply stops everything and sends the lead back to the account director."/>
+      <label style={{display:"flex",alignItems:"center",gap:10,fontSize:14,fontWeight:600}}><input type="checkbox" checked={c.nurture_on!==false} onChange={e=>setC({...c,nurture_on:e.target.checked})}/> Karim follows up No answer leads</label>
+      <div style={{display:"flex",gap:14,flexWrap:"wrap"}}>{N("wa1_day","WhatsApp on day","template lead_followup",1,60)}{N("email_day","Email on day","only if there's an email",2,90)}{N("wa2_day","Last check on day","template lead_last_check",3,120)}{N("dead_after","Dead after (days)","with no reply",1,60)}</div></div>
+    <div style={sfCard}><SfH t="Sending limits" sub="Keeps the WhatsApp number's quality high. Sunday–Thursday only."/>
+      <div style={{display:"flex",gap:14,flexWrap:"wrap"}}>{N("hour_from","From hour","0–23",0,23)}{N("hour_to","Until hour","1–24",1,24)}{N("daily_cap","Max WhatsApp a day","all leads together",1,500)}</div></div>
+    <SfSave busy={busy} saved={saved} onClick={()=>save(c)}/>
+  </div>;
+}
+
+function LeadEmailTemplatesPanel({appSettings,onSaveSettings}){
+  const saved0=sfFF(appSettings).lead_email_templates;
+  const [list,setList]=useState(Array.isArray(saved0)?saved0:LEAD_EMAIL_TEMPLATES.map(t=>({...t})));
+  const [sel,setSel]=useState(0);
+  const {saved,busy,save}=useSfSave(appSettings,onSaveSettings,"lead_email_templates");
+  const t=list[sel];
+  const upd=(k,v)=>setList(x=>x.map((y,i)=>i===sel?{...y,[k]:v}:y));
+  return <div style={{display:"flex",gap:16,flexWrap:"wrap",alignItems:"flex-start"}}>
+    <div style={{...sfCard,flex:"1 1 260px",maxWidth:"100%",padding:10,gap:2}}>
+      {list.map((x,i)=><button key={x.id||i} onClick={()=>setSel(i)} style={{textAlign:"left",padding:"9px 12px",borderRadius:"var(--rs)",border:"none",background:i===sel?"var(--surface2)":"transparent",color:"var(--text)",fontWeight:i===sel?700:500,fontSize:13.5,cursor:"pointer"}}>{x.label||"Untitled"}</button>)}
+      <button onClick={()=>{ setList(x=>[...x,{id:"t"+Date.now(),label:"New template",subject:"",body:"Hi {name},\n\n"}]); setSel(list.length); }} style={{marginTop:6,padding:"9px 12px",borderRadius:"var(--rs)",border:"1px dashed var(--border2)",background:"transparent",color:"var(--text2)",fontWeight:600,cursor:"pointer"}}>Add template</button>
+    </div>
+    <div style={{...sfCard,flex:"999 1 480px",minWidth:0}}>
+      <SfH t="Email templates for leads" sub="Everyone on the team sees these in a lead's Email form. {name} becomes the lead's first name. People can still edit before sending."/>
+      {t&&<>
+        <input dir="auto" value={t.label} onChange={e=>upd("label",e.target.value)} placeholder="Template name" style={sfInp}/>
+        <input dir="auto" value={t.subject} onChange={e=>upd("subject",e.target.value)} placeholder="Subject" style={sfInp}/>
+        <textarea dir="auto" rows={12} value={t.body} onChange={e=>upd("body",e.target.value)} style={{...sfInp,lineHeight:1.6,resize:"vertical"}}/>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+          <button onClick={()=>{ if(!window.confirm(`Delete "${t.label}"?`)) return; setList(x=>x.filter((_,i)=>i!==sel)); setSel(0); }} style={{padding:"8px 14px",borderRadius:"var(--rs)",border:"1px solid var(--border)",background:"var(--surface)",color:"#E11900",fontWeight:600,cursor:"pointer"}}>Delete</button>
+          <button onClick={()=>{ if(window.confirm("Bring back the original built-in templates? Your edits to the list will be replaced.")){ setList(LEAD_EMAIL_TEMPLATES.map(x=>({...x}))); setSel(0); } }} style={{padding:"8px 14px",borderRadius:"var(--rs)",border:"1px solid var(--border)",background:"var(--surface)",color:"var(--text)",fontWeight:600,cursor:"pointer"}}>Reset to built-in</button>
+        </div></>}
+      <SfSave busy={busy} saved={saved} onClick={()=>save(list.filter(x=>x.label&&x.subject&&x.body))}/>
+    </div>
+  </div>;
+}
+
 function SystemHealthPanel(){
   const [d,setD]=useState(null); const [err,setErr]=useState(""); const [ai,setAi]=useState(null); const [busy,setBusy]=useState(""); const [area,setArea]=useState("all");
   const load=()=>{ setD(null); setErr(""); fetch("/system-health.php").then(r=>r.json()).then(j=>{ if(j.error) setErr(j.error); else setD(j); }).catch(()=>setErr("Couldn't run the checks.")); };
@@ -56415,7 +56498,7 @@ function sfWorkMinutes(fromIso, toIso, rules){
   let mins=0; const day=new Date(Date.UTC(a.getUTCFullYear(),a.getUTCMonth(),a.getUTCDate()));
   for(let i=0;i<400 && day<=b;i++){
     const dow=new Date(day.getTime()+OFF*60000).getUTCDay();
-    if(!weekend.includes(dow)){ const s=new Date(day.getTime()+(10*60-OFF)*60000), e=new Date(day.getTime()+(19*60-OFF)*60000);
+    if(!weekend.includes(dow)){ const s=new Date(day.getTime()+(OFFICE_START_MIN-OFF)*60000), e=new Date(day.getTime()+(OFFICE_END_MIN-OFF)*60000);
       const lo=Math.max(s,a), hi=Math.min(e,b); if(hi>lo) mins+=(hi-lo)/60000; }
     day.setUTCDate(day.getUTCDate()+1); }
   return Math.round(mins);
@@ -57131,6 +57214,15 @@ function App() {
     if(typeof agents==="string"){ try{ agents = JSON.parse(agents); }catch(e){ agents = {}; } }
     window.__SF_AI_AGENTS = agents||{};
   },[appSettings?.ai_agents]);
+  // Working hours + Sales & Leads settings (Settings) → globals the plain helpers read.
+  useEffect(()=>{
+    const raw=appSettings?.feature_flags; const ff=typeof raw==="string"?parseJ(raw,{}):(raw||{});
+    const hm=(v,d)=>{ const m=String(v||"").match(/^(\d{1,2}):(\d{2})$/); return m?(+m[1])*60+(+m[2]):d; };
+    const w=ff.work_hours||{};
+    WORKING_START=Math.floor(hm(w.day_start,11*60)/60); WORKING_END=Math.ceil(hm(w.day_end,23*60)/60);
+    OFFICE_START_MIN=hm(w.office_start,10*60); OFFICE_END_MIN=hm(w.office_end,19*60);
+    window.__SF_LEADS_CFG=ff.leads_cfg||{}; window.__SF_LEAD_MAIL_TPLS=Array.isArray(ff.lead_email_templates)?ff.lead_email_templates:null;
+  },[typeof appSettings?.feature_flags==="string"?appSettings.feature_flags:JSON.stringify(appSettings?.feature_flags||{})]);
   // Same mirroring trick for the admin-adjustable task duration estimates —
   // estimateDuration() is a plain helper called from many places, not a
   // component, so it can't receive appSettings as a prop.

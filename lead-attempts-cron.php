@@ -10,7 +10,7 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVE
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/pro-lib.php';
 $pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-const TRIES_LIMIT = 3;
+require_once __DIR__ . '/work-settings-lib.php'; $LC = sf_leads_cfg($pdo); define('TRIES_LIMIT', $LC['tries']);   // Settings → Sales & Leads
 $adm = $pdo->query("SELECT id FROM clients WHERE LOWER(TRIM(name)) = 'admepro'")->fetchAll(PDO::FETCH_COLUMN);
 $leads = $pdo->query("SELECT id, name, phone, notes, tags, assigned_to, client_id, client_name, status FROM leads
                       WHERE status IN ('new','contacted','follow_up') AND (converted IS NULL OR converted = 0)")->fetchAll(PDO::FETCH_ASSOC);

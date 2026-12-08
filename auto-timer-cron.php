@@ -15,7 +15,8 @@ $pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb
     [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES => false]);
 
 $OWNED = ['content_creator' => 'content_creation', 'graphic_designer' => 'design', 'senior_graphic_designer' => 'design', 'video_editor' => 'design', 'senior_video_editor' => 'design'];
-$WORK_START = 11 * 60; $WORK_END = 23 * 60;
+require_once __DIR__ . '/work-settings-lib.php'; $WH = sf_work_hours($pdo);
+$WORK_START = $WH['day_start']; $WORK_END = $WH['day_end'];   // Settings → Working hours
 
 $now = new DateTime('now', new DateTimeZone('Africa/Cairo'));
 $today = $now->format('Y-m-d');
@@ -35,7 +36,7 @@ foreach ($pdo->query("SELECT email, name, role FROM team_members WHERE status = 
 // then tasks with no due time by priority. Their timer runs on the task they are on until it leaves their phase
 // (moved to review / done), they pause it or start another task by hand, or the working day ends — then the next
 // task in their queue starts by itself. One timer per person, never overlapping.
-$AUTO_END = 19 * 60;   // auto timers stop at 19:00 (end of the office day); a timer started by hand stops at 23:00
+$AUTO_END = $WH['office_end'];   // auto timers stop at 19:00 (end of the office day); a timer started by hand stops at 23:00
 $todayPosts = $pdo->prepare("SELECT id, title, client_name, project_id, stage, priority, scheduled_date, is_routine, routine_status, assigned_to, design_assigned_to, content_assigned_to, due_date, due_time, estimated_minutes, leader_review_status, assigned_to_extra, coworker_since, task_steps
     FROM posts WHERE (is_plan_parent IS NULL OR is_plan_parent = 0)
       AND (leader_review_status IS NULL OR leader_review_status <> 'pending')

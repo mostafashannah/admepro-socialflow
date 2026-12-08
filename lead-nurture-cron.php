@@ -8,8 +8,10 @@ require_once __DIR__ . '/growth-lib.php';
 require_once __DIR__ . '/lead-nurture-lib.php';
 $pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 $tz = new DateTimeZone('Africa/Cairo'); $now = new DateTime('now', $tz); $today = $now->format('Y-m-d');
-$sendHours = (int)$now->format('G') >= 11 && (int)$now->format('G') < 19 && !in_array((int)$now->format('w'), [5, 6], true);   // Sun–Thu 11–19
-$capFile = sys_get_temp_dir() . "/sf_nurture_wa_$today.txt"; $sentToday = (int)@file_get_contents($capFile); $CAP = 20;
+require_once __DIR__ . '/work-settings-lib.php'; $LC = sf_leads_cfg($pdo);   // Settings → Sales & Leads
+if (!$LC['nurture_on']) { echo date('c') . " nurture: switched off in Settings\n"; exit; }
+$sendHours = (int)$now->format('G') >= $LC['hour_from'] && (int)$now->format('G') < $LC['hour_to'] && !in_array((int)$now->format('w'), [5, 6], true);
+$capFile = sys_get_temp_dir() . "/sf_nurture_wa_$today.txt"; $sentToday = (int)@file_get_contents($capFile); $CAP = $LC['daily_cap'];
 $adm = $pdo->query("SELECT id FROM clients WHERE LOWER(TRIM(name)) = 'admepro'")->fetchAll(PDO::FETCH_COLUMN);
 $leads = $pdo->query("SELECT id, name, phone, email, notes, tags, client_id, client_name, company FROM leads WHERE status = 'no_answer' AND (converted IS NULL OR converted = 0)")->fetchAll(PDO::FETCH_ASSOC);
 $upd = $pdo->prepare("UPDATE leads SET tags = ? WHERE id = ?");
@@ -33,12 +35,12 @@ foreach ($leads as $l) {
         if ($ok) { $sentToday++; @file_put_contents($capFile, (string)$sentToday); }
         return [$ok, $err];
     };
-    if ($step === 0 && $age >= 7) {                                       // 1) WhatsApp follow-up
+    if ($step === 0 && $age >= $LC['wa1_day']) {                                       // 1) WhatsApp follow-up
         if (!$sendHours || $sentToday >= $CAP || strlen($d) < 8) continue;
         [$ok, $err] = $wa('lead_followup');
         nurture_note($pdo, $l['id'], 'whatsapp', $ok ? 'Karim sent the WhatsApp follow-up (template lead_followup).' : 'Karim could NOT send the WhatsApp follow-up: ' . mb_substr((string)$err, 0, 200));
         $setStep(1); $log[] = "{$l['name']}: WA1 " . ($ok ? 'sent' : 'failed');
-    } elseif ($step === 1 && $age >= 14) {                                // 2) personal email (if we have one)
+    } elseif ($step === 1 && $age >= $LC['email_day']) {                                // 2) personal email (if we have one)
         if (!filter_var((string)$l['email'], FILTER_VALIDATE_EMAIL)) { $setStep(2); continue; }
         if (!$sendHours) continue;
         $acts = $pdo->prepare("SELECT content FROM lead_activities WHERE lead_id = ? ORDER BY created_at DESC LIMIT 8"); $acts->execute([$l['id']]);
@@ -52,12 +54,12 @@ foreach ($leads as $l) {
         if (!$ok && !function_exists('authSendMail')) { require_once __DIR__ . '/auth-lib.php'; $ok = authSendMail($l['email'], mb_substr($j['subject'], 0, 150), $html, 'admepro', 'info@admepro.com'); }
         nurture_note($pdo, $l['id'], 'email', ($ok ? "Karim emailed {$l['email']} — Subject: {$j['subject']}\n" : "Karim could NOT email {$l['email']}\n") . $j['body']);
         $setStep(2); $log[] = "{$l['name']}: email " . ($ok ? 'sent' : 'failed');
-    } elseif ($step === 2 && $age >= 30 && $days($last) >= 14) {          // 3) last WhatsApp check-in
+    } elseif ($step === 2 && $age >= $LC['wa2_day'] && $days($last) >= 14) {          // 3) last WhatsApp check-in
         if (!$sendHours || $sentToday >= $CAP || strlen($d) < 8) continue;
         [$ok, $err] = $wa('lead_last_check');
         nurture_note($pdo, $l['id'], 'whatsapp', $ok ? 'Karim sent the last WhatsApp check-in (template lead_last_check).' : 'Karim could NOT send the last check-in: ' . mb_substr((string)$err, 0, 200));
         $setStep(3); $log[] = "{$l['name']}: WA2 " . ($ok ? 'sent' : 'failed');
-    } elseif ($step === 3 && $days($last) >= 7) {                          // 4) no reply → Dead
+    } elseif ($step === 3 && $days($last) >= $LC['dead_after']) {                          // 4) no reply → Dead
         $tags = nurture_without($tags, ['nurture:', 'na_since:']); $tags[] = 'nurture_stop';
         $pdo->prepare("UPDATE leads SET status = 'dead', tags = ? WHERE id = ?")->execute([json_encode($tags, JSON_UNESCAPED_UNICODE), $l['id']]);
         nurture_note($pdo, $l['id'], 'status_change', 'No reply to any of Karim\'s follow-ups in a month — moved to Dead.');
