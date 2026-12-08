@@ -3035,6 +3035,8 @@ const AI_AGENT_DEFS = [
    description:"Runs weekly: reads Search Console, website visitors and the site itself, researches who ranks in Egypt and the GCC, then proposes better Google titles/descriptions, new article drafts and technical fixes in Website → SEO agent. Nothing goes live until an admin approves it (optionally auto-applies safe title fixes after a date you choose)."},
   {id:"dev_agent", name:"Adam — Developer", color:"#111827",
    description:"Builds new SocialFlow features and fixes when the admin asks Pro: writes the code on a separate branch and opens a pull request on GitHub — nothing goes live until the admin merges it."},
+  {id:"video_agent", name:"Ziad — AI Video Specialist", color:"#e11d48",
+   description:"Works under Pro's supervision on video: plans hooks, shot lists, scripts and music feel in the client's style (he studies their latest visuals and reels), then makes the clips on Higgsfield. Call him from Pro (\"Ziad, make a reel for…\"), WhatsApp Pro, or @Ziad on a task."},
   {id:"sales_agent", name:"Karim — Sales Agent", color:"#f97316",
    description:"Runs the daily sales machine (Growth → Sales agent): finds real companies that fit admepro — only ones with a published email or mobile number — drafts the 3-email outreach, syncs leads and clients into Marketing, turns WhatsApp-campaign replies into leads, and sends you a short summary. Nothing is emailed without your approval unless you switch auto-send on."}
 ];
@@ -4570,14 +4572,16 @@ function EmptyState({icon=Icons.folder2, title="Nothing here yet", sub="", actio
 // avatar for Sara/Pro/Yahia's in-thread replies. Falls back to no photo
 // (Avatar then shows the colored initials circle it already did before).
 // The AI team's own pictures (set in Agents settings), so Pro/Sara can SEE how they look.
-const SF_AGENT_DEFAULT_PIC={pro:"pro",content_creator:"sara",account_executive:"mai",graphic_designer:"yahia",seo_agent:"nour",sales_agent:"karim",dev_agent:"adam"};
+const SF_AGENT_DEFAULT_PIC={pro:"pro",content_creator:"sara",account_executive:"mai",graphic_designer:"yahia",seo_agent:"nour",sales_agent:"karim",dev_agent:"adam",video_agent:"ziad"};
 // Real photos for the agents that have none uploaded (Pro, Karim, Adam); drawn pictures stay only as a last fallback.
 const SF_AGENT_REAL_PHOTO={
   pro:"https://d8j0ntlcm91z4.cloudfront.net/user_3ETQin5fZ5ErcPk0u7wXS311rcH/hf_20261203_102736_4a4c3402-ebe8-4655-91f8-08558ce62ba9.png",
   sales_agent:"https://d8j0ntlcm91z4.cloudfront.net/user_3ETQin5fZ5ErcPk0u7wXS311rcH/hf_20261203_102833_9f83de38-191c-43d8-be27-f70a202e2804.png",
   dev_agent:"https://d8j0ntlcm91z4.cloudfront.net/user_3ETQin5fZ5ErcPk0u7wXS311rcH/hf_20261203_102841_866e85d6-0af7-43c9-8ec7-2699c3587063.png"};
-function sfAgentDefaultPic(id){ if(SF_AGENT_REAL_PHOTO[id]) return SF_AGENT_REAL_PHOTO[id]; const f=SF_AGENT_DEFAULT_PIC[id]; return f?`/brand/illustrations/agents/${f}.svg`:""; }
-function sfAgentPhoto(key){ const c=window.__SF_AI_AGENTS||{}; const map={pro:"pro",sara:"content_creator",yahia:"graphic_designer",mai:"account_executive",nour:"seo_agent",karim:"sales_agent",adam:"dev_agent"}; let u=(c[map[key]]||{}).avatar_url||sfAgentDefaultPic(map[key]); if(u&&u.startsWith("/")) u=window.location.origin+u; return /^(https?:|data:image\/)/.test(u)?u:""; }
+function sfAgentDefaultPic(id){ if(SF_AGENT_REAL_PHOTO[id]) return SF_AGENT_REAL_PHOTO[id]; if(id==="video_agent") return ""; const f=SF_AGENT_DEFAULT_PIC[id]; return f?`/brand/illustrations/agents/${f}.svg`:""; }
+// Higgsfield access per agent (Agents settings). On unless the admin switched it off.
+function agentHiggsAllowed(who){ const id={yahia:"graphic_designer",ziad:"video_agent"}[who]||who; try{ return ((window.__SF_AI_AGENTS||{})[id]||{}).higgsfield!==false; }catch(_){ return true; } }
+function sfAgentPhoto(key){ const c=window.__SF_AI_AGENTS||{}; const map={pro:"pro",sara:"content_creator",yahia:"graphic_designer",mai:"account_executive",nour:"seo_agent",karim:"sales_agent",adam:"dev_agent",ziad:"video_agent"}; let u=(c[map[key]]||{}).avatar_url||sfAgentDefaultPic(map[key]); if(u&&u.startsWith("/")) u=window.location.origin+u; return /^(https?:|data:image\/)/.test(u)?u:""; }
 function sfAgentPhotoBlocks(text, onlyKey){ const t=String(text||""); const asksLook=/شكل|صورت|صورة|ملامح|look|photo|picture|avatar|بتبان|عامل[ةه]? إزاي/i.test(t); if(!asksLook) return [];
   const names={pro:/pro|برو/i,sara:/سارة|ساره|sara/i,yahia:/يحيى|يحيي|yahia/i,mai:/(^|\s)(مي|mai)(\s|$)/i,nour:/نور|nour/i,karim:/كريم|karim/i};
   let keys=onlyKey?[onlyKey]:Object.keys(names).filter(k=>names[k].test(t)); if(!keys.length) keys=["pro","sara","mai","yahia"]; // "شكلك عامل إزاي" with no name: show the team const out=[];
@@ -38347,9 +38351,12 @@ function AgentCard({def, cfg, models, onSave, logs, onBackfill, backfillRunning}
   const [uploadingAvatar,setUploadingAvatar] = useState(false);
   const [saved,setSaved] = useState(false);
   const [showLog,setShowLog] = useState(false);
+  const hasHiggs = def.id==="graphic_designer"||def.id==="video_agent";
+  const [higgs,setHiggs] = useState(cfg?.higgsfield!==false); const [higgsOn,setHiggsOn] = useState(null);
+  useEffect(()=>{ setHiggs(cfg?.higgsfield!==false); if(hasHiggs) higgsConnected().then(v=>setHiggsOn(!!v)).catch(()=>setHiggsOn(false)); },[cfg?.higgsfield]);
   useEffect(()=>{ setModel(cfg?.model||(def.id==="dev_agent"?"claude-opus-5-5":DEFAULT_AI_MODEL)); setFallbackModel(cfg?.fallback_model||""); setSkills(cfg?.skills||""); setAvatarUrl(cfg?.avatar_url||""); },[cfg?.model,cfg?.fallback_model,cfg?.skills,cfg?.avatar_url]);
   const save = async () => {
-    await onSave(def.id, {model, fallback_model:fallbackModel, skills, avatar_url:avatarUrl});
+    await onSave(def.id, {model, fallback_model:fallbackModel, skills, avatar_url:avatarUrl, ...(hasHiggs?{higgsfield:higgs}:{})});
     setSaved(true); setTimeout(()=>setSaved(false),2500);
   };
   const handleAvatarUpload = async (file) => {
@@ -38358,7 +38365,7 @@ function AgentCard({def, cfg, models, onSave, logs, onBackfill, backfillRunning}
     try {
       const url = await uploadToStorage(file, "ai-agents");
       setAvatarUrl(url);
-      await onSave(def.id, {model, fallback_model:fallbackModel, skills, avatar_url:url});
+      await onSave(def.id, {model, fallback_model:fallbackModel, skills, avatar_url:url, ...(hasHiggs?{higgsfield:higgs}:{})});
       setSaved(true); setTimeout(()=>setSaved(false),2500);
     } catch(e){ alert("Photo upload failed: "+e.message); }
     setUploadingAvatar(false);
@@ -38381,6 +38388,16 @@ function AgentCard({def, cfg, models, onSave, logs, onBackfill, backfillRunning}
         <span style={{marginLeft:"auto",fontSize:10,fontWeight:700,padding:"2px 8px",borderRadius:99,background:"var(--surface2)",border:"1px solid var(--border2)",color:"var(--text3)"}}>Reports to Pro</span>
       </div>
       <p style={{fontSize:12,color:"var(--text3)",marginBottom:14}}>{def.description}</p>
+      {hasHiggs&&<div style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",borderRadius:10,border:"1px solid var(--border)",background:"var(--surface2)",marginBottom:12,flexWrap:"wrap"}}>
+        <Ico d={def.id==="video_agent"?Icons.play:Icons.palette} size={15} stroke="var(--text2)"/>
+        <div style={{flex:1,minWidth:180}}>
+          <div style={{fontSize:13,fontWeight:800}}>Higgsfield {def.id==="video_agent"?"videos":"images"}</div>
+          <div style={{fontSize:11.5,color:higgsOn===false?"#ef4444":"var(--text3)"}}>{higgsOn===null?"Checking the connection…":higgsOn?`Connected · ${def.id==="video_agent"?"Seedance 2.5 video":"Seedream v4 images"} · uses Higgsfield API credits`:"Not connected — add HIGGSFIELD_KEY in config.php"}</div>
+        </div>
+        <label style={{display:"flex",alignItems:"center",gap:8,fontSize:12.5,fontWeight:700,cursor:"pointer"}}>
+          <input type="checkbox" checked={higgs} onChange={e=>setHiggs(e.target.checked)}/> Allowed to generate
+        </label>
+      </div>}
       <Field label="Primary Model">
         <select value={model} onChange={e=>setModel(e.target.value)} style={inputSt}>
           {models.map(m=><option key={m.id} value={m.id}>{m.name} — {m.tier}</option>)}
@@ -54730,7 +54747,7 @@ RULES:
         } else {
           // Sara / Yahia / Mai: the agent does the work now and delivers it here.
           const who=/ziad|video/.test(ag)?"ziad":/yahia|design/.test(ag)?"yahia":/mai|account/.test(ag)?"mai":"sara";
-          const persona = who==="ziad" ? ZIAD_PERSONA
+          const persona = who==="ziad" ? ZIAD_PERSONA+(((window.__SF_AI_AGENTS||{}).video_agent||{}).skills?"\n\nYOUR SKILLS & GUIDES (from settings):\n"+window.__SF_AI_AGENTS.video_agent.skills:"")
             : who==="yahia" ? (typeof YAHIA_PERSONA!=="undefined"?YAHIA_PERSONA:"You are Yahia, the agency's AI Senior Graphic Designer.").split("\n\nKeep it tight")[0]+YAHIA_IMAGE_RULE
             : who==="mai" ? "You are Mai, the agency's AI Account Executive. You check client progress, posting pace, approvals and follow-ups, and write clear client-facing or internal updates."
             : (typeof SARA_PERSONA!=="undefined"?SARA_PERSONA:"You are Sara, the agency's AI Senior Content Creator.");
@@ -54762,8 +54779,9 @@ RULES:
           }
           out=out.trim();
           // Media blocks: Yahia → images, Ziad → videos, made through Higgsfield.
-          const mediaJobs=[]; out=out.replace(/\[GENERATE_(IMAGE|VIDEO):(\{[\s\S]*?\})\]/g,(m0,k,j)=>{ try{ mediaJobs.push({kind:k.toLowerCase(), spec:JSON.parse(j)}); }catch(_){} return ""; }).trim();
+          const mediaJobs=[]; const _higgsOk=agentHiggsAllowed(who); out=out.replace(/\[GENERATE_(IMAGE|VIDEO):(\{[\s\S]*?\})\]/g,(m0,k,j)=>{ try{ mediaJobs.push({kind:k.toLowerCase(), spec:JSON.parse(j)}); }catch(_){} return ""; }).trim();
           setMessages(m=>[...m,{role:"bot",agent:who,content:`**${name}:**\n\n${out||"(no output)"}`,id:uid(),type:"success",ts:new Date().toISOString()}]);
+          if(mediaJobs.length&&!_higgsOk){ addBotMsg(`${name}'s Higgsfield access is switched off (Settings → AI Agents), so nothing was generated — the prompts are above.`,"error"); mediaJobs.length=0; }
           for(const [ix,job] of mediaJobs.slice(0,job_limit(mediaJobs)).entries()){
             addBotMsg(`${name} is making ${job.kind==="video"?"video":"image"} ${ix+1}/${Math.min(mediaJobs.length,job_limit(mediaJobs))} on Higgsfield…`);
             try{
@@ -60759,6 +60777,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
       let out=(d.content||[]).map(b=>b.text||"").join("").trim();
       const jobs=[]; out=out.replace(/\[GENERATE_(IMAGE|VIDEO):(\{[\s\S]*?\})\]/g,(m0,k,j)=>{ try{ jobs.push({kind:k.toLowerCase(),spec:JSON.parse(j)}); }catch(_){} return ""; }).trim();
       say(out||"On it.");
+      if(jobs.length&&!agentHiggsAllowed(who)){ say("My Higgsfield access is switched off (Settings → AI Agents), so I didn't generate anything — the prompts are above."); return; }
       const lim=jobs.slice(0,isZ?3:4);
       for(const [ix,job] of lim.entries()){
         try{

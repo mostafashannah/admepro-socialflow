@@ -2002,6 +2002,8 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
         if (!$isAdmin && $senderRole !== 'team:account_director') return ['error' => 'Only an admin or account director can make images/videos from WhatsApp.'];
         require_once __DIR__ . '/higgsfield-lib.php';
         $agent = ($input['agent'] ?? '') === 'ziad' ? 'ziad' : 'yahia'; $kind = $agent === 'ziad' ? 'video' : 'image';
+        try { $ag = json_decode((string)$pdo->query("SELECT ai_agents FROM app_settings LIMIT 1")->fetchColumn(), true) ?: [];
+              if (($ag[$agent === 'ziad' ? 'video_agent' : 'graphic_designer']['higgsfield'] ?? true) === false) return ['error' => ($agent === 'ziad' ? 'Ziad' : 'Yahia') . "'s Higgsfield access is switched off in Settings → AI Agents."]; } catch (Throwable $e) {}
         $prompt = trim((string)($input['prompt'] ?? '')); if ($prompt === '') return ['error' => 'No prompt.'];
         $r = hf_submit($kind, ['prompt' => $prompt, 'aspect_ratio' => $input['aspect_ratio'] ?? ($kind === 'video' ? '9:16' : '1:1'), 'duration' => (int)($input['duration'] ?? 5)]);
         if (isset($r['error'])) return ['error' => $r['error'] . (str_contains($r['error'], 'not_enough_credits') ? ' — the Higgsfield API account needs credits.' : '')];
