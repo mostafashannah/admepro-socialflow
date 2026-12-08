@@ -31222,6 +31222,20 @@ function LeadChat({lead}) {
     </div>);
 }
 
+// Ready email templates for leads (English / Arabic). {name} = lead's first name, {me} = the sender's name. Everything stays editable.
+const LEAD_EMAIL_TEMPLATES = [
+  {id:"followup_en", label:"Follow-up (EN)", subject:"Following up — admepro", body:"Hi {name},\n\nI hope you're well. I'm following up on our last conversation about your social media and marketing needs.\n\nWhen would be a good time for a quick call this week?\n\nBest regards,"},
+  {id:"followup_ar", label:"متابعة (AR)", subject:"متابعة — admepro", body:"أهلاً {name}،\n\nأتمنى تكون بخير. حابين نتابع معاك بخصوص كلامنا الأخير عن احتياجات التسويق والسوشيال ميديا.\n\nإمتى وقت مناسب نعمل مكالمة قصيرة الأسبوع ده؟\n\nتحياتنا،"},
+  {id:"noanswer_en", label:"Tried to reach you (EN)", subject:"We tried to reach you — admepro", body:"Hi {name},\n\nWe tried calling you but couldn't get through. Please reply with a time that suits you and we'll call you then, or reach us on 0100 037 0140.\n\nBest regards,"},
+  {id:"noanswer_ar", label:"حاولنا نكلمك (AR)", subject:"حاولنا نتواصل معاك — admepro", body:"أهلاً {name}،\n\nحاولنا نتصل بيك ومعرفناش نوصلك. ياريت ترد علينا بالوقت المناسب ليك ونكلمك فيه، أو كلمنا على 0100 037 0140.\n\nتحياتنا،"},
+  {id:"aftermeeting_en", label:"After the meeting (EN)", subject:"Thank you for meeting with us", body:"Hi {name},\n\nThank you for your time today. As discussed, here's a quick summary:\n\n- \n- \n\nNext step: we'll send you our proposal by [date].\n\nBest regards,"},
+  {id:"aftermeeting_ar", label:"بعد الاجتماع (AR)", subject:"شكراً على وقتك", body:"أهلاً {name}،\n\nشكراً على وقتك النهارده. ملخص سريع للي اتفقنا عليه:\n\n- \n- \n\nالخطوة الجاية: هنبعتلك العرض يوم [التاريخ].\n\nتحياتنا،"},
+  {id:"proposal_en", label:"Proposal (EN)", subject:"Your proposal from admepro", body:"Hi {name},\n\nPlease find attached our proposal based on what we discussed. I'm happy to walk you through it on a short call.\n\nLooking forward to your feedback.\n\nBest regards,"},
+  {id:"proposal_ar", label:"العرض (AR)", subject:"عرض admepro", body:"أهلاً {name}،\n\nمرفق العرض بناءً على اللي اتكلمنا فيه. يسعدني أشرحهولك في مكالمة قصيرة.\n\nمستنيين رأيك.\n\nتحياتنا،"},
+  {id:"proposal_followup_en", label:"Proposal follow-up (EN)", subject:"Any thoughts on our proposal?", body:"Hi {name},\n\nI wanted to check if you had a chance to review our proposal, and whether you have any questions or would like any changes.\n\nBest regards,"},
+];
+const leadMailFill=(t,lead,me)=>t.replace(/\{name\}/g,(String(lead?.name||"").trim().split(" ")[0]||"")).replace(/\{me\}/g,me||"");
+
 // Meeting contact report + proposal sent, saved on the lead (activity rows; the proposal file is stored, never sent).
 function LeadRecordBox({lead, leadActs, currentUser, onUpdateLead, onAddActivity}){
   const [mode,setMode]=useState(null); const [busy,setBusy]=useState(false); const [err,setErr]=useState("");
@@ -31269,6 +31283,19 @@ function LeadRecordBox({lead, leadActs, currentUser, onUpdateLead, onAddActivity
     </div>
     {ok&&<p style={{fontSize:12,color:"#16a34a",margin:0,fontWeight:700}}>{ok}</p>}
     {mode==="email"&&<div style={{display:"flex",flexDirection:"column",gap:6,padding:10,border:"1px solid var(--border)",borderRadius:12}}>
+      {(()=>{ let mine=[]; try{ mine=JSON.parse(localStorage.getItem("sf_lead_mail_tpls")||"[]"); }catch(_){}
+        const all=[...LEAD_EMAIL_TEMPLATES,...mine.map(x=>({...x,mine:true}))];
+        return <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
+          <select defaultValue="" onChange={e=>{ const t=all.find(x=>x.id===e.target.value); if(t) setMail(m=>({...m,subject:leadMailFill(t.subject,lead,currentUser?.name),body:leadMailFill(t.body,lead,currentUser?.name)})); e.target.value=""; }} style={{...inp,width:"auto",flex:1}}>
+            <option value="">Use a template… (or write your own below)</option>
+            <optgroup label="Ready templates">{LEAD_EMAIL_TEMPLATES.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</optgroup>
+            {mine.length>0&&<optgroup label="My templates">{mine.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</optgroup>}
+          </select>
+          <button title="Save this subject and message as your own template" onClick={()=>{ if(!mail.subject.trim()||!mail.body.trim()){ setErr("Write a subject and message first."); return; } const label=window.prompt("Template name:"); if(!label) return;
+              const fn=(String(lead?.name||"").trim().split(" ")[0]||""); const gen=x=>fn?x.split(fn).join("{name}"):x;
+              const nx=[...mine.filter(x=>x.label!==label),{id:"my_"+Date.now(),label,subject:gen(mail.subject),body:gen(mail.body)}]; try{ localStorage.setItem("sf_lead_mail_tpls",JSON.stringify(nx)); }catch(_){} setOk(`Saved "${label}" to My templates.`); }} style={{...btn(false),padding:"7px 10px"}}>Save as template</button>
+          {mine.length>0&&<button title="Delete one of my templates" onClick={()=>{ const label=window.prompt("Delete which of your templates? Type its name:\n"+mine.map(x=>"• "+x.label).join("\n")); if(!label) return; try{ localStorage.setItem("sf_lead_mail_tpls",JSON.stringify(mine.filter(x=>x.label!==label))); }catch(_){} setOk("Deleted."); }} style={{...btn(false),padding:"7px 10px"}}>Delete…</button>}
+        </div>; })()}
       <input type="email" placeholder="Lead's email" value={mail.to} onChange={e=>setMail({...mail,to:e.target.value})} style={inp}/>
       <input dir="auto" placeholder="Subject" value={mail.subject} onChange={e=>setMail({...mail,subject:e.target.value})} style={inp}/>
       <textarea dir="auto" rows={6} placeholder="Message" value={mail.body} onChange={e=>setMail({...mail,body:e.target.value})} style={inp}/>
