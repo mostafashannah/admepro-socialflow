@@ -38450,84 +38450,108 @@ function AgentCard({def, cfg, models, onSave, logs, onBackfill, backfillRunning}
   // button label must report the real total — otherwise "(15)" reads as
   // the actual count even when there are more (e.g. 21) logged runs.
   const agentLogs = allAgentLogs.slice(0,15);
+  const [nm0,...rest0]=def.name.split(" — "); const roleName=rest0.join(" — ");
+  const cur=models.find(m=>m.id===model); const lastRun=allAgentLogs[0];
+  const sec={background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:20,display:"flex",flexDirection:"column",gap:12,minWidth:0};
+  const H=({t,sub})=><div><p style={{fontWeight:700,fontSize:16,margin:0,letterSpacing:"-0.01em"}}>{t}</p>{sub&&<p style={{fontSize:11.5,color:"var(--text3)",margin:"2px 0 0"}}>{sub}</p>}</div>;
+  const chip=(t,tone)=><span style={{fontSize:12,fontWeight:600,padding:"4px 10px",borderRadius:99,background:tone==="ok"?"#E6F2EC":tone==="off"?"#FDE8E5":"var(--surface2)",color:tone==="ok"?"#05944F":tone==="off"?"#E11900":"var(--text)",whiteSpace:"nowrap"}}>{t}</span>;
   return (
-    <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,padding:22}}>
-      <div style={{display:"flex",alignItems:"center",gap:14,marginBottom:8}}>
-        <label style={{width:56,height:56,borderRadius:"50%",background:def.color,flexShrink:0,cursor:"pointer",overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontWeight:700,fontSize:13,position:"relative"}} title="Click to upload a photo">
-          {(avatarUrl||sfAgentDefaultPic(def.id))?<img src={avatarUrl||sfAgentDefaultPic(def.id)} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:def.name[0]}
-          {uploadingAvatar&&<div style={{position:"absolute",inset:0,background:"rgba(0,0,0,0.5)",display:"flex",alignItems:"center",justifyContent:"center"}}><Spinner size={14}/></div>}
-          <input type="file" accept="image/*" hidden disabled={uploadingAvatar} onChange={e=>{if(e.target.files[0]) handleAvatarUpload(e.target.files[0]); e.target.value="";}}/>
-        </label>
-        <p style={{fontWeight:800,fontSize:17}}>{def.name}</p>
-        <span style={{marginLeft:"auto",fontSize:10,fontWeight:700,padding:"2px 8px",borderRadius:99,background:"var(--surface2)",border:"1px solid var(--border2)",color:"var(--text3)"}}>Reports to Pro</span>
-      </div>
-      <p style={{fontSize:12,color:"var(--text3)",marginBottom:14}}>{def.description}</p>
-      {hasHiggs&&<div style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",borderRadius:10,border:"1px solid var(--border)",background:"var(--surface2)",marginBottom:12,flexWrap:"wrap"}}>
-        <Ico d={def.id==="video_agent"?Icons.play:Icons.palette} size={15} stroke="var(--text2)"/>
-        <div style={{flex:1,minWidth:180}}>
-          <div style={{fontSize:13,fontWeight:800}}>Higgsfield {def.id==="video_agent"?"videos":"images"}</div>
-          <div style={{fontSize:11.5,color:higgsOn===false?"#ef4444":"var(--text3)"}}>{higgsOn===null?"Checking the connection…":higgsOn?`Connected · ${def.id==="video_agent"?"Seedance 2.5 video":"Seedream v4 images"} · uses Higgsfield API credits`:"Not connected — add HIGGSFIELD_KEY in config.php"}</div>
-        </div>
-        <label style={{display:"flex",alignItems:"center",gap:8,fontSize:12.5,fontWeight:700,cursor:"pointer"}}>
-          <input type="checkbox" checked={higgs} onChange={e=>setHiggs(e.target.checked)}/> Allowed to generate
-        </label>
-      </div>}
-      <p style={{fontSize:12.5,fontWeight:700,color:"var(--text2)",margin:"0 0 8px"}}>Model</p>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,230px),1fr))",gap:10}}>
-        {models.map(m=>(
-          <div key={m.id} onClick={()=>setModel(m.id)} style={{padding:"12px 14px",borderRadius:12,border:`2px solid ${model===m.id?def.color:"var(--border)"}`,background:model===m.id?def.color+"14":"var(--surface2)",cursor:"pointer",display:"flex",alignItems:"center",gap:12,transition:"all 0.15s"}}>
-            <div style={{width:18,height:18,borderRadius:"50%",border:`2px solid ${model===m.id?def.color:"var(--border2)"}`,background:model===m.id?def.color:"transparent",flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center"}}>{model===m.id&&<div style={{width:7,height:7,borderRadius:"50%",background:"#fff"}}/>}</div>
-            <div style={{flex:1,minWidth:0}}>
-              <p style={{fontWeight:700,fontSize:13,margin:0}}>{m.name}</p>
-              <p style={{fontSize:11,color:"var(--text3)",margin:"2px 0 0"}}>{m.tier} · ${m.input}/${m.output} per 1M</p>
+    <div style={{display:"flex",flexDirection:"column",gap:16}}>
+      {/* HERO */}
+      <div style={{borderRadius:"var(--r)",border:"1px solid var(--border)",background:"var(--surface)"}}>
+        <div style={{padding:"22px 22px 16px",display:"flex",alignItems:"center",gap:18,flexWrap:"wrap"}}>
+          <label title="Click to change the photo" style={{width:80,height:80,borderRadius:"50%",background:"var(--surface2)",flexShrink:0,cursor:"pointer",overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center",fontWeight:700,fontSize:28,position:"relative"}}>
+            {(avatarUrl||sfAgentDefaultPic(def.id))?<img src={avatarUrl||sfAgentDefaultPic(def.id)} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:nm0[0]}
+            {uploadingAvatar&&<div style={{position:"absolute",inset:0,background:"rgba(0,0,0,0.5)",display:"flex",alignItems:"center",justifyContent:"center"}}><Spinner size={16}/></div>}
+            <input type="file" accept="image/*" hidden disabled={uploadingAvatar} onChange={e=>{if(e.target.files[0]) handleAvatarUpload(e.target.files[0]); e.target.value="";}}/>
+          </label>
+          <div style={{flex:1,minWidth:220}}>
+            <p className="nb-keep" style={{fontSize:26,fontWeight:700,margin:0,lineHeight:1.15,letterSpacing:"-0.02em"}}>{nm0}</p>
+            <p style={{fontSize:14,color:"var(--text2)",margin:"3px 0 10px"}}>{roleName}</p>
+            <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+              {chip("Reports to Pro")}
+              {cur&&chip(cur.name)}
+              {hasHiggs&&chip(higgs?(higgsOn===false?"Higgsfield not connected":"Higgsfield on"):"Higgsfield off",higgs&&higgsOn!==false?"ok":"off")}
+              {chip(`${allAgentLogs.length} runs logged`)}
             </div>
-          </div>))}
+          </div>
+          <button onClick={save} style={{padding:"11px 22px",borderRadius:"var(--rs)",background:"var(--text)",color:"var(--bg)",border:"none",fontSize:14,fontWeight:600,cursor:"pointer",flexShrink:0}}>{saved?"Saved":"Save changes"}</button>
+        </div>
+        <p style={{fontSize:13.5,color:"var(--text2)",lineHeight:1.6,margin:0,padding:"0 22px 20px"}}>{def.description}</p>
       </div>
-      <div style={{marginTop:10}}>
-        <Field label="Secondary Model" hint="Used automatically if the primary model is overloaded/rate-limited (429/503/529).">
-          <select value={fallbackModel} onChange={e=>setFallbackModel(e.target.value)} style={inputSt}>
-            <option value="">— None (retry primary only) —</option>
-            {models.filter(m=>m.id!==model).map(m=><option key={m.id} value={m.id}>{m.name} — {m.tier}</option>)}
-          </select>
-        </Field>
-      </div>
-      <div style={{marginTop:10}}>
-        <Field label="Skills & Guides" hint="Free-text instructions this agent always follows — tone rules, formats, targeting criteria, etc.">
-          <textarea value={skills} onChange={e=>setSkills(e.target.value)} rows={4}
-            placeholder={def.id==="content_creator"
-              ? "e.g.\n- Always write captions in Arabic first, then English\n- Hooks under 8 words\n- Every carousel ends with a CTA slide"
+
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,380px),1fr))",gap:16,alignItems:"start"}}>
+        {/* MODEL */}
+        <div style={{...sec,gridColumn:"1 / -1"}}>
+          <H t="Brain" sub="The model this agent thinks with. Prices are per 1M tokens (in / out)."/>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,220px),1fr))",gap:10}}>
+            {models.map(m=>(
+              <div key={m.id} onClick={()=>setModel(m.id)} style={{padding:"12px 14px",borderRadius:"var(--rs)",border:`2px solid ${model===m.id?"var(--text)":"var(--border)"}`,background:model===m.id?"var(--surface)":"var(--surface2)",cursor:"pointer",display:"flex",alignItems:"center",gap:12,transition:"all 0.15s"}}>
+                <div style={{width:18,height:18,borderRadius:"50%",border:`2px solid ${model===m.id?"var(--text)":"var(--border2)"}`,background:model===m.id?"var(--text)":"transparent",flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center"}}>{model===m.id&&<div style={{width:7,height:7,borderRadius:"50%",background:"var(--bg)"}}/>}</div>
+                <div style={{flex:1,minWidth:0}}>
+                  <p style={{fontWeight:700,fontSize:13,margin:0}}>{m.name}</p>
+                  <p style={{fontSize:11,color:"var(--text3)",margin:"2px 0 0"}}>{m.tier} · ${m.input} / ${m.output}</p>
+                </div>
+              </div>))}
+          </div>
+          <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+            <span style={{fontSize:12.5,fontWeight:700,color:"var(--text2)"}}>Backup model</span>
+            <select value={fallbackModel} onChange={e=>setFallbackModel(e.target.value)} style={{...inputSt,width:"auto",minWidth:240}}>
+              <option value="">None (retry the main model)</option>
+              {models.filter(m=>m.id!==model).map(m=><option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+            <span style={{fontSize:11.5,color:"var(--text3)"}}>Used when the main model is busy (429/503/529).</span>
+          </div>
+        </div>
+
+        {/* SKILLS */}
+        <div style={sec}>
+          <H t="Skills & guides" sub="Rules this agent always follows — tone, formats, targeting, do's and don'ts."/>
+          <textarea value={skills} onChange={e=>setSkills(e.target.value)} rows={10}
+            placeholder={def.id==="content_creator" ? "e.g.\n- Always write captions in Arabic first, then English\n- Hooks under 8 words\n- Every carousel ends with a CTA slide"
+              : def.id==="video_agent" ? "e.g.\n- Reels are 9:16, 15–30 seconds\n- Hook in the first 2 seconds, no logo intro\n- Warm cinematic grade for food clients"
+              : def.id==="graphic_designer" ? "e.g.\n- Keep 15% safe margins for text\n- Arabic headlines in bold sans\n- Never stretch logos"
               : "e.g.\n- Focus on factory owners and procurement managers\n- Prioritize Saudi Arabia and UAE\n- Skip companies under 20 employees"}
-            style={{width:"100%",padding:"10px 12px",borderRadius:10,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",fontSize:13,fontFamily:"inherit",resize:"vertical",lineHeight:1.5}}/>
-        </Field>
-      </div>
-      <div style={{display:"flex",gap:8,marginTop:12,alignItems:"center"}}>
-        <button onClick={save} style={{padding:"8px 16px",borderRadius:10,background:"var(--accent)",color:"#fff",border:"none",fontSize:12.5,fontWeight:700,cursor:"pointer"}}>
-          {saved?" Saved!":"Save Agent"}
-        </button>
-        <button onClick={()=>setShowLog(v=>!v)} style={{padding:"8px 16px",borderRadius:10,background:"var(--surface2)",color:"var(--text2)",border:"1px solid var(--border2)",fontSize:12.5,fontWeight:600,cursor:"pointer"}}>
-          {showLog?"Hide Log":`Agent Log (${allAgentLogs.length})`}
-        </button>
-        {onBackfill&&(
-          <button onClick={onBackfill} disabled={backfillRunning} title="One-time: analyze every client's already-published posts and add insights to their Brain memory"
-            style={{padding:"8px 16px",borderRadius:10,background:"#10b98111",color:"#10b981",border:"1px solid #10b98166",fontSize:12.5,fontWeight:700,cursor:backfillRunning?"wait":"pointer",display:"flex",alignItems:"center",gap:6}}>
-            {backfillRunning?<><Spinner size={13}/> Reviewing published history…</>:<><Ico d={Icons.sparkle} size={13} stroke="#10b981"/> Backfill from Published History</>}
-          </button>
-        )}
-      </div>
-      {showLog&&(
-        <div style={{marginTop:12,display:"flex",flexDirection:"column",gap:8,maxHeight:220,overflowY:"auto"}}>
-          {agentLogs.length===0&&<p style={{fontSize:12,color:"var(--text3)"}}>No runs logged yet.</p>}
-          {agentLogs.map((a,i)=>(
-            <div key={a.id||i} style={{display:"flex",gap:8,alignItems:"flex-start",padding:"8px 10px",background:"var(--surface2)",borderRadius:8,border:"1px solid var(--border)"}}>
-              <div style={{width:7,height:7,borderRadius:"50%",background:a.status==="error"?"#ef4444":"#10b981",marginTop:4,flexShrink:0}}/>
-              <div style={{minWidth:0}}>
-                <p style={{fontSize:12,fontWeight:600}}>{a.action}</p>
-                <p style={{fontSize:10.5,color:"var(--text3)",marginTop:1}}>{parseSqlUtc(a.performed_at)?.toLocaleString()}{a.error_message?` — ${a.error_message.slice(0,120)}`:""}</p>
-              </div>
-            </div>
-          ))}
+            style={{width:"100%",padding:"12px 14px",borderRadius:"var(--rs)",border:"1px solid var(--border)",background:"var(--surface2)",color:"var(--text)",fontSize:13,fontFamily:"inherit",resize:"vertical",lineHeight:1.6}}/>
+          {onBackfill&&<button onClick={onBackfill} disabled={backfillRunning} title="One-time: analyze every client's already-published posts and add insights to their Brain memory"
+            style={{alignSelf:"flex-start",padding:"8px 14px",borderRadius:"var(--rs)",background:"var(--surface2)",color:"var(--text)",border:"none",fontSize:12.5,fontWeight:700,cursor:backfillRunning?"wait":"pointer",display:"flex",alignItems:"center",gap:6}}>
+            {backfillRunning?<><Spinner size={13}/> Reviewing published history…</>:<><Ico d={Icons.sparkle} size={13} stroke="var(--text)"/> Learn from published history</>}
+          </button>}
         </div>
-      )}
+
+        <div style={{display:"flex",flexDirection:"column",gap:16,minWidth:0}}>
+          {/* ACCESS */}
+          {hasHiggs&&<div style={sec}>
+            <H t="Tools & access"/>
+            <div style={{display:"flex",alignItems:"center",gap:12}}>
+              <div style={{width:40,height:40,borderRadius:"var(--rs)",background:"var(--surface2)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Ico d={def.id==="video_agent"?Icons.play:Icons.palette} size={17} stroke="var(--text)"/></div>
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{fontSize:13,fontWeight:800}}>Higgsfield {def.id==="video_agent"?"videos":"images"}</div>
+                <div style={{fontSize:11.5,color:higgsOn===false?"#ef4444":"var(--text3)"}}>{higgsOn===null?"Checking the connection…":higgsOn?`Connected · ${def.id==="video_agent"?"Seedance 2.5 video":"Seedream v4 images"} · uses API credits`:"Not connected — add HIGGSFIELD_KEY in config.php"}</div>
+              </div>
+              <button onClick={()=>setHiggs(v=>!v)} aria-label="Allowed to generate" style={{width:46,height:26,borderRadius:99,border:"none",background:higgs?"var(--text)":"var(--border2)",position:"relative",cursor:"pointer",flexShrink:0,transition:"background .15s"}}>
+                <span style={{position:"absolute",top:3,left:higgs?23:3,width:20,height:20,borderRadius:"50%",background:"var(--bg)",transition:"left .15s"}}/>
+              </button>
+            </div>
+            <p style={{fontSize:11.5,color:"var(--text3)",margin:0}}>{higgs?"Allowed to generate.":"Off — plans and writes prompts only, no credits spent."} Click Save changes to apply.</p>
+          </div>}
+          {/* ACTIVITY */}
+          <div style={sec}>
+            <H t="Recent activity" sub={lastRun?`Last run ${parseSqlUtc(lastRun.performed_at)?.toLocaleString()}`:"No runs logged yet"}/>
+            <div style={{display:"flex",flexDirection:"column",gap:6,maxHeight:showLog?420:200,overflowY:"auto"}}>
+              {agentLogs.slice(0,showLog?15:5).map((x,i)=>(
+                <div key={x.id||i} style={{display:"flex",gap:10,alignItems:"flex-start",padding:"9px 0",borderBottom:"1px solid var(--border)"}}>
+                  <div style={{width:8,height:8,borderRadius:"50%",background:x.status==="error"?"#E11900":"#05944F",marginTop:5,flexShrink:0}}/>
+                  <div style={{minWidth:0}}>
+                    <p style={{fontSize:12.5,fontWeight:600,margin:0}}>{x.action}</p>
+                    <p style={{fontSize:10.5,color:"var(--text3)",margin:"1px 0 0"}}>{parseSqlUtc(x.performed_at)?.toLocaleString()}{x.error_message?` — ${x.error_message.slice(0,120)}`:""}</p>
+                  </div>
+                </div>))}
+            </div>
+            {agentLogs.length>5&&<button onClick={()=>setShowLog(v=>!v)} style={{alignSelf:"flex-start",padding:"6px 12px",borderRadius:99,background:"transparent",color:"var(--text2)",border:"1px solid var(--border2)",fontSize:12,fontWeight:700,cursor:"pointer"}}>{showLog?"Show less":`Show more (${allAgentLogs.length})`}</button>}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -38665,15 +38689,15 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
     ...AI_AGENT_DEFS.filter(a=>a.id!=="pro").map(a=>{ const [nm,...rest]=a.name.split(" — "); return {id:a.id,name:nm,role:rest.join(" — "),color:a.color,photo:agentsCfg[a.id]?.avatar_url||sfAgentDefaultPic(a.id),model:(MODELS.find(m=>m.id===(agentsCfg[a.id]?.model||DEFAULT_AI_MODEL))||{}).name,higgs:a.id==="graphic_designer"||a.id==="video_agent"?agentsCfg[a.id]?.higgsfield!==false:null}; }),
     {id:"reply_bot",name:"Bot",role:"DM auto-replies",color:"#0ea5e9",server:true},{id:"cv_screening",name:"CV Screening",role:"Scores applicants",color:"#8b5cf6",server:true}];
   const sel=roster.find(r=>r.id===selAgent)||roster[0];
-  const panel={background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,padding:22};
+  const panel={background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:22};
   const tabBtn=(k,l)=><button key={k} onClick={()=>setAiTab(k)} style={{padding:"8px 16px",borderRadius:99,border:"1px solid "+(aiTab===k?"var(--text)":"var(--border)"),background:aiTab===k?"var(--text)":"transparent",color:aiTab===k?"var(--bg)":"var(--text2)",fontWeight:700,fontSize:13,cursor:"pointer"}}>{l}</button>;
   return (
     <div style={{display:"flex",flexDirection:"column",gap:18,width:"100%"}}>
       {/* HEADER */}
       <div style={{...panel,display:"flex",alignItems:"center",gap:18,flexWrap:"wrap",padding:"20px 22px"}}>
-        <div style={{display:"flex"}}>{roster.filter(r=>r.photo).slice(0,8).map((r,i)=><img key={r.id} src={r.photo} alt="" title={r.name} style={{width:42,height:42,borderRadius:"50%",objectFit:"cover",border:"3px solid var(--surface)",marginLeft:i?-12:0,background:r.color}}/>)}</div>
+        <div style={{display:"flex"}}>{roster.filter(r=>r.photo).slice(0,8).map((r,i)=><img key={r.id} src={r.photo} alt="" title={r.name} style={{width:42,height:42,borderRadius:"50%",objectFit:"cover",border:"3px solid var(--surface)",marginLeft:i?-12:0,background:"var(--surface2)"}}/>)}</div>
         <div style={{flex:1,minWidth:220}}>
-          <p style={{fontWeight:800,fontSize:18,margin:0}}>Your AI team</p>
+          <p className="nb-keep" style={{fontWeight:700,fontSize:22,margin:0,letterSpacing:"-0.02em"}}>Your AI team</p>
           <p style={{fontSize:12.5,color:"var(--text3)",margin:"3px 0 0"}}>Pro supervises {AI_AGENT_DEFS.length-1} specialists. Pick one to set its model, skills and access.</p>
         </div>
         <Btn size="sm" onClick={async()=>{ if(!confirm("Switch all AI agents to Claude Sonnet 5.5?")) return; for(const d of AI_AGENT_DEFS.filter(a=>a.id!=="pro")) { await saveAgent(d.id, {...(agentsCfg[d.id]||{}), model:DEFAULT_AI_MODEL}); } try{ localStorage.setItem("sf_ai_model", DEFAULT_AI_MODEL); }catch(e){} setModel(DEFAULT_AI_MODEL); alert("All agents now use Claude Sonnet 5.5."); }}>Switch all to Sonnet 5.5</Btn>
@@ -38683,15 +38707,15 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
       {aiTab==="team"&&<div style={{display:"flex",flexWrap:"wrap",gap:16,alignItems:"flex-start"}}>
         {/* ROSTER */}
         <div style={{...panel,padding:10,display:"flex",flexDirection:"column",gap:4,flex:"1 1 280px",maxWidth:"100%",position:"sticky",top:12}}>
-          {roster.map(r=><button key={r.id} onClick={()=>setSelAgent(r.id)} style={{display:"flex",alignItems:"center",gap:12,padding:"10px 12px",borderRadius:12,border:"1px solid "+(sel.id===r.id?"var(--border2)":"transparent"),background:sel.id===r.id?"var(--surface2)":"transparent",cursor:"pointer",textAlign:"left",color:"var(--text)"}}>
-            {r.photo?<img src={r.photo} alt="" style={{width:40,height:40,borderRadius:"50%",objectFit:"cover",flexShrink:0,background:r.color}}/>:<div style={{width:40,height:40,borderRadius:12,background:r.color+"22",color:r.color,display:"flex",alignItems:"center",justifyContent:"center",fontWeight:800,flexShrink:0}}>{r.name.slice(0,2)}</div>}
+          {roster.map(r=><button key={r.id} onClick={()=>setSelAgent(r.id)} style={{display:"flex",alignItems:"center",gap:12,padding:"10px 12px",borderRadius:"var(--rs)",border:"none",background:sel.id===r.id?"var(--surface2)":"transparent",cursor:"pointer",textAlign:"left",color:"var(--text)"}}>
+            {r.photo?<img src={r.photo} alt="" style={{width:40,height:40,borderRadius:"50%",objectFit:"cover",flexShrink:0,background:"var(--surface2)"}}/>:<div style={{width:40,height:40,borderRadius:"50%",background:"var(--surface2)",color:"var(--text)",display:"flex",alignItems:"center",justifyContent:"center",fontWeight:800,flexShrink:0}}>{r.name.slice(0,2)}</div>}
             <div style={{flex:1,minWidth:0}}>
               <div style={{fontWeight:800,fontSize:13.5}}>{r.name}</div>
               <div style={{fontSize:11.5,color:"var(--text3)",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{r.role}</div>
             </div>
             <div style={{display:"flex",flexDirection:"column",alignItems:"flex-end",gap:3}}>
               {r.server?<span style={{fontSize:10,fontWeight:700,color:"var(--text3)"}}>Server</span>:<span style={{fontSize:10,fontWeight:700,color:"var(--text3)",whiteSpace:"nowrap"}}>{String(r.model||"").replace("Claude ","")}</span>}
-              {r.higgs!=null&&<span style={{fontSize:9.5,fontWeight:800,padding:"1px 7px",borderRadius:99,background:r.higgs?"#10b98122":"var(--surface2)",color:r.higgs?"#059669":"var(--text3)"}}>Higgsfield {r.higgs?"on":"off"}</span>}
+              {r.higgs!=null&&<span style={{fontSize:10,fontWeight:600,padding:"1px 7px",borderRadius:99,background:r.higgs?"#E6F2EC":"var(--surface2)",color:r.higgs?"#05944F":"var(--text3)"}}>Higgsfield {r.higgs?"on":"off"}</span>}
             </div>
           </button>)}
         </div>
@@ -38704,7 +38728,7 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
                 {uploadingProAvatar&&<div style={{position:"absolute",inset:0,background:"rgba(0,0,0,0.5)",display:"flex",alignItems:"center",justifyContent:"center"}}><Spinner size={14}/></div>}
                 <input type="file" accept="image/*" hidden disabled={uploadingProAvatar} onChange={e=>{if(e.target.files[0]) handleProAvatarUpload(e.target.files[0]); e.target.value="";}}/>
               </label>
-              <div><p style={{fontWeight:800,fontSize:17,margin:0}}>Pro — AI Supervisor</p><p style={{fontSize:12.5,color:"var(--text3)",margin:"3px 0 0"}}>Chats with the team in the app and on WhatsApp, and hands work to the specialists.</p></div>
+              <div><p className="nb-keep" style={{fontWeight:700,fontSize:22,margin:0,letterSpacing:"-0.02em"}}>Pro</p><p style={{fontSize:14,color:"var(--text2)",margin:"2px 0 0"}}>AI Supervisor</p><p style={{fontSize:12.5,color:"var(--text3)",margin:"3px 0 0"}}>Chats with the team in the app and on WhatsApp, and hands work to the specialists.</p></div>
             </div>
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>
         <p style={{fontWeight:800,fontSize:14,marginBottom:4}}> Pro's AI Model</p>
