@@ -38018,7 +38018,7 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
   const PRESET_COLORS=["#d90b2c","#2563eb","#7c3aed","#059669","#d97706","#dc2626","#0891b2","#be185d","#111827"];
 
   return(
-    <div style={{display:"flex",flexDirection:"column",gap:20,maxWidth:"min(900px,100%)"}} className="fade-in">
+    <div style={{display:"flex",flexDirection:"column",gap:20,maxWidth:settingsTab==="ai_model"?"none":"min(900px,100%)",width:"100%"}} className="fade-in">
       {/* Page header */}
       <div>
         <h2 style={{fontFamily:"'Montserrat',sans-serif",fontSize:24,fontWeight:800,display:"flex",alignItems:"center",gap:10}}>
@@ -38733,22 +38733,20 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>
         <p style={{fontWeight:800,fontSize:14,marginBottom:4}}> Pro's AI Model</p>
         <p style={{fontSize:12,color:"var(--text3)",marginBottom:16}}>Select which Claude model Pro (the supervisor) uses across the application.</p>
-        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,240px),1fr))",gap:10,marginBottom:16}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,220px),1fr))",gap:10,marginBottom:16}}>
           {MODELS.map(m=>(
             <div key={m.id} onClick={()=>setModel(m.id)} style={{
-              padding:"14px 16px",borderRadius:12,border:`2px solid ${model===m.id?"var(--accent)":"var(--border)"}`,
-              background:model===m.id?"var(--accentbg)":"var(--surface2)",cursor:"pointer",
+              padding:"12px 14px",borderRadius:"var(--rs)",border:`2px solid ${model===m.id?"var(--text)":"var(--border)"}`,
+              background:model===m.id?"var(--surface)":"var(--surface2)",cursor:"pointer",
               display:"flex",alignItems:"center",gap:14,transition:"all 0.15s",
             }}>
-              <div style={{width:18,height:18,borderRadius:"50%",border:`2px solid ${model===m.id?"var(--accent)":"var(--border2)"}`,background:model===m.id?"var(--accent)":"transparent",flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center"}}>
-                {model===m.id&&<div style={{width:8,height:8,borderRadius:"50%",background:"#fff"}}/>}
+              <div style={{width:18,height:18,borderRadius:"50%",border:`2px solid ${model===m.id?"var(--text)":"var(--border2)"}`,background:model===m.id?"var(--text)":"transparent",flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center"}}>
+                {model===m.id&&<div style={{width:7,height:7,borderRadius:"50%",background:"var(--bg)"}}/>}
               </div>
               <div style={{flex:1}}>
-                <p style={{fontWeight:700,fontSize:13,color:"var(--text)"}}>{m.name}</p>
-                <p style={{fontSize:11,color:"var(--text3)"}}>{m.tier} · {m.ctx} context · ${m.input}/M in · ${m.output}/M out</p>
+                <p style={{fontWeight:700,fontSize:13,color:"var(--text)",margin:0}}>{m.name}{m.id==="claude-sonnet-5-5"&&<span style={{marginLeft:6,fontSize:10.5,fontWeight:600,color:"#05944F"}}>Recommended</span>}</p>
+                <p style={{fontSize:11,color:"var(--text3)",margin:"2px 0 0"}}>{m.tier} · ${m.input} / ${m.output}</p>
               </div>
-              {m.id==="claude-sonnet-5-5"&&<span style={{padding:"2px 8px",borderRadius:99,background:"#10b98122",color:"#10b981",fontSize:10,fontWeight:700}}>Default</span>}
-              {m.id==="claude-sonnet-5-5"&&<span style={{padding:"2px 8px",borderRadius:99,background:"#6366f122",color:"#6366f1",fontSize:10,fontWeight:700}}>Recommended</span>}
             </div>
           ))}
         </div>
