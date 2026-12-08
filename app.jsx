@@ -37986,8 +37986,12 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
     return typeof ff==="string"?parseJ(ff,{}):(ff||{});
   });
   const [flagsSaved,setFlagsSaved]=useState(false);
+  // Always start from the LATEST saved feature_flags (notify rules etc. are saved there from other panels),
+  // so saving a flag or the upload size never overwrites them with an old copy.
+  const latestFF=()=>{ const ff=appSettings?.feature_flags; return typeof ff==="string"?parseJ(ff,{}):(ff||{}); };
+  useEffect(()=>{ setFlags(f=>({...latestFF(), max_upload_mb:f.max_upload_mb??latestFF().max_upload_mb})); },[typeof appSettings?.feature_flags==="string"?appSettings.feature_flags:JSON.stringify(appSettings?.feature_flags||{})]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleFlag=async(key)=>{
-    const updated={...flags,[key]:!flags[key]};
+    const updated={...latestFF(),[key]:!flags[key]};
     setFlags(updated);
     await onSaveSettings({feature_flags:updated});
     setFlagsSaved(true); setTimeout(()=>setFlagsSaved(false),2000);
@@ -38200,7 +38204,7 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
 
       {/* ── STORAGE TAB ── */}
       {settingsTab==="storage"&&(
-        <div style={{display:"flex",flexDirection:"column",gap:20,maxWidth:800}}>
+        <div style={{display:"flex",flexDirection:"column",gap:20}}>
           <StorageSettingsPanel appSettings={appSettings} onSaveSettings={onSaveSettings} currentUser={currentUser}/>
 
           <div style={{padding:16,background:"var(--surface2)",border:"1px solid var(--border)",borderRadius:"var(--rs)"}}>
@@ -38216,8 +38220,8 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
                 onChange={e=>setFlags(p=>({...p,max_upload_mb:Math.max(1,parseInt(e.target.value)||DEFAULT_MAX_UPLOAD_MB)}))}
                 style={{width:90,padding:"7px 10px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface)",color:"var(--text1)",fontSize:13}}/>
               <span style={{fontSize:13,color:"var(--text2)"}}>MB</span>
-              <button onClick={async()=>{ await onSaveSettings({feature_flags:flags}); setFlagsSaved(true); setTimeout(()=>setFlagsSaved(false),2000); }}
-                style={{padding:"7px 14px",borderRadius:8,background:"var(--accent)",color:"#fff",border:"none",fontSize:13,fontWeight:700,cursor:"pointer"}}>
+              <button onClick={async()=>{ await onSaveSettings({feature_flags:{...latestFF(), max_upload_mb:flags.max_upload_mb||DEFAULT_MAX_UPLOAD_MB}}); setFlagsSaved(true); setTimeout(()=>setFlagsSaved(false),2000); }}
+                style={{padding:"7px 14px",borderRadius:8,background:"var(--text)",color:"var(--bg)",border:"none",fontSize:13,fontWeight:700,cursor:"pointer"}}>
                 Save
               </button>
               {flagsSaved&&<span style={{fontSize:12,color:"#10b981",fontWeight:600}}>✓ Saved</span>}
@@ -38279,7 +38283,7 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
 
       {/* ── FEATURE FLAGS TAB ── */}
       {settingsTab==="flags"&&(
-        <div style={{display:"flex",flexDirection:"column",gap:16,maxWidth:"min(700px,100%)"}}>
+        <div style={{display:"flex",flexDirection:"column",gap:16}}>
           <p style={{fontSize:13,color:"var(--text2)"}}>
             Keep new or untested features hidden from everyone until you're ready to launch them.
             Toggling here takes effect immediately for all users — no code deploy needed.
@@ -38295,9 +38299,9 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
               </div>
               <button onClick={()=>toggleFlag(key)} style={{
                 flexShrink:0,width:44,height:26,borderRadius:99,position:"relative",
-                background:flags[key]?"var(--accent)":"var(--border2)",transition:"background 0.15s",
+                background:flags[key]?"var(--text)":"var(--border2)",transition:"background 0.15s",border:"none",cursor:"pointer",
               }}>
-                <span style={{position:"absolute",top:2,left:flags[key]?20:2,width:22,height:22,borderRadius:"50%",background:"#fff",transition:"left 0.15s"}}/>
+                <span style={{position:"absolute",top:2,left:flags[key]?20:2,width:22,height:22,borderRadius:"50%",background:"var(--bg)",transition:"left 0.15s"}}/>
               </button>
             </div>
           ))}
