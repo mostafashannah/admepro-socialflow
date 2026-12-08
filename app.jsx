@@ -1727,7 +1727,7 @@ async function freepikGenerate(endpoint, payload, {pollMs=3000, maxPolls=60} = {
   if(!(await higgsConnected())) throw new Error("Higgsfield isn't connected yet — add HIGGSFIELD_KEY in config.php.");
   { const isVideo=/video|kling|wan|seedance|minimax|pixverse|hailuo/i.test(String(endpoint)) || payload?.duration!=null;
     return await higgsGenerate(isVideo?"video":"image", {prompt:payload?.prompt||"", aspect_ratio:HIGGS_ASPECT[payload?.aspect_ratio]||payload?.aspect_ratio||(isVideo?"9:16":"1:1"),
-      image_url: payload?.image ? (String(payload.image).startsWith("http")?payload.image:`data:image/png;base64,${payload.image}`) : undefined, duration: payload?.duration}, isVideo?{pollMs:6000,maxPolls:100}:{}); }
+      image_url: payload?.image ? (String(payload.image).startsWith("http")?payload.image:`data:image/png;base64,${payload.image}`) : undefined, duration: payload?.duration}, isVideo?{pollMs:6000,maxPolls:300}:{}); }
   const startRes = await fetch(FREEPIK_ENDPOINT+"?mode=create", {
     method:"POST", headers:{"Content-Type":"application/json"},
     body: JSON.stringify({endpoint, payload}),
@@ -54592,7 +54592,7 @@ RULES:
             addBotMsg(`${name} is making ${job.kind==="video"?"video":"image"} ${ix+1}/${Math.min(mediaJobs.length,job_limit(mediaJobs))} on Higgsfield…`);
             try{
               const url = job.kind==="video"
-                ? await higgsGenerate("video",{prompt:job.spec.prompt, aspect_ratio:job.spec.aspect_ratio||"9:16", duration:job.spec.duration||5, image_url:job.spec.image_url||undefined},{pollMs:6000,maxPolls:100})
+                ? await higgsGenerate("video",{prompt:job.spec.prompt, aspect_ratio:job.spec.aspect_ratio||"9:16", duration:job.spec.duration||5, image_url:job.spec.image_url||undefined},{pollMs:6000,maxPolls:300})
                 : await higgsGenerate("image",{prompt:job.spec.prompt, aspect_ratio:job.spec.aspect_ratio||"1:1"});
               setMessages(m=>[...m,{role:"bot",agent:who,content:`**${name}:** ${job.kind==="video"?"Video":"Image"} ${ix+1} is ready.`,media:{type:job.kind,url},id:uid(),type:"success",ts:new Date().toISOString()}]);
               if(payload.save_to_task) await runOneAction({action:"add_comment",as_agent:who,post_title:payload.save_to_task,comment_text:`${job.kind==="video"?"Video":"Image"} ${ix+1} (Higgsfield): ${url}\nPrompt: ${job.spec.prompt}`},{projects:[],clients:[]});
