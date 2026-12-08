@@ -2301,7 +2301,17 @@ function askAiTeammate(PDO $pdo, string $agent, string $question, ?string $clien
     }
 
     $prompt = $p['persona'] . $clientBlock . "\n\nQUESTION: " . $question;
-    [$status, $data] = callClaude(['model' => 'claude-sonnet-5-5', 'max_tokens' => 6000, 'messages' => [['role' => 'user', 'content' => $prompt]]]);
+    // Yahia / Ziad: study the client's latest visuals first so new work keeps the same look, feel and theme.
+    $content = $prompt;
+    if (in_array(strtolower($agent), ['yahia', 'ziad'], true) && !empty($client['id'])) {
+        $ref = clientVisualRefs($pdo, $client['id']);
+        if ($ref['blocks'] || $ref['videos']) {
+            $content = array_merge([['type' => 'text', 'text' => "Study {$client['name']}'s most recent visuals below first: colour palette (hex if you can), typography, layout, photo vs illustration, lighting, mood, recurring elements. Match this look and theme in your answer and in any generation prompt, and briefly state the style you're following."]],
+                $ref['blocks'], $ref['videos'] ? [['type' => 'text', 'text' => $ref['videos']]] : [], [['type' => 'text', 'text' => $prompt]]);
+        }
+    }
+    [$status, $data] = callClaude(['model' => 'claude-sonnet-5-5', 'max_tokens' => 6000, 'messages' => [['role' => 'user', 'content' => $content]]]);
+    if ($status >= 400 && is_array($content)) [$status, $data] = callClaude(['model' => 'claude-sonnet-5-5', 'max_tokens' => 6000, 'messages' => [['role' => 'user', 'content' => $prompt]]]);  // an image couldn't load → answer without them
     $text = '';
     if ($status >= 200 && $status < 300) {
         foreach (($data['content'] ?? []) as $block) { if (($block['type'] ?? '') === 'text') $text .= $block['text']; }
@@ -2310,6 +2320,31 @@ function askAiTeammate(PDO $pdo, string $agent, string $question, ?string $clien
     // Keep the full answer so it can be saved to a task word-for-word later (add_task_comment use_last_teammate_answer).
     @file_put_contents(sys_get_temp_dir() . '/sf_last_teammate.json', json_encode(['agent' => strtolower($p['name']), 'text' => trim($text), 'at' => time()], JSON_UNESCAPED_UNICODE));
     return ['ok' => true, 'agent' => $p['name'], 'role' => $p['role'], 'answer' => trim($text)];
+}
+
+// Newest images of a client's recent work (Claude image blocks) + their recent reels described in text (video can't be watched).
+function clientVisualRefs(PDO $pdo, string $clientId, int $maxImg = 6): array {
+    $st = $pdo->prepare("SELECT title, design_urls, design_assets, reel_hook, music_direction FROM posts WHERE client_id = ? AND stage IN ('published','scheduled','approved','client_approval','design_review')
+                         ORDER BY COALESCE(published_at, scheduled_date, due_date) DESC LIMIT 30");
+    $st->execute([$clientId]);
+    $blocks = []; $vids = []; $seen = [];
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $p) {
+        $items = array_merge((array)(json_decode((string)$p['design_urls'], true) ?: []), (array)(json_decode((string)$p['design_assets'], true) ?: []));
+        foreach ($items as $a) {
+            $u = is_string($a) ? $a : (string)($a['url'] ?? $a['file_url'] ?? ''); if ($u === '' || isset($seen[$u])) continue; $seen[$u] = 1;
+            $t = strtolower(is_array($a) ? (string)($a['type'] ?? '') : ''); $path = strtolower(strtok($u, '?'));
+            if (str_starts_with($t, 'video') || preg_match('/\.(mp4|mov|webm)$/', $path)) { if (count($vids) < 5) $vids[] = "- \"{$p['title']}\"" . ($p['reel_hook'] ? " · hook: {$p['reel_hook']}" : '') . ($p['music_direction'] ? " · music: {$p['music_direction']}" : ''); continue; }
+            if (count($blocks) / 2 >= $maxImg || !(str_starts_with($t, 'image') || preg_match('/\.(jpe?g|png|webp)$/', $path))) continue;
+            $mt = preg_match('/\.png$/', $path) ? 'image/png' : (preg_match('/\.webp$/', $path) ? 'image/webp' : 'image/jpeg');
+            $local = __DIR__ . '/' . ltrim((string)parse_url($u, PHP_URL_PATH), '/');
+            $isOurs = !preg_match('#^https?://#i', $u) || (parse_url($u, PHP_URL_HOST) === ($_SERVER['HTTP_HOST'] ?? 'socialflow.admepro.com'));
+            if ($isOurs && is_file($local) && filesize($local) < 3500000) $src = ['type' => 'base64', 'media_type' => $mt, 'data' => base64_encode(file_get_contents($local))];
+            elseif (preg_match('#^https://#i', $u)) $src = ['type' => 'url', 'url' => $u];
+            else continue;
+            $blocks[] = ['type' => 'text', 'text' => "Recent post: \"{$p['title']}\""]; $blocks[] = ['type' => 'image', 'source' => $src];
+        }
+    }
+    return ['blocks' => $blocks, 'videos' => $vids ? "Recent client reels (you can't watch them — use hooks/music for the feel):\n" . implode("\n", $vids) : ''];
 }
 
 function callClaude(array $payload) {

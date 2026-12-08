@@ -1710,6 +1710,29 @@ const FREEPIK_ENDPOINT = window.location.origin + "/freepik-proxy.php";
 // ?mode=create/?mode=status passthrough.
 // Higgsfield only (images + videos). Magnific/Freepik is switched off for now.
 const HIGGS_ENDPOINT = window.location.origin + "/higgsfield-proxy.php";
+// Recent client visuals for Yahia/Ziad to study (look, colours, typography, mood). Newest first, images as base64 so
+// private uploads work too; videos are listed with their hook/script (the model can't watch video).
+async function clientVisualRefs(posts, clientId, maxImg=6){
+  const parse=v=>Array.isArray(v)?v:(()=>{try{return JSON.parse(v||"[]")}catch(_){return []}})();
+  const ps=(posts||[]).filter(p=>p.client_id===clientId && ["published","scheduled","approved","client_approval","design_review"].includes(p.stage))
+    .sort((a,b)=>String(b.published_at||b.scheduled_date||b.due_date||"").localeCompare(String(a.published_at||a.scheduled_date||a.due_date||""))).slice(0,30);
+  const imgs=[], vids=[];
+  for(const p of ps){
+    const items=[...parse(p.design_urls).map(u=>typeof u==="string"?{url:u}:u), ...parse(p.design_assets)];
+    for(const a of items){ const u=a?.url||a?.file_url||""; if(!u) continue; const t=String(a.type||"").toLowerCase(), path=u.toLowerCase().split("?")[0];
+      if(t.startsWith("video")||/\.(mp4|mov|webm)$/.test(path)){ if(vids.length<5) vids.push({title:p.title,url:u,hook:p.reel_hook||"",script:String(p.reel_script||"").slice(0,400),music:p.music_direction||""}); }
+      else if((t.startsWith("image")||/\.(jpe?g|png|webp)$/.test(path)) && imgs.length<maxImg && !imgs.some(x=>x.url===u)) imgs.push({title:p.title,url:u}); }
+    if(imgs.length>=maxImg && vids.length>=5) break;
+  }
+  const blocks=[];
+  for(const im of imgs){ try{
+    const r=await fetch(im.url,{credentials:"include"}); if(!r.ok) continue; const b=await r.blob(); if(b.size>3.5e6||!/^image\/(jpeg|png|webp|gif)$/.test(b.type)) continue;
+    const data=await new Promise(res=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b); });
+    blocks.push({type:"text",text:`Recent post: "${im.title}"`},{type:"image",source:{type:"base64",media_type:b.type,data}});
+  }catch(_){} }
+  const vidText=vids.length?"Recent client videos/reels (you can't watch them — use their hooks/scripts/music for the feel):\n"+vids.map(v=>`- "${v.title}"${v.hook?` · hook: ${v.hook}`:""}${v.music?` · music: ${v.music}`:""}${v.script?` · script: ${v.script}`:""}`).join("\n"):"";
+  return {blocks, count:blocks.length/2, vidText};
+}
 const job_limit=(arr)=>arr.some(j=>j.kind==='video')?3:4;
 async function higgsConnected(){ if(window.__sfHiggsOn!==undefined) return window.__sfHiggsOn; try{ const r=await fetch(HIGGS_ENDPOINT+"?mode=ping"); const d=await r.json(); window.__sfHiggsOn=!!d.connected; }catch(_){ window.__sfHiggsOn=false; } return window.__sfHiggsOn; }
 async function higgsGenerate(kind, {prompt, aspect_ratio, image_url, duration}={}, {pollMs=4000, maxPolls=90}={}){
@@ -54576,13 +54599,22 @@ RULES:
           const sys = persona.split("\n\nKeep it tight")[0] + `\n\nYou were given this task by Pro (the supervisor) on behalf of ${currentUser?.name||"the team"}. You can search the web (use it to check a client's website, products or facts — never say you can't browse). Do the work fully and deliver the finished result now (not a plan or questions): ready-to-use copy, captions, design brief with exact layout/colors/text, client update, etc. Use markdown. Write in the USER's language: ${window.__sfVoiceLang==="ar"||/[\u0600-\u06FF]/.test(messages.filter(m=>m.role==="user").slice(-3).map(m=>m.content).join(" "))?"Egyptian Arabic (عامية مصرية)":"English"} — even if the task text is in another language.${who==="yahia"?" Deliver a detailed design brief plus a ready image-generation prompt in English.":""} You have the agency\x27s live workspace data below (clients, every task with its dates and stage, published posts, reports, leads) — use it; never say you can\x27t access client files or reports.\n\n${ctx}\n\n${_ws}`;
           const aiPrefs=getAIPrefs();
           // Long deliveries: keep going until the agent actually finishes (no cut-off scripts).
-          let out="", msgs=[{role:"user",content:task}];
+          // Yahia / Ziad study the client's latest visuals first, so new work keeps the same look, feel and theme.
+          let firstContent=task;
+          if((who==="yahia"||who==="ziad") && cl){ try{
+            const ref=await clientVisualRefs(data?.posts, cl.id);
+            if(ref.count||ref.vidText){
+              addBotMsg(`${name} is studying ${cl.name}'s latest work${ref.count?` (${ref.count} image${ref.count>1?"s":""})`:""}…`);
+              firstContent=[{type:"text",text:`Before you start, study ${cl.name}'s most recent visuals below. Pull out the visual identity: colour palette (hex if you can), typography style, layout/composition, photography vs illustration, lighting, mood, recurring elements, logo placement. Your work and every generation prompt must match this look and theme unless the task says otherwise. Briefly state the style you're following (3–5 bullets) before the work.`},...ref.blocks,...(ref.vidText?[{type:"text",text:ref.vidText}]:[]),{type:"text",text:"TASK:\n"+task}];
+            }
+          }catch(_){} }
+          let out="", msgs=[{role:"user",content:firstContent}];
           for(let part=0; part<4; part++){
             const {d}=await callProModel(m=>({model:m, max_tokens:12000, system:sys, messages:msgs, tools:[{type:"web_search_20250305", name:"web_search", max_uses:5}]}), aiPrefs);
             const piece=(d.content?.map(b=>b.text||"").join("")||"");
             out+=piece;
             if(d.stop_reason!=="max_tokens") break;
-            msgs=[{role:"user",content:task},{role:"assistant",content:out},{role:"user",content:"Continue exactly where you stopped — no repetition, no intro."}];
+            msgs=[{role:"user",content:firstContent},{role:"assistant",content:out},{role:"user",content:"Continue exactly where you stopped — no repetition, no intro."}];
           }
           out=out.trim();
           // Media blocks: Yahia → images, Ziad → videos, made through Higgsfield.
