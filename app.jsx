@@ -30902,6 +30902,17 @@ function isInvalidLeadPhone(phone) {
 // that doesn't fit a recognized Egyptian or Saudi pattern (a different
 // country, or genuinely malformed data) is left untouched rather than
 // forced into a format it was never in.
+// Same rule as lead-phone-lib.php: every lead phone is checked before it's saved (manual add/edit; WhatsApp Pro on the server).
+function leadPhoneCheck(raw){
+  let d=String(raw||"").replace(/\D/g,""); if(!d) return {ok:false,error:"The phone number is missing."};
+  if(d.startsWith("00")) d=d.slice(2);
+  if(/^01[0125]\d{8}$/.test(d)) d="2"+d; else if(/^1[0125]\d{8}$/.test(d)) d="20"+d; else if(/^05\d{8}$/.test(d)) d="966"+d.slice(1); else if(/^5\d{8}$/.test(d)) d="966"+d;
+  if(["201000370140","201000531842"].includes(d)) return {ok:false,error:"That's one of admepro's own numbers, not the lead's."};
+  if(d.startsWith("20")) return /^201[0125]\d{8}$/.test(d)?{ok:true,phone:"+"+d}:{ok:false,error:`"${raw}" isn't a valid Egyptian mobile. It must be 11 digits starting 010, 011, 012 or 015 (or +20 then 10 digits).`};
+  if(d.startsWith("966")) return /^9665\d{8}$/.test(d)?{ok:true,phone:"+"+d}:{ok:false,error:`"${raw}" isn't a valid Saudi mobile. It must be 05XXXXXXXX (or +966 5 then 8 digits).`};
+  if(d[0]==="0"||d.length<8||d.length>15) return {ok:false,error:`"${raw}" isn't a full phone number. Write it with the country code, e.g. +20 10 1234 5678 or +966 55 123 4567.`};
+  return {ok:true,phone:"+"+d};
+}
 function normalizeLeadPhone(phone) {
   let digits = (phone||"").replace(/\D/g,"");
   if(!digits) return phone;
@@ -31133,7 +31144,7 @@ function leadQual(lead){
 function LeadChat({lead}) {
   const [msgs, setMsgs] = useState(null);
   const [draft, setDraft] = useState(""); const [sending, setSending] = useState(false); const [sendErr, setSendErr] = useState("");
-  const [file, setFile] = useState(null); const fileRef = useRef(null);
+  const [file, setFile] = useState(null); const fileRef = useRef(null); const windowOpenRef = useRef(true);
   // Approved WhatsApp templates: go out any time (no 24-hour window).
   const [tplOpen, setTplOpen] = useState(false); const [tpls, setTpls] = useState(null); const [tplSel, setTplSel] = useState(null); const [tplVals, setTplVals] = useState([]); const [tplImg, setTplImg] = useState(""); const [tplErr, setTplErr] = useState("");
   const openTpl = async () => { setTplOpen(o=>!o); setTplErr(""); if(tpls) return;
@@ -31146,7 +31157,7 @@ function LeadChat({lead}) {
     catch(_){ setTplErr("Connection problem"); } setSending(false); };
   const pickFile = e => { const f=e.target.files?.[0]; e.target.value=""; if(!f) return; if(f.size>15*1024*1024){ setSendErr("That file is over 15 MB."); return; } const rd=new FileReader(); rd.onload=ev=>setFile({name:f.name, type:f.type, data:ev.target.result}); rd.readAsDataURL(f); };
   const sendReply = async () => {
-    const t = draft.trim(); if((!t && !file) || sending) return; setSending(true); setSendErr("");
+    const t = draft.trim(); if((!t && !file) || sending || !windowOpenRef.current) return; setSending(true); setSendErr("");
     try { const r = await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:lead.id, action:"reply", text:t, ...(file?{file_data:file.data, file_name:file.name}:{})})}); const j = await r.json().catch(()=>({error:"Bad response"}));
       if(j.error) setSendErr(j.error); else if(!j.sent) setSendErr(j.send_error||"The message was not sent"); else { setMsgs(m=>[...(m||[]), {id:"local"+Date.now(), direction:"out", sent_by:"human", message_text:(file?`📎 ${file.name}${t?"\n"+t:""}`:t), created_at:new Date().toISOString()}]); setDraft(""); setFile(null); } }
     catch(e) { setSendErr("Connection problem"); }
@@ -31164,6 +31175,11 @@ function LeadChat({lead}) {
     return ()=>{ live = false; }; },[lead.id, lead.phone]);
   if(msgs===null) return <p style={{fontSize:13,color:"var(--text3)"}}>Loading the chat…</p>;
   const chanHint = /src_id:instagram:/.test(lead.notes||"") ? "Instagram" : /src_id:messenger:/.test(lead.notes||"") ? "Messenger" : "WhatsApp";
+  // WhatsApp's 24-hour window: free messages only within 24 h of the lead's last message; after that, only templates.
+  const lastIn = msgs.filter(m=>m.direction==="in").reduce((mx,m)=>{ const t=new Date(String(m.created_at||m.created_date||"").replace(" ","T")).getTime(); return t>mx?t:mx; },0);
+  const windowOpen = chanHint!=="WhatsApp" || (lastIn>0 && Date.now()-lastIn < 24*3600*1000);
+  windowOpenRef.current = windowOpen;
+  const hoursLeft = lastIn ? Math.max(0, Math.floor((lastIn+24*3600*1000-Date.now())/3600000)) : 0;
   const composer = (
     <div style={{display:"flex",flexDirection:"column",gap:6,paddingTop:10,borderTop:"1px solid var(--border)",marginTop:6}}>
       <textarea dir="auto" value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{ if(e.key==="Enter" && (e.metaKey||e.ctrlKey)) { e.preventDefault(); sendReply(); } }} rows={2} placeholder={`Reply on ${chanHint}… (Ctrl/Cmd+Enter to send)`} style={{width:"100%",fontSize:13,lineHeight:1.5,padding:"8px 10px",borderRadius:10,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",resize:"vertical",fontFamily:"inherit"}}/>
@@ -31171,9 +31187,9 @@ function LeadChat({lead}) {
       <div style={{display:"flex",alignItems:"center",gap:10}}>
         <input ref={fileRef} type="file" accept="application/pdf,image/png,image/jpeg,image/webp" style={{display:"none"}} onChange={pickFile}/>
         <button onClick={()=>fileRef.current?.click()} title="Attach a PDF or image" style={{width:34,height:34,borderRadius:8,background:"var(--surface2)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Ico d={Icons.paperclip||"M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"} size={15}/></button>
-        <button onClick={sendReply} disabled={sending||(!draft.trim()&&!file)} style={{padding:"7px 18px",borderRadius:99,border:"none",background:sending||(!draft.trim()&&!file)?"var(--surface2)":"var(--accent)",color:sending||(!draft.trim()&&!file)?"var(--text3)":"#fff",fontSize:13,fontWeight:800,cursor:sending||(!draft.trim()&&!file)?"default":"pointer"}}>{sending?"Sending…":"Send"}</button>
-        {chanHint==="WhatsApp"&&<button onClick={openTpl} title="Send an approved WhatsApp template (works any time, no 24-hour limit)" style={{padding:"7px 14px",borderRadius:99,border:"1px solid var(--border)",background:tplOpen?"var(--surface2)":"transparent",color:"var(--text)",fontWeight:700,fontSize:12.5,cursor:"pointer",flexShrink:0}}>Template</button>}
-        <span style={{fontSize:11,color:"var(--text3)"}}>Free text: within 24 hours of the lead's last message. Outside that, use a Template.</span>
+        <button onClick={sendReply} disabled={sending||!windowOpen||(!draft.trim()&&!file)} style={{padding:"7px 18px",borderRadius:99,border:"none",background:sending||!windowOpen||(!draft.trim()&&!file)?"var(--surface2)":"var(--accent)",color:sending||!windowOpen||(!draft.trim()&&!file)?"var(--text3)":"#fff",fontSize:13,fontWeight:800,cursor:sending||!windowOpen||(!draft.trim()&&!file)?"default":"pointer"}}>{sending?"Sending…":"Send"}</button>
+        {chanHint==="WhatsApp"&&!windowOpen&&<button onClick={openTpl} title="Send an approved WhatsApp template (works any time, no 24-hour limit)" style={{padding:"7px 14px",borderRadius:99,border:"1px solid var(--border)",background:tplOpen?"var(--surface2)":"transparent",color:"var(--text)",fontWeight:700,fontSize:12.5,cursor:"pointer",flexShrink:0}}>Template</button>}
+        <span style={{fontSize:11,color:windowOpen?"var(--text3)":"#b45309",fontWeight:windowOpen?400:700}}>{chanHint!=="WhatsApp"?`Goes out on ${chanHint} within its 24-hour reply window.`:windowOpen?`Reply window open — about ${hoursLeft} h left.`:lastIn?"The 24-hour window has closed — send a Template.":"The lead hasn't messaged us yet — start with a Template."}</span>
       </div>
       {tplOpen&&<div style={{border:"1px solid var(--border)",borderRadius:12,padding:10,display:"flex",flexDirection:"column",gap:8,background:"var(--surface)"}}>
         {tpls===null?<span style={{fontSize:12.5,color:"var(--text3)"}}>Loading approved templates…</span>:!tpls.length?<span style={{fontSize:12.5,color:"var(--text3)"}}>No approved templates found.</span>:
@@ -31211,7 +31227,16 @@ function LeadRecordBox({lead, leadActs, currentUser, onUpdateLead, onAddActivity
   const [mode,setMode]=useState(null); const [busy,setBusy]=useState(false); const [err,setErr]=useState("");
   const [rep,setRep]=useState({date:new Date().toISOString().slice(0,10), type:"office", attendees:"", summary:"", needs:"", budget:"", next:"", followup:""});
   const [prop,setProp]=useState({file:null, value:lead.value||"", note:"", followup:""});
-  const fileRef=useRef(null);
+  const fileRef=useRef(null), mailFileRef=useRef(null);
+  const [mail,setMail]=useState({to:lead.email||"", subject:"", body:"", file:null}); const [ok,setOk]=useState("");
+  const pickMail=e=>{ const f=e.target.files?.[0]; e.target.value=""; if(!f) return; if(f.size>10*1024*1024){ setErr("The attachment must be under 10 MB."); return; } const rd=new FileReader(); rd.onload=ev=>setMail(m=>({...m,file:{name:f.name,data:ev.target.result}})); rd.readAsDataURL(f); };
+  const sendMail=async()=>{ if(!mail.to.trim()||!mail.subject.trim()||!mail.body.trim()){ setErr("Fill in the email, subject and message."); return; } setBusy(true); setErr(""); setOk("");
+    try{ const r=await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:lead.id,action:"email",to:mail.to.trim(),subject:mail.subject,body:mail.body,...(mail.file?{file_data:mail.file.data,file_name:mail.file.name}:{})})}); const j=await r.json().catch(()=>({error:"Bad response"}));
+      if(j.error) setErr(j.error); else if(!j.sent) setErr("Not sent: "+(j.send_error||"unknown reason")); else {
+        setOk(`Email sent to ${mail.to.trim()}. It's saved in the lead's Activity.`); setMode(null);
+        if(!lead.email && mail.to.trim()) onUpdateLead({...lead, email:mail.to.trim()});
+        setMail(m=>({...m,subject:"",body:"",file:null})); } }
+    catch(_){ setErr("Connection problem"); } setBusy(false); };
   const reports=leadActs.filter(a=>a.type==="contact_report"), proposals=leadActs.filter(a=>a.type==="proposal");
   const today=new Date().toISOString().slice(0,10);
   const meetingDue = lead.status==="meeting" && lead.followup_date && String(lead.followup_date).slice(0,10)<=today
@@ -31240,7 +31265,21 @@ function LeadRecordBox({lead, leadActs, currentUser, onUpdateLead, onAddActivity
     <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
       <button style={btn(mode==="report")} onClick={()=>{setErr("");setMode(m=>m==="report"?null:"report");}}>Contact report{reports.length?` (${reports.length})`:""}</button>
       <button style={btn(mode==="proposal")} onClick={()=>{setErr("");setMode(m=>m==="proposal"?null:"proposal");}}>Proposal sent{proposals.length?` (${proposals.length})`:""}</button>
+      <button style={btn(mode==="email")} onClick={()=>{setErr("");setOk("");setMode(m=>m==="email"?null:"email");}}>Email</button>
     </div>
+    {ok&&<p style={{fontSize:12,color:"#16a34a",margin:0,fontWeight:700}}>{ok}</p>}
+    {mode==="email"&&<div style={{display:"flex",flexDirection:"column",gap:6,padding:10,border:"1px solid var(--border)",borderRadius:12}}>
+      <input type="email" placeholder="Lead's email" value={mail.to} onChange={e=>setMail({...mail,to:e.target.value})} style={inp}/>
+      <input dir="auto" placeholder="Subject" value={mail.subject} onChange={e=>setMail({...mail,subject:e.target.value})} style={inp}/>
+      <textarea dir="auto" rows={6} placeholder="Message" value={mail.body} onChange={e=>setMail({...mail,body:e.target.value})} style={inp}/>
+      <input ref={mailFileRef} type="file" style={{display:"none"}} onChange={pickMail}/>
+      <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
+        <button onClick={()=>mailFileRef.current?.click()} style={btn(false)}>{mail.file?`📎 ${mail.file.name}`:"Attach a file"}</button>
+        {mail.file&&<button onClick={()=>setMail({...mail,file:null})} style={{...btn(false),padding:"7px 10px"}}>Remove</button>}
+        <button disabled={busy} onClick={sendMail} style={btn(true)}>{busy?"Sending…":"Send email"}</button>
+      </div>
+      <p style={{fontSize:11,color:"var(--text3)",margin:0}}>Sent from admepro (noreply@admepro.com) with your name as the signature. Their reply goes to info@admepro.com and to you.</p>
+    </div>}
     {mode==="report"&&<div style={{display:"flex",flexDirection:"column",gap:6,padding:10,border:"1px solid var(--border)",borderRadius:12}}>
       <div style={{display:"flex",gap:6}}><input type="date" value={rep.date} onChange={e=>setRep({...rep,date:e.target.value})} style={inp}/>
         <select value={rep.type} onChange={e=>setRep({...rep,type:e.target.value})} style={inp}><option value="office">Office visit</option><option value="online">Online</option><option value="phone">Phone call</option></select></div>
@@ -58895,6 +58934,7 @@ Return ONLY the JSON array, no markdown.`;
   };
 
   const addLead = async (leadData) => {
+    if(leadData && String(leadData.phone||"").trim()){ const pc=leadPhoneCheck(leadData.phone); if(!pc.ok){ alert("The lead was NOT added: "+pc.error); return null; } leadData={...leadData, phone:pc.phone}; }
     const local = {...leadData,id:uid(),created_date:new Date().toISOString()};
     setData(d=>({...d,leads:[local,...d.leads]}));
     let real = null;
@@ -58905,6 +58945,8 @@ Return ONLY the JSON array, no markdown.`;
   };
 
   const updateLead = async (leadData) => {
+    const prev=(data.leads||[]).find(l=>l.id===leadData.id);
+    if(String(leadData.phone||"").trim() && (!prev || prev.phone!==leadData.phone)){ const pc=leadPhoneCheck(leadData.phone); if(!pc.ok){ alert("Not saved: "+pc.error); return; } leadData={...leadData, phone:pc.phone}; }
     setData(d=>({...d,leads:d.leads.map(l=>l.id===leadData.id?{...l,...leadData}:l)}));
     ue("Lead", leadData.id, leadData).catch(()=>{});
     logActivity("Lead Updated","leads",leadData.name||leadData.company||leadData.id,"success","",currentUser?.email||"admin");

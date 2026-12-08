@@ -134,11 +134,11 @@ function lead_reassign(PDO $pdo, array $lead, string $to, ?string $senderName, s
 function runCreateLeadTool(PDO $pdo, array $input, string $senderRole, ?string $senderId, ?string $senderName): array {
     require_once __DIR__ . '/reply-bot-lib.php';
     $name = trim(preg_replace('/^~/', '', (string)($input['name'] ?? '')));
-    $raw = (string)($input['phone'] ?? ''); $d = preg_replace('/\D/', '', $raw);
-    if (strpos($d, '00') === 0) $d = substr($d, 2); elseif (preg_match('/^01[0125]\d{8}$/', $d)) $d = '20' . substr($d, 1);
-    if ($name === '' || strlen($d) < 8 || strlen($d) > 15) return ['error' => 'I need the lead\'s name and a full phone number with the country code.'];
-    if (in_array($d, ['201000370140', '201000531842'], true)) return ['error' => 'That is one of our own agency numbers, not the lead\'s. Send the customer\'s number.'];
-    $phone = '+' . $d;
+    require_once __DIR__ . '/lead-phone-lib.php';
+    if ($name === '') return ['error' => 'I need the lead\'s name.'];
+    $pc = lead_phone_check((string)($input['phone'] ?? ''));
+    if (!$pc['ok']) return ['error' => $pc['error'] . ' Ask the sender for the correct number — the lead was NOT added.'];
+    $phone = $pc['phone']; $d = substr($phone, 1);
     $src = in_array($input['source'] ?? '', ['whatsapp', 'instagram', 'facebook', 'messenger', 'linkedin', 'tiktok', 'referral', 'call', 'event', 'other'], true) ? $input['source'] : 'whatsapp';
     $interest = trim((string)($input['interest'] ?? '')); $via = trim((string)($input['via_number'] ?? ''));
     $me = $pdo->prepare("SELECT email FROM team_members WHERE id = :i"); $me->execute([':i' => $senderId]); $senderEmail = (string)$me->fetchColumn();

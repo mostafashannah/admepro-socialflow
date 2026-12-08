@@ -26,6 +26,11 @@ foreach ($rows as $r) {
     $type = (strpos((string)$r['content'], 'phone call') !== false) ? 'phone' : 'office';
     $ctx = lead_context($pdo, $lead);
     $res = lead_send($pdo, $lead, lead_meeting_text($when, $type, $ctx['ar'], $ctx['first'], 'reminder'), $ctx);
+    if (!$res['sent'] && $ctx['channel'] === 'whatsapp') {   // outside the 24-hour window → approved template
+        [$tOk, $tErr] = lead_meeting_template($lead, $ctx, $when);
+        if ($tOk) $res = ['sent' => true, 'channel_label' => 'WhatsApp template'];
+        else $res['send_error'] = ($res['send_error'] ?? '') . ' | template also failed: ' . mb_substr((string)$tErr, 0, 200);
+    }
     $note = $res['sent'] ? "⏰ Meeting reminder sent to the lead on {$res['channel_label']}." : "⏰ Meeting reminder NOT sent to the lead: " . ($res['send_error'] ?? 'unknown reason');
     $pdo->prepare("INSERT INTO lead_activities (id, lead_id, type, content, followup_date, author_name) VALUES (UUID(), :l, 'meeting_reminded', :c, :f, 'System')")->execute([':l' => $lead['id'], ':c' => $note, ':f' => $r['followup_date']]);
     if (!empty($lead['assigned_to'])) {

@@ -126,6 +126,21 @@ function lead_meeting_text(DateTime $when, string $type, bool $ar, string $first
     return "Hi{$name}, your meeting with admepro is confirmed for {$day} at {$time}.\n{$where}\nTo change the time, just reply here or call " . LEAD_AGENCY_PHONE . ".";
 }
 
+/** Meeting confirm/reminder as the approved WhatsApp template "lead_meeting_reminder" (Pro number) — used when the free
+ *  message can't go out (outside WhatsApp's 24-hour window). Returns [sent, error]. */
+function lead_meeting_template(array $lead, array $c, DateTime $when): array {
+    require_once __DIR__ . '/growth-lib.php';
+    $d = preg_replace('/\D/', '', (string)($c['digits'] ?? '')) ?: preg_replace('/\D/', '', (string)($lead['phone'] ?? ''));
+    if (str_starts_with($d, '00')) $d = substr($d, 2); elseif (preg_match('/^01[0125]\d{8}$/', $d)) $d = '2' . $d;
+    if (strlen($d) < 8) return [false, 'no valid WhatsApp number'];
+    $ar = !empty($c['ar']); $first = (string)($c['first'] ?? '');
+    $dow = (int)$when->format('w'); $mon = (int)$when->format('n') - 1;
+    $params = $ar ? [$first ?: 'عميلنا', LEAD_AR_DAYS[$dow] . ' ' . $when->format('j') . ' ' . LEAD_AR_MONTHS[$mon], $when->format('g:i') . ' ' . ($when->format('A') === 'AM' ? 'ص' : 'م')]
+                  : [$first ?: 'there', $when->format('l, j F'), $when->format('g:i A')];
+    [$ok, , $err] = gSendWaTemplate($d, 'lead_meeting_reminder', $ar ? 'ar' : 'en_US', $params);
+    return [(bool)$ok, $ok ? null : (string)$err];
+}
+
 /** The standard no-answer / call-later / not-qualified messages (Arabic when $ar). */
 function lead_action_text(string $action, bool $ar, string $first): string {
     $nm = $first !== '' ? ' ' . $first : '';
