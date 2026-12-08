@@ -69,6 +69,10 @@ function usage_record_tts(string $text, string $model = 'gpt-4o-mini-tts', ?stri
 }
 /** Higgsfield: one row per generation; cost from HIGGSFIELD_IMAGE_USD / HIGGSFIELD_VIDEO_USD in config.php (0 if not set). */
 function usage_record_higgs(string $kind, string $model, ?string $source = null): void {
+    try { $pdo = usage_pdo();   // real rate from the last balance reading, when there is one
+        $r = $pdo ? $pdo->query("SELECT (SELECT units FROM api_usage WHERE provider='hf_rate' AND model=" . $pdo->quote($kind) . " ORDER BY id DESC LIMIT 1) cr, (SELECT cost_usd FROM api_usage WHERE provider='hf_balance' ORDER BY id DESC LIMIT 1) upc")->fetch(PDO::FETCH_ASSOC) : null;
+        if ($r && (float)$r['cr'] > 0 && (float)$r['upc'] > 0) { usage_insert(['provider' => 'higgsfield', 'model' => $model, 'source' => $source, 'units' => 1, 'unit_label' => $kind, 'cost' => (float)$r['cr'] * (float)$r['upc']]); return; }
+    } catch (Throwable $e) {}
     $c = $kind === 'video' ? (defined('HIGGSFIELD_VIDEO_USD') ? (float)HIGGSFIELD_VIDEO_USD : 0) : (defined('HIGGSFIELD_IMAGE_USD') ? (float)HIGGSFIELD_IMAGE_USD : 0);
     usage_insert(['provider' => 'higgsfield', 'model' => $model, 'source' => $source, 'units' => 1, 'unit_label' => $kind, 'cost' => $c]);
 }

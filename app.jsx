@@ -38349,6 +38349,29 @@ function StaticAgentLogSection({agentId, logs}) {
   );
 }
 // AI spend recorded on the SERVER for everyone (app, WhatsApp Pro, crons, agents): Claude, OpenAI, Higgsfield.
+// Higgsfield shows no balance through its API: type the credits from the Higgsfield dashboard now and then.
+function HiggsBalanceBox({d, reload}){
+  const last=(d?.hf_balances||[])[0]; const rates=d?.hf_rates||[];
+  const [cr,setCr]=useState(""); const [upc,setUpc]=useState(last&&Number(last.usd_per_credit)>0?String(Number(last.usd_per_credit)):""); const [busy,setBusy]=useState(false); const [msg,setMsg]=useState("");
+  const save=async()=>{ if(cr===""){ setMsg("Enter the credits shown on Higgsfield."); return; } setBusy(true); setMsg("");
+    try{ const r=await fetch("/usage-report.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({credits:Number(cr),usd_per_credit:Number(upc)||0})}); const j=await r.json();
+      if(j.error) setMsg(j.error); else { setMsg(j.credits_used!=null?`Used ${j.credits_used} credits for ${j.images} images and ${j.videos} videos → about ${j.credits_per_image} credits per image, ${j.credits_per_video} per video${j.repriced?" (re-priced)":""}.`:"Saved. Enter it again in a few days to see the real cost per image and video."); setCr(""); reload(); } }
+    catch(_){ setMsg("Connection problem"); } setBusy(false); };
+  const inp={padding:"7px 10px",borderRadius:8,border:"1px solid var(--border)",background:"var(--bg)",color:"var(--text)",fontSize:13,width:140};
+  return <div style={{padding:"12px 14px",borderRadius:12,border:"1px solid var(--border)",background:"var(--surface2)",display:"flex",flexDirection:"column",gap:8}}>
+    <div style={{fontSize:13,fontWeight:800}}>Higgsfield credits</div>
+    <div style={{fontSize:11.5,color:"var(--text3)"}}>Higgsfield doesn't share the balance with apps. Every few days, copy the credits from your Higgsfield dashboard here — SocialFlow works out the real cost per image and video from what was used.</div>
+    {last&&<div style={{fontSize:12}}>Last reading: <b>{Number(last.credits).toLocaleString()} credits</b> on {String(last.created_at).slice(0,16)}{rates.length?` · ${rates.map(r=>`${Number(r.credits).toFixed(2)} credits/${r.model}`).join(", ")}`:""}</div>}
+    <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+      <input type="number" placeholder="Credits now" value={cr} onChange={e=>setCr(e.target.value)} style={inp}/>
+      <input type="number" step="0.0001" placeholder="$ per credit (optional)" value={upc} onChange={e=>setUpc(e.target.value)} style={{...inp,width:180}}/>
+      <button disabled={busy} onClick={save} style={{padding:"7px 14px",borderRadius:99,border:"none",background:"var(--accent)",color:"#fff",fontWeight:700,fontSize:12.5,cursor:"pointer"}}>{busy?"Saving…":"Save reading"}</button>
+    </div>
+    <div style={{fontSize:11,color:"var(--text3)"}}>$ per credit = what you paid ÷ credits in the pack (e.g. $50 for 1,000 credits = 0.05). Enter a reading right after topping up, so the top-up isn't counted as usage.</div>
+    {msg&&<div style={{fontSize:12,fontWeight:700}}>{msg}</div>}
+  </div>;
+}
+
 function ApiUsageCard(){
   const now=new Date(); const ym=d=>d.toISOString().slice(0,7);
   const [month,setMonth]=useState(ym(now)); const [d,setD]=useState(null); const [err,setErr]=useState("");
@@ -38388,6 +38411,7 @@ function ApiUsageCard(){
         {(d.sources||[]).map((m,i)=><div key={i} style={{display:"flex",gap:10,fontSize:12.5,padding:"5px 0",borderBottom:"1px solid var(--border)"}}>
           <span style={{flex:1}}>{m.source||"—"}</span><span style={{color:"var(--text3)"}}>{fmt(m.calls)} calls</span><span style={{fontWeight:700,width:70,textAlign:"right"}}>{usd(m.cost)}</span></div>)}
       </div>}
+      <HiggsBalanceBox d={d} onSaved={()=>setMonth(m=>m)} reload={()=>{ setD(null); fetch("/usage-report.php?month="+month).then(r=>r.json()).then(j=>{ if(!j.error) setD(j); }); }}/>
       <p style={{fontSize:11,color:"var(--text3)",margin:0}}>Claude: exact tokens from Anthropic (input, output, cache, web searches) × list prices. OpenAI: tokens where reported; voice and Whisper are estimates. Higgsfield: {d.higgs_price_set?"price per item from config.php":"counted only — add HIGGSFIELD_IMAGE_USD / HIGGSFIELD_VIDEO_USD in config.php to price them"}. Your real invoice is on each provider's billing page.</p>
     </>}
   </div>;
