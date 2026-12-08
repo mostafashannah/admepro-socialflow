@@ -38035,7 +38035,7 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
           {k:"ai", label:"AI & Tasks", ico:Icons.robot, subs:[["ai_model","AI Agents"],["durations","Task Estimates"]]},
           {k:"reports", label:"Reports", ico:Icons.chart2, subs:[["daily_report","Daily Reports"]]},
           {k:"people", label:"People & Policy", ico:Icons.users, subs:[["contract","Contract & Policy"],["points","Reward Points"]]},
-          {k:"system", label:"System", ico:Icons.shield, subs:[["storage","Storage"],["syslog","System Log"],["signins","Sign-ins"]]},
+          {k:"system", label:"System", ico:Icons.shield, subs:[["health","Health"],["storage","Storage"],["syslog","System Log"],["signins","Sign-ins"]]},
         ];
         const errCount = (activityLogs||[]).filter(a=>a.status==="error").length;
         return (
@@ -38200,6 +38200,7 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
 
       {/* ── SYSTEM LOG TAB ── */}
       {settingsTab==="daily_report"&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,460px),1fr))",alignItems:"start",gap:16}}><DailyReportSettings/><MaiReportSettings/></div>}
+      {settingsTab==="health"&&<SystemHealthPanel/>}
       {settingsTab==="signins"&&<SignInHistory/>}
       {settingsTab==="syslog"&&<SystemLogPage activityLogs={activityLogs} systemSessions={systemSessions} currentUser={currentUser} team={team} onRefresh={()=>{ onRefreshLogs&&onRefreshLogs(); onRefreshSessions&&onRefreshSessions(); }}/>}
 
@@ -38392,6 +38393,50 @@ function AiServicesStatus({selectedModel}){
         </div>
       </div>; })}
     </div>
+  </div>;
+}
+
+// Settings → System → Health: the same checks as the weekly WhatsApp report, live, any time.
+function SystemHealthPanel(){
+  const [d,setD]=useState(null); const [err,setErr]=useState(""); const [ai,setAi]=useState(null); const [busy,setBusy]=useState(""); const [area,setArea]=useState("all");
+  const load=()=>{ setD(null); setErr(""); fetch("/system-health.php").then(r=>r.json()).then(j=>{ if(j.error) setErr(j.error); else setD(j); }).catch(()=>setErr("Couldn't run the checks.")); };
+  useEffect(load,[]);
+  const run=async(action)=>{ if(action==="send"&&!window.confirm("Send this health report to the admins on WhatsApp?")) return; setBusy(action);
+    try{ const r=await fetch("/system-health.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action})}); const j=await r.json();
+      if(j.error) setErr(j.error); else { setAi(j.suggestions||"(Pro couldn't write suggestions this time)"); setD(x=>({...(x||{}),issues:j.issues,checked_at:new Date().toTimeString().slice(0,5)})); if(action==="send") alert(`Sent to ${j.sent} admin${j.sent===1?"":"s"}.`); } }
+    catch(_){ setErr("Connection problem"); } setBusy(""); };
+  const issues=d?.issues||[]; const areas=[...new Set(issues.map(i=>i.area))];
+  const cnt=k=>issues.filter(i=>i.severity===k).length;
+  const score=Math.max(0,10-cnt("high")*2-cnt("medium")-Math.floor(cnt("low")/2));
+  const tone={high:["#FDE8E5","#E11900","High"],medium:["#FFF3D9","#B7791F","Medium"],low:["var(--surface2)","var(--text2)","Low"]};
+  const card={background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:20};
+  const btn=(primary)=>({padding:"9px 16px",borderRadius:"var(--rs)",border:primary?"none":"1px solid var(--border)",background:primary?"var(--text)":"var(--surface)",color:primary?"var(--bg)":"var(--text)",fontWeight:600,fontSize:13,cursor:"pointer"});
+  const shown=issues.filter(i=>area==="all"||i.area===area);
+  return <div style={{display:"flex",flexDirection:"column",gap:16}}>
+    <div style={{...card,display:"flex",alignItems:"center",gap:20,flexWrap:"wrap"}}>
+      <div style={{width:76,height:76,borderRadius:"50%",border:`6px solid ${!d?"var(--border)":score>=8?"#05944F":score>=5?"#FFC043":"#E11900"}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:24,fontWeight:700,flexShrink:0}}>{d?score:"…"}</div>
+      <div style={{flex:1,minWidth:220}}>
+        <p className="nb-keep" style={{fontSize:22,fontWeight:700,margin:0,letterSpacing:"-0.02em"}}>System health</p>
+        <p style={{fontSize:13,color:"var(--text2)",margin:"3px 0 0"}}>{!d?"Running the checks…":issues.length?`${cnt("high")} high · ${cnt("medium")} medium · ${cnt("low")} low — checked ${d.checked_at}`:"No problems found."}</p>
+        <p style={{fontSize:12,color:"var(--text3)",margin:"3px 0 0"}}>The same checks Pro sends you every Sunday at 10:00 on WhatsApp.{d?.last_weekly?` Last weekly report: ${String(d.last_weekly.created_at).slice(0,16)}.`:""}</p>
+      </div>
+      <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+        <button onClick={load} style={btn(false)}>Check again</button>
+        <button onClick={()=>run("suggest")} disabled={!!busy} style={btn(false)}>{busy==="suggest"?"Pro is thinking…":"Ask Pro for ideas"}</button>
+        <button onClick={()=>run("send")} disabled={!!busy} style={btn(true)}>{busy==="send"?"Sending…":"Send to WhatsApp"}</button>
+      </div>
+    </div>
+    {err&&<p style={{fontSize:13,color:"#E11900"}}>{err}</p>}
+    {ai&&<div style={card}><p style={{fontWeight:700,fontSize:16,margin:"0 0 8px"}}>Pro's take</p><p dir="auto" style={{fontSize:13.5,lineHeight:1.7,whiteSpace:"pre-wrap",margin:0}}>{ai}</p></div>}
+    {areas.length>1&&<div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{["all",...areas].map(a=><button key={a} onClick={()=>setArea(a)} style={{padding:"6px 14px",borderRadius:99,border:"1px solid var(--border)",background:area===a?"var(--text)":"var(--surface)",color:area===a?"var(--bg)":"var(--text2)",fontWeight:600,fontSize:12.5,cursor:"pointer"}}>{a==="all"?`All (${issues.length})`:`${a} (${issues.filter(i=>i.area===a).length})`}</button>)}</div>}
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,420px),1fr))",gap:12}}>
+      {shown.map((i,k)=>{ const [bg,fg,lbl]=tone[i.severity]||tone.low; return <div key={k} style={{...card,padding:16,display:"flex",flexDirection:"column",gap:8}}>
+        <div style={{display:"flex",alignItems:"center",gap:8}}><span style={{fontSize:11,fontWeight:700,padding:"3px 9px",borderRadius:99,background:bg,color:fg}}>{lbl}</span><span style={{fontSize:12,fontWeight:600,color:"var(--text3)"}}>{i.area}</span></div>
+        <p style={{fontSize:13.5,fontWeight:600,lineHeight:1.5,margin:0}}>{i.text}</p>
+        <p style={{fontSize:12.5,color:"var(--text2)",lineHeight:1.5,margin:0}}><b>Fix:</b> {i.fix}</p>
+      </div>; })}
+    </div>
+    {d&&!issues.length&&<div style={{...card,textAlign:"center",color:"var(--text2)"}}>Everything checked out — no data or system problems found.</div>}
   </div>;
 }
 
