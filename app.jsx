@@ -22639,7 +22639,7 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
             <p style={{fontSize:11,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:8}}>AI Team</p>
             {(()=>{ let agentsCfg=appSettings?.ai_agents; if(typeof agentsCfg==="string"){try{agentsCfg=JSON.parse(agentsCfg);}catch(e){agentsCfg={};}} agentsCfg=agentsCfg||{};
             return AI_AGENT_DEFS.map(a=>{
-              const avatarUrl = agentsCfg[a.id]?.avatar_url;
+              const avatarUrl = agentsCfg[a.id]?.avatar_url || sfAgentDefaultPic(a.id);
               return (
               <div key={a.id} onClick={()=>setViewingAgent(a)} data-clickable style={{background:"var(--surface)",borderRadius:12,padding:"14px 18px",display:"flex",alignItems:"center",gap:14,border:`1px solid ${a.color}55`,marginBottom:8,cursor:"pointer"}}>
                 <div style={{width:40,height:40,borderRadius:"50%",background:a.color,display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontWeight:700,fontSize:15,flexShrink:0,overflow:"hidden"}}>
@@ -46474,7 +46474,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
             if(!(currentUser?.role==="admin" || currentUser?.role==="account_director")) return null;
             return AI_AGENT_DEFS.map(sara=>{
             let agentsCfg=appSettings?.ai_agents; if(typeof agentsCfg==="string"){try{agentsCfg=JSON.parse(agentsCfg);}catch(e){agentsCfg={};}}
-            const avatarUrl = (agentsCfg||{})[sara?.id]?.avatar_url;
+            const avatarUrl = (agentsCfg||{})[sara?.id]?.avatar_url || sfAgentDefaultPic(sara?.id);
             // Filter by the real run start time, not the naive performed_at
             // column (needs parseSqlUtc to be trustworthy at all). Compared
             // as a UTC calendar day to match dateStr's own convention above
