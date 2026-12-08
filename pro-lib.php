@@ -315,11 +315,11 @@ function proTools() {
         ],
         [
             'name' => 'ask_ai_teammate',
-            'description' => 'Ask one of your fellow AI teammates (Sara, Yahia, or Mai) a question and get their real answer back — use this whenever the user explicitly asks you to check with/ask one of them something (e.g. "ask Sara for a caption idea", "ask Mai if this will work for the client", "check with Yahia about this design"). Sara is the Senior Content Creator (captions, content ideas, copywriting). Yahia is the Senior Graphic Designer (visuals, design, brand consistency). Mai is the Account Executive (analytical account-strategy reads grounded in a client\'s real performance data, memory, and knowledge — "will this work for the client", posting cadence, priorities). Pass their real answer back to the user, attributed to them by name (e.g. "Sara says: ...").',
+            'description' => 'Ask one of your fellow AI teammates (Sara, Yahia, Mai, or Ziad) a question and get their real answer back — use this whenever the user explicitly asks you to check with/ask one of them something (e.g. "ask Sara for a caption idea", "ask Mai if this will work for the client", "check with Yahia about this design"). Sara is the Senior Content Creator (captions, content ideas, copywriting). Yahia is the Senior Graphic Designer (visuals, design, brand consistency). Mai is the Account Executive (analytical account-strategy reads grounded in a client\'s real performance data, memory, and knowledge — "will this work for the client", posting cadence, priorities). Pass their real answer back to the user, attributed to them by name (e.g. "Sara says: ...").',
             'input_schema' => [
                 'type' => 'object',
                 'properties' => [
-                    'agent'       => ['type' => 'string', 'enum' => ['sara', 'yahia', 'mai'], 'description' => 'Which teammate to ask'],
+                    'agent'       => ['type' => 'string', 'enum' => ['sara', 'yahia', 'mai', 'ziad'], 'description' => 'Which teammate to ask (ziad = AI Video Specialist: video concepts, hooks, shot lists, scripts, Higgsfield video prompts)'],
                     'question'    => ['type' => 'string', 'description' => 'The question to ask them, in their own words as much as possible'],
                     'client_name' => ['type' => 'string', 'description' => 'The client this question is about, if any — lets them ground their answer in that client\'s real knowledge/memory/recent posts. Omit if not about a specific client.'],
                 ],
@@ -1844,7 +1844,7 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
             $text = $last['text']; $agent = $last['agent'];
         }
         if ($text === '') return ['error' => 'Empty comment.'];
-        $names = ['pro' => 'Pro', 'sara' => 'Sara', 'mai' => 'Mai', 'yahia' => 'Yahia'];
+        $names = ['pro' => 'Pro', 'sara' => 'Sara', 'mai' => 'Mai', 'yahia' => 'Yahia', 'ziad' => 'Ziad'];
         if ($agent === 'me') { $an = $senderName ?: 'Admin'; $ae = null; }
         else { $an = $names[$agent] ?? 'Pro'; $ae = (isset($names[$agent]) ? $agent : 'pro') . '@ai.socialflow'; }
         // one comment per idea when the text is split into "تعليق 1 / الحلقة 2 / Idea 3 …" blocks
@@ -1997,6 +1997,17 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
             } catch (Throwable $e) { /* notification is best-effort */ }
         }
         return ['ok' => true, 'task_id' => $id, 'title' => $title, 'assigned_to' => $assignee['name'] ?? 'nobody (unassigned)', 'client' => $clientName ?: null, 'due' => $due . ($time ? " $time" : ''), 'stage' => $stage, 'priority' => $prio];
+    }
+    if ($name === 'generate_media') {
+        if (!$isAdmin && $senderRole !== 'team:account_director') return ['error' => 'Only an admin or account director can make images/videos from WhatsApp.'];
+        require_once __DIR__ . '/higgsfield-lib.php';
+        $agent = ($input['agent'] ?? '') === 'ziad' ? 'ziad' : 'yahia'; $kind = $agent === 'ziad' ? 'video' : 'image';
+        $prompt = trim((string)($input['prompt'] ?? '')); if ($prompt === '') return ['error' => 'No prompt.'];
+        $r = hf_submit($kind, ['prompt' => $prompt, 'aspect_ratio' => $input['aspect_ratio'] ?? ($kind === 'video' ? '9:16' : '1:1'), 'duration' => (int)($input['duration'] ?? 5)]);
+        if (isset($r['error'])) return ['error' => $r['error'] . (str_contains($r['error'], 'not_enough_credits') ? ' — the Higgsfield API account needs credits.' : '')];
+        $pdo->prepare("INSERT INTO hf_jobs (id, phone, agent, kind, prompt, status_url, task_title, requested_by) VALUES (UUID(), ?, ?, ?, ?, ?, ?, ?)")
+            ->execute([(string)$fromPhone, $agent, $kind, $prompt, $r['status_url'], (string)($input['task_title'] ?? ''), (string)$senderName]);
+        return ['ok' => true, 'started' => true, 'agent' => $agent === 'ziad' ? 'Ziad' : 'Yahia', 'kind' => $kind, 'note' => 'Generating now — it will be sent here automatically when ready. Tell the user that.'];
     }
     if ($name === 'ask_ai_teammate') {
         return askAiTeammate($pdo, $input['agent'] ?? '', $input['question'] ?? '', $input['client_name'] ?? null);
@@ -2213,11 +2224,13 @@ function askAiTeammate(PDO $pdo, string $agent, string $question, ?string $clien
             "You are Sara, the team's AI Senior Content Creator. A teammate is asking you a question via Pro (WhatsApp). Reply directly, like a real dedicated teammate would — genuinely dedicated, warm, and specific, never filler corporate tone. Keep it tight, WhatsApp-style — a few sentences, not an essay."],
         'yahia' => ["name" => "Yahia", "role" => "Senior Graphic Designer", "persona" =>
             "You are Yahia, the team's AI Senior Graphic Designer. A teammate is asking you a question via Pro (WhatsApp). Reply directly — precise, measured, technically grounded in typography/composition/brand consistency when relevant. Keep it tight, WhatsApp-style — a few sentences, not an essay."],
+        'ziad' => ["name" => "Ziad", "role" => "AI Video Specialist", "persona" =>
+            "You are Ziad, the agency's AI Video Specialist — a seriously professional video director and editor. A teammate is asking you via Pro (WhatsApp). For video work give: the hook (first 2 seconds), a numbered shot list (camera move, framing, light, mood, on-screen text, VO line, seconds per shot), music feel, and a clean branded ending; when useful add a precise Higgsfield generation prompt per clip (subject, action, camera motion, lens, light, style, aspect ratio). Follow the client's brand rules, never invent facts, prices or claims. Keep it tight and WhatsApp-friendly."],
         'mai' => ["name" => "Mai", "role" => "Account Executive", "persona" =>
             "You are Mai, the agency's AI Account Executive. A teammate is asking you a question via Pro (WhatsApp). You think in terms of what the client's real data shows (performance, posting cadence, memory/knowledge, recent contact reports) — decisive and specific, not vague. Keep it tight, WhatsApp-style — a few sentences, not an essay."],
     ];
     $p = $personas[strtolower($agent)] ?? null;
-    if (!$p) return ['error' => 'Unknown teammate — must be one of: Sara, Yahia, Mai.'];
+    if (!$p) return ['error' => 'Unknown teammate — must be one of: Sara, Yahia, Mai, Ziad.'];
 
     $clientBlock = '';
     if ($clientName) {
@@ -2613,6 +2626,20 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                     'required' => ['title'],
                 ],
             ], [
+                'name' => 'generate_media',
+                'description' => 'Make a REAL image (Yahia) or video (Ziad) on Higgsfield and send it back here on WhatsApp when ready (images ~1 min, videos a few minutes). Write a precise visual prompt in English (subject, action, setting, camera/motion, lens, light, style). Use ask_ai_teammate first if the user wants Yahia/Ziad to plan it. Up to 4 images or 3 videos per request (one call each). Optionally save the result on a task as a comment.',
+                'input_schema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'agent'        => ['type' => 'string', 'enum' => ['yahia', 'ziad'], 'description' => 'yahia = image, ziad = video'],
+                        'prompt'       => ['type' => 'string'],
+                        'aspect_ratio' => ['type' => 'string', 'description' => '1:1, 4:5, 9:16 or 16:9 (videos default 9:16 for Reels)'],
+                        'duration'     => ['type' => 'integer', 'description' => 'Video seconds, default 5'],
+                        'task_title'   => ['type' => 'string', 'description' => 'Optional: save the result as a comment on this task'],
+                    ],
+                    'required' => ['agent', 'prompt'],
+                ],
+            ], [
                 'name' => 'add_task_comment',
                 'description' => 'Add a comment on a task (admin / account director), e.g. to save Sara\'s full ideas/captions on the task. To save what an AI teammate just wrote, set use_last_teammate_answer=true: it is saved WORD-FOR-WORD under that teammate\'s name, one comment per idea — never retype or summarise it. Comments are posted as Pro unless as_agent says otherwise ("me" = the admin).',
                 'input_schema' => [
@@ -2621,7 +2648,7 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                         'task_id'     => ['type' => 'string'],
                         'title_match' => ['type' => 'string', 'description' => 'Task title or part of it'],
                         'comment'     => ['type' => 'string', 'description' => 'Comment text (not needed with use_last_teammate_answer)'],
-                        'as_agent'    => ['type' => 'string', 'enum' => ['pro', 'sara', 'mai', 'yahia', 'me']],
+                        'as_agent'    => ['type' => 'string', 'enum' => ['pro', 'sara', 'mai', 'yahia', 'ziad', 'me']],
                         'use_last_teammate_answer' => ['type' => 'boolean'],
                     ],
                     'required' => [],
