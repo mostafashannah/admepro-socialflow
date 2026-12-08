@@ -50314,7 +50314,7 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
       {key:"my_performance", label:"My Performance", ico:Icons.trendUp},
       ...((()=>{ const c=pointsConfig(pointsBridge.appSettings); const me=(pointsBridge.team||[]).find(t=>t.email===pointsBridge.currentUser?.email); return pointsBridge.currentUser?.role==="admin" || (c.enabled && pointsEligible(me,c)); })()?[{key:"rewards", label:"Rewards & Points", ico:Icons.award}]:[]),
     ]}]),
-    ...(canViewClientsNav ? [{ group: "CLIENTS", icon: Icons.clients, items: [
+    ...(canViewClientsNav ? [{ group: "CLIENTS", icon: Icons.building, items: [
       {key:"clients", label:"Clients", ico:Icons.building},
       {key:"projects", label:"Projects", ico:Icons.projects},
       {key:"tasks", label:"All Posts & Tasks", ico:Icons.tasks},
