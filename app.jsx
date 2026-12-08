@@ -38451,14 +38451,14 @@ function AgentCard({def, cfg, models, onSave, logs, onBackfill, backfillRunning}
   // the actual count even when there are more (e.g. 21) logged runs.
   const agentLogs = allAgentLogs.slice(0,15);
   return (
-    <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>
-      <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:4}}>
-        <label style={{width:34,height:34,borderRadius:"50%",background:def.color,flexShrink:0,cursor:"pointer",overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontWeight:700,fontSize:13,position:"relative"}} title="Click to upload a photo">
+    <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,padding:22}}>
+      <div style={{display:"flex",alignItems:"center",gap:14,marginBottom:8}}>
+        <label style={{width:56,height:56,borderRadius:"50%",background:def.color,flexShrink:0,cursor:"pointer",overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontWeight:700,fontSize:13,position:"relative"}} title="Click to upload a photo">
           {(avatarUrl||sfAgentDefaultPic(def.id))?<img src={avatarUrl||sfAgentDefaultPic(def.id)} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:def.name[0]}
           {uploadingAvatar&&<div style={{position:"absolute",inset:0,background:"rgba(0,0,0,0.5)",display:"flex",alignItems:"center",justifyContent:"center"}}><Spinner size={14}/></div>}
           <input type="file" accept="image/*" hidden disabled={uploadingAvatar} onChange={e=>{if(e.target.files[0]) handleAvatarUpload(e.target.files[0]); e.target.value="";}}/>
         </label>
-        <p style={{fontWeight:800,fontSize:14}}>{def.name}</p>
+        <p style={{fontWeight:800,fontSize:17}}>{def.name}</p>
         <span style={{marginLeft:"auto",fontSize:10,fontWeight:700,padding:"2px 8px",borderRadius:99,background:"var(--surface2)",border:"1px solid var(--border2)",color:"var(--text3)"}}>Reports to Pro</span>
       </div>
       <p style={{fontSize:12,color:"var(--text3)",marginBottom:14}}>{def.description}</p>
@@ -38472,11 +38472,17 @@ function AgentCard({def, cfg, models, onSave, logs, onBackfill, backfillRunning}
           <input type="checkbox" checked={higgs} onChange={e=>setHiggs(e.target.checked)}/> Allowed to generate
         </label>
       </div>}
-      <Field label="Primary Model">
-        <select value={model} onChange={e=>setModel(e.target.value)} style={inputSt}>
-          {models.map(m=><option key={m.id} value={m.id}>{m.name} — {m.tier}</option>)}
-        </select>
-      </Field>
+      <p style={{fontSize:12.5,fontWeight:700,color:"var(--text2)",margin:"0 0 8px"}}>Model</p>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,230px),1fr))",gap:10}}>
+        {models.map(m=>(
+          <div key={m.id} onClick={()=>setModel(m.id)} style={{padding:"12px 14px",borderRadius:12,border:`2px solid ${model===m.id?def.color:"var(--border)"}`,background:model===m.id?def.color+"14":"var(--surface2)",cursor:"pointer",display:"flex",alignItems:"center",gap:12,transition:"all 0.15s"}}>
+            <div style={{width:18,height:18,borderRadius:"50%",border:`2px solid ${model===m.id?def.color:"var(--border2)"}`,background:model===m.id?def.color:"transparent",flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center"}}>{model===m.id&&<div style={{width:7,height:7,borderRadius:"50%",background:"#fff"}}/>}</div>
+            <div style={{flex:1,minWidth:0}}>
+              <p style={{fontWeight:700,fontSize:13,margin:0}}>{m.name}</p>
+              <p style={{fontSize:11,color:"var(--text3)",margin:"2px 0 0"}}>{m.tier} · ${m.input}/${m.output} per 1M</p>
+            </div>
+          </div>))}
+      </div>
       <div style={{marginTop:10}}>
         <Field label="Secondary Model" hint="Used automatically if the primary model is overloaded/rate-limited (429/503/529).">
           <select value={fallbackModel} onChange={e=>setFallbackModel(e.target.value)} style={inputSt}>
@@ -38662,7 +38668,7 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
   const panel={background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,padding:22};
   const tabBtn=(k,l)=><button key={k} onClick={()=>setAiTab(k)} style={{padding:"8px 16px",borderRadius:99,border:"1px solid "+(aiTab===k?"var(--text)":"var(--border)"),background:aiTab===k?"var(--text)":"transparent",color:aiTab===k?"var(--bg)":"var(--text2)",fontWeight:700,fontSize:13,cursor:"pointer"}}>{l}</button>;
   return (
-    <div style={{display:"flex",flexDirection:"column",gap:18,maxWidth:"min(1320px,100%)",width:"100%"}}>
+    <div style={{display:"flex",flexDirection:"column",gap:18,width:"100%"}}>
       {/* HEADER */}
       <div style={{...panel,display:"flex",alignItems:"center",gap:18,flexWrap:"wrap",padding:"20px 22px"}}>
         <div style={{display:"flex"}}>{roster.filter(r=>r.photo).slice(0,8).map((r,i)=><img key={r.id} src={r.photo} alt="" title={r.name} style={{width:42,height:42,borderRadius:"50%",objectFit:"cover",border:"3px solid var(--surface)",marginLeft:i?-12:0,background:r.color}}/>)}</div>
