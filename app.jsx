@@ -4610,6 +4610,7 @@ function commentAvatarUrl(comment, team) {
   if(email==="yahia@ai.socialflow") return agentsCfg?.graphic_designer?.avatar_url||sfAgentDefaultPic("graphic_designer");
   if(email==="mai@ai.socialflow") return agentsCfg?.account_executive?.avatar_url||sfAgentDefaultPic("account_executive");
   if(email==="nour@ai.socialflow") return agentsCfg?.seo_agent?.avatar_url||sfAgentDefaultPic("seo_agent");
+  if(email==="ziad@ai.socialflow") return agentsCfg?.video_agent?.avatar_url||sfAgentDefaultPic("graphic_designer");
   if(email==="karim@ai.socialflow") return agentsCfg?.sales_agent?.avatar_url||sfAgentDefaultPic("sales_agent");
   if(email==="adam@ai.socialflow") return agentsCfg?.dev_agent?.avatar_url||sfAgentDefaultPic("dev_agent");
   const member = (team||[]).find(m=>m.email===email) || (team||[]).find(m=>m.name===comment.author_name);
@@ -5529,7 +5530,8 @@ function MentionInput({value, onChange, team, placeholder, rows}) {
     {name:"Sara", email:"sara@ai.socialflow", role:"AI", avatar_url:agentsCfg?.content_creator?.avatar_url||""},
     {name:"Pro", email:"pro@ai.socialflow", role:"AI", avatar_url:agentsCfg?.pro?.avatar_url||""},
     {name:"Yahia", email:"yahia@ai.socialflow", role:"AI", avatar_url:agentsCfg?.graphic_designer?.avatar_url||""},
-    {name:"Mai", email:"mai@ai.socialflow", role:"AI", avatar_url:agentsCfg?.account_executive?.avatar_url||""}];
+    {name:"Mai", email:"mai@ai.socialflow", role:"AI", avatar_url:agentsCfg?.account_executive?.avatar_url||""},
+    {name:"Ziad", email:"ziad@ai.socialflow", role:"AI", avatar_url:agentsCfg?.video_agent?.avatar_url||""}];
   const filtered = showDropdown
     ? mentionable.filter(m => m.name && (m.name.toLowerCase().includes(mentionQuery.toLowerCase()) || toUsername(m.name).includes(toUsername(mentionQuery)))).slice(0,6)
     : [];
@@ -60370,7 +60372,11 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
     }
     // @Yahia — design-focused reply, same pattern as Sara's.
     if(/@yahia\b/i.test(content) && post) {
-      replyYahiaInComment(post, project, content, user);
+      replyCreativeInComment("yahia", post, project, content, user);
+    }
+    // @Ziad — AI Video Specialist: plans and makes videos for this task.
+    if(/@(ziad|زياد)/i.test(content) && post) {
+      replyCreativeInComment("ziad", post, project, content, user);
     }
     // @Mai — analytical/account-strategy read, grounded in that client's
     // real knowledge/memory + recent post results.
@@ -60578,6 +60584,51 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
   // Yahia replying to a direct @mention — same shape as Sara's, but
   // design-focused: task + client design/brand context, no stage/assign
   // actions of his own (he only ever hands decisions to Pro).
+  // @Yahia / @Ziad on a task card: they read EVERYTHING on the task (brief, caption, script, text on visual, notes,
+  // the thread, its attached images), study the client's latest visuals, reply in the thread, and — when asked to
+  // make something — generate it on Higgsfield and attach it to the task's design assets.
+  const replyCreativeInComment = async (who, post, project, triggerContent, user) => {
+    const isZ = who==="ziad", name = isZ?"Ziad":"Yahia", email = who+"@ai.socialflow";
+    const say = (text)=>{ const payload={post_id:post.id, content:text, author_name:name, author_email:email, type:"ai_reply", audience:"internal"};
+      const local={...payload,id:uid(),created_date:new Date().toISOString()}; setData(d=>({...d,comments:[...d.comments,local]}));
+      ce("Comment",[payload]).then(res=>{ const real=res.entities?.[0]; if(real?.id) setData(d=>({...d,comments:d.comments.map(c=>c.id===local.id?{...c,...real}:c)})); }).catch(()=>{}); };
+    try{
+      const parse=v=>Array.isArray(v)?v:(()=>{try{return JSON.parse(v||"[]")}catch(_){return []}})();
+      const thread=(data.comments||[]).filter(c=>c.post_id===post.id).sort((a,b)=>new Date(a.created_date)-new Date(b.created_date)).slice(-15)
+        .map(c=>`${c.author_name||"?"}: ${(c.content||"").slice(0,800)}${c.file_url?` [attachment: ${c.file_name||c.file_url}]`:""}`).join("\n");
+      const f=(k,l)=>post[k]?`${l}: ${typeof post[k]==="string"?post[k]:JSON.stringify(post[k])}\n`:"";
+      const taskBlock=`TASK: "${post.title}"\nProject: ${project?.title||post.project_name||"-"} | Client: ${post.client_name||"-"}\nStage: ${post.stage||"-"} | Platforms: ${[].concat(parse(post.platforms).length?parse(post.platforms):post.platform||[]).join(", ")||"-"} | Type: ${post.post_type||"-"}\nDue: ${post.due_date||post.scheduled_date||"-"} ${post.due_time||""}\n`
+        +f("description","Description")+f("brief","Brief")+f("caption","Caption")+f("text_on_visual","Text on visual")+f("reel_hook","Reel hook")+f("reel_script","Reel script")+f("reel_cta","Reel CTA")
+        +f("carousel_cover","Carousel cover")+f("carousel_slides","Carousel slides")+f("music_direction","Music direction")+f("tov_used","Tone of voice")+f("content_language","Language")+f("notes","Notes");
+      const sysP=(isZ?ZIAD_PERSONA:(typeof YAHIA_PERSONA!=="undefined"?YAHIA_PERSONA:"You are Yahia, the agency's AI Senior Graphic Designer.").split("\n\nKeep it tight")[0]+YAHIA_IMAGE_RULE)
+        +"\n\n"+clientBrainBlock(post.client_id, post.client_name, `${post.title||""} ${post.description||""}`)
+        +`\n\nYou were @mentioned in this task's comment thread by ${user?.name||"a teammate"}. Reply addressed to them, in the thread's language. Use EVERYTHING in the task (brief, caption, script, text on visual, notes, thread, attached images) and the client's latest visuals. Only add generation blocks when they actually ask you to make/generate/create the ${isZ?"video":"image"}s; for questions or feedback just answer.`;
+      // this task's own attached images + the client's latest work
+      const own=[]; for(const a of [...parse(post.design_assets), ...parse(post.design_urls).map(u=>typeof u==="string"?{url:u}:u)]){ const u=a?.url||a?.file_url; if(u && ((a.type||"").startsWith("image")||/\.(jpe?g|png|webp)(\?|$)/i.test(u)) && own.length<3) own.push(u); }
+      const ownBlocks=[]; for(const u of own){ try{ const r=await fetch(u,{credentials:"include"}); const b=await r.blob(); if(!r.ok||b.size>3.5e6||!/^image\/(jpeg|png|webp|gif)$/.test(b.type)) continue;
+        const d64=await new Promise(res=>{const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b);}); ownBlocks.push({type:"text",text:"Image attached to THIS task:"},{type:"image",source:{type:"base64",media_type:b.type,data:d64}}); }catch(_){} }
+      const ref=post.client_id?await clientVisualRefs((data.posts||[]).filter(p=>p.id!==post.id), post.client_id, 5):{blocks:[],vidText:""};
+      const content=[{type:"text",text:taskBlock},...ownBlocks,...(ref.blocks.length?[{type:"text",text:`${post.client_name||"The client"}'s latest visuals — match this look, palette, typography and theme:`},...ref.blocks]:[]),
+        ...(ref.vidText?[{type:"text",text:ref.vidText}]:[]),{type:"text",text:`RECENT THREAD:\n${thread||"(none)"}\n\n${user?.name||"A teammate"} just wrote: "${triggerContent}"`}];
+      const {d}=await callProModel(m=>({model:m,max_tokens:6000,system:sysP,messages:[{role:"user",content}]}), getAIPrefs());
+      let out=(d.content||[]).map(b=>b.text||"").join("").trim();
+      const jobs=[]; out=out.replace(/\[GENERATE_(IMAGE|VIDEO):(\{[\s\S]*?\})\]/g,(m0,k,j)=>{ try{ jobs.push({kind:k.toLowerCase(),spec:JSON.parse(j)}); }catch(_){} return ""; }).trim();
+      say(out||"On it.");
+      const lim=jobs.slice(0,isZ?3:4);
+      for(const [ix,job] of lim.entries()){
+        try{
+          const url=job.kind==="video"
+            ? await higgsGenerate("video",{prompt:job.spec.prompt,aspect_ratio:job.spec.aspect_ratio||"9:16",duration:job.spec.duration||5},{pollMs:6000,maxPolls:300})
+            : await higgsGenerate("image",{prompt:job.spec.prompt,aspect_ratio:job.spec.aspect_ratio||"1:1"});
+          const asset={name:`${name} ${job.kind} ${ix+1} (Higgsfield)`, type:job.kind, url, uploaded_at:new Date().toISOString(), ai_prompt:job.spec.prompt, by:name};
+          let next=null; setData(dd=>({...dd,posts:dd.posts.map(p=>{ if(p.id!==post.id) return p; next=[...parse(p.design_assets),asset]; return {...p,design_assets:next}; })}));
+          setTimeout(()=>{ if(next) ue("Post", post.id, {design_assets:next}).catch(()=>{}); },0);
+          say(`${job.kind==="video"?"Video":"Image"} ${ix+1}/${lim.length} is ready and added to this task's design assets:\n${url}`);
+        }catch(e){ say(`Couldn't make ${job.kind} ${ix+1}: ${e.message}`); }
+      }
+    }catch(e){ say(`Sorry, I couldn't finish that (${e.message||"error"}). Try again.`); }
+  };
+
   const replyYahiaInComment = async (post, project, triggerContent, user, isHandoff=false) => {
     try {
       const thread = (data.comments||[]).filter(c=>c.post_id===post.id)
