@@ -4582,7 +4582,7 @@ const SF_AGENT_REAL_PHOTO={
   pro:"https://d8j0ntlcm91z4.cloudfront.net/user_3ETQin5fZ5ErcPk0u7wXS311rcH/hf_20261203_102736_4a4c3402-ebe8-4655-91f8-08558ce62ba9.png",
   sales_agent:"https://d8j0ntlcm91z4.cloudfront.net/user_3ETQin5fZ5ErcPk0u7wXS311rcH/hf_20261203_102833_9f83de38-191c-43d8-be27-f70a202e2804.png",
   dev_agent:"https://d8j0ntlcm91z4.cloudfront.net/user_3ETQin5fZ5ErcPk0u7wXS311rcH/hf_20261203_102841_866e85d6-0af7-43c9-8ec7-2699c3587063.png",
-  video_agent:"https://d8j0ntlcm91z4.cloudfront.net/user_3ETQin5fZ5ErcPk0u7wXS311rcH/hf_20261208_172921_303eed5b-27d0-40ce-a41e-31b3d3563b23.png"};
+  video_agent:"https://d8j0ntlcm91z4.cloudfront.net/user_3ETQin5fZ5ErcPk0u7wXS311rcH/hf_20261208_173116_7f72e4e6-1e90-4377-98db-3a811cfa71b1.png"};
 function sfAgentDefaultPic(id){ if(SF_AGENT_REAL_PHOTO[id]) return SF_AGENT_REAL_PHOTO[id]; const f=SF_AGENT_DEFAULT_PIC[id]; return f?`/brand/illustrations/agents/${f}.svg`:""; }
 // Higgsfield access per agent (Agents settings). On unless the admin switched it off.
 function agentHiggsAllowed(who){ const id={yahia:"graphic_designer",ziad:"video_agent"}[who]||who; try{ return ((window.__SF_AI_AGENTS||{})[id]||{}).higgsfield!==false; }catch(_){ return true; } }
