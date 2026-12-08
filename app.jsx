@@ -10429,7 +10429,7 @@ function FAB({currentUser,onAddClient,onAddCalendar,onAddTask,onCreateInvoice,on
 
   const items = [
     ...(canManage?[
-      {label:"Add Client",sub:"Create new client folder",ico:Icons.clients,color:"#d90b2c",action:onAddClient,badge:"PRIMARY"},
+      {label:"Add Client",sub:"Create new client folder",ico:Icons.building,color:"#d90b2c",action:onAddClient,badge:"PRIMARY"},
       {label:"New Project",sub:"Launch project with smart scheduling",ico:Icons.projects,color:"#6366f1",action:onAddProject},
       {label:"Add Calendar Plan",sub:"Generate content calendar",ico:Icons.calPlus,color:"#3b82f6",action:onAddCalendar},
       {label:"Add Task",sub:"Design, editing, a report, etc. — not a social post",ico:Icons.taskAdd,color:"#8b5cf6",action:onAddTask},
@@ -55621,7 +55621,7 @@ RULES:
   const QUICK_TILES = [
     {label:"Create a task", ico:Icons.tasks, action:()=>sendMessage("Create a new task")},
     {label:"Plan my calendar", ico:Icons.calendar, action:()=>onAction("add_calendar")},
-    {label:"Add a new client", ico:Icons.clients, action:()=>sendMessage("Add a new client")},
+    {label:"Add a new client", ico:Icons.building, action:()=>sendMessage("Add a new client")},
     {label:"Create an invoice", ico:Icons.invoice, action:()=>sendMessage("Create an invoice")},
     {label:"What's overdue?", ico:Icons.clock, action:()=>sendMessage("What tasks are overdue?")},
   ].filter(t=>{
