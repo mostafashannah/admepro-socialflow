@@ -38650,105 +38650,60 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
     : ((usage.input_tokens||0)/1e6 * selectedModel.input + (usage.output_tokens||0)/1e6 * selectedModel.output).toFixed(4)) : "0.0000";
   const totalCostOpenAI = usageOpenAI ? (usageOpenAI.est_cost||0).toFixed(4) : "0.0000";
 
+  const [aiTab,setAiTab]=useState("team"); const [selAgent,setSelAgent]=useState("pro");
+  const [uploadingProAvatar, setUploadingProAvatar] = useState(false);
+  const handleProAvatarUpload = async (file) => { if(!file) return; setUploadingProAvatar(true);
+    try { const url = await uploadToStorage(file, "ai-agents"); await saveAgent("pro", {...agentsCfg.pro, avatar_url:url}); } catch(e){ alert("Photo upload failed: "+e.message); }
+    setUploadingProAvatar(false); };
+  const roster=[{id:"pro",name:"Pro",role:"AI Supervisor",color:"#d90b2c",photo:agentsCfg.pro?.avatar_url||sfAgentDefaultPic("pro"),model:(MODELS.find(m=>m.id===model)||{}).name},
+    ...AI_AGENT_DEFS.filter(a=>a.id!=="pro").map(a=>{ const [nm,...rest]=a.name.split(" — "); return {id:a.id,name:nm,role:rest.join(" — "),color:a.color,photo:agentsCfg[a.id]?.avatar_url||sfAgentDefaultPic(a.id),model:(MODELS.find(m=>m.id===(agentsCfg[a.id]?.model||DEFAULT_AI_MODEL))||{}).name,higgs:a.id==="graphic_designer"||a.id==="video_agent"?agentsCfg[a.id]?.higgsfield!==false:null}; }),
+    {id:"reply_bot",name:"Bot",role:"DM auto-replies",color:"#0ea5e9",server:true},{id:"cv_screening",name:"CV Screening",role:"Scores applicants",color:"#8b5cf6",server:true}];
+  const sel=roster.find(r=>r.id===selAgent)||roster[0];
+  const panel={background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,padding:22};
+  const tabBtn=(k,l)=><button key={k} onClick={()=>setAiTab(k)} style={{padding:"8px 16px",borderRadius:99,border:"1px solid "+(aiTab===k?"var(--text)":"var(--border)"),background:aiTab===k?"var(--text)":"transparent",color:aiTab===k?"var(--bg)":"var(--text2)",fontWeight:700,fontSize:13,cursor:"pointer"}}>{l}</button>;
   return (
-    <div style={{display:"flex",flexDirection:"column",gap:20,maxWidth:"min(1280px,100%)",width:"100%"}}>
+    <div style={{display:"flex",flexDirection:"column",gap:18,maxWidth:"min(1320px,100%)",width:"100%"}}>
+      {/* HEADER */}
+      <div style={{...panel,display:"flex",alignItems:"center",gap:18,flexWrap:"wrap",padding:"20px 22px"}}>
+        <div style={{display:"flex"}}>{roster.filter(r=>r.photo).slice(0,8).map((r,i)=><img key={r.id} src={r.photo} alt="" title={r.name} style={{width:42,height:42,borderRadius:"50%",objectFit:"cover",border:"3px solid var(--surface)",marginLeft:i?-12:0,background:r.color}}/>)}</div>
+        <div style={{flex:1,minWidth:220}}>
+          <p style={{fontWeight:800,fontSize:18,margin:0}}>Your AI team</p>
+          <p style={{fontSize:12.5,color:"var(--text3)",margin:"3px 0 0"}}>Pro supervises {AI_AGENT_DEFS.length-1} specialists. Pick one to set its model, skills and access.</p>
+        </div>
+        <Btn size="sm" onClick={async()=>{ if(!confirm("Switch all AI agents to Claude Sonnet 5.5?")) return; for(const d of AI_AGENT_DEFS.filter(a=>a.id!=="pro")) { await saveAgent(d.id, {...(agentsCfg[d.id]||{}), model:DEFAULT_AI_MODEL}); } try{ localStorage.setItem("sf_ai_model", DEFAULT_AI_MODEL); }catch(e){} setModel(DEFAULT_AI_MODEL); alert("All agents now use Claude Sonnet 5.5."); }}>Switch all to Sonnet 5.5</Btn>
+      </div>
+      <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{tabBtn("team","Team")}{tabBtn("usage","Usage & cost")}{tabBtn("setup","Connection")}</div>
 
-      {/* The agent crew */}
-      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>
-        <p style={{fontWeight:800,fontSize:14,marginBottom:4}}> Your AI Agents</p>
-        <p style={{fontSize:12,color:"var(--text3)"}}>Pro is the supervisor agent — it chats with the team and oversees the specialists below. Each agent has its own model, skills, and run log.</p>
-        <div style={{display:"flex",alignItems:"center",gap:10,marginTop:14,padding:"12px 14px",background:"var(--surface2)",borderRadius:10,border:"1px solid var(--border)"}}>
-          {(()=>{
-            const [uploadingProAvatar, setUploadingProAvatar] = useState(false);
-            const handleProAvatarUpload = async (file) => {
-              if(!file) return;
-              setUploadingProAvatar(true);
-              try {
-                const url = await uploadToStorage(file, "ai-agents");
-                await saveAgent("pro", {...agentsCfg.pro, avatar_url:url});
-              } catch(e){ alert("Photo upload failed: "+e.message); }
-              setUploadingProAvatar(false);
-            };
-            return (
-              <label style={{width:34,height:34,borderRadius:"50%",background:"#d90b2c",flexShrink:0,cursor:"pointer",overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontWeight:700,fontSize:13,position:"relative"}} title="Click to upload a photo">
-                {agentsCfg.pro?.avatar_url?<img src={agentsCfg.pro.avatar_url} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:"P"}
+      {aiTab==="team"&&<div style={{display:"flex",flexWrap:"wrap",gap:16,alignItems:"flex-start"}}>
+        {/* ROSTER */}
+        <div style={{...panel,padding:10,display:"flex",flexDirection:"column",gap:4,flex:"1 1 280px",maxWidth:"100%",position:"sticky",top:12}}>
+          {roster.map(r=><button key={r.id} onClick={()=>setSelAgent(r.id)} style={{display:"flex",alignItems:"center",gap:12,padding:"10px 12px",borderRadius:12,border:"1px solid "+(sel.id===r.id?"var(--border2)":"transparent"),background:sel.id===r.id?"var(--surface2)":"transparent",cursor:"pointer",textAlign:"left",color:"var(--text)"}}>
+            {r.photo?<img src={r.photo} alt="" style={{width:40,height:40,borderRadius:"50%",objectFit:"cover",flexShrink:0,background:r.color}}/>:<div style={{width:40,height:40,borderRadius:12,background:r.color+"22",color:r.color,display:"flex",alignItems:"center",justifyContent:"center",fontWeight:800,flexShrink:0}}>{r.name.slice(0,2)}</div>}
+            <div style={{flex:1,minWidth:0}}>
+              <div style={{fontWeight:800,fontSize:13.5}}>{r.name}</div>
+              <div style={{fontSize:11.5,color:"var(--text3)",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{r.role}</div>
+            </div>
+            <div style={{display:"flex",flexDirection:"column",alignItems:"flex-end",gap:3}}>
+              {r.server?<span style={{fontSize:10,fontWeight:700,color:"var(--text3)"}}>Server</span>:<span style={{fontSize:10,fontWeight:700,color:"var(--text3)",whiteSpace:"nowrap"}}>{String(r.model||"").replace("Claude ","")}</span>}
+              {r.higgs!=null&&<span style={{fontSize:9.5,fontWeight:800,padding:"1px 7px",borderRadius:99,background:r.higgs?"#10b98122":"var(--surface2)",color:r.higgs?"#059669":"var(--text3)"}}>Higgsfield {r.higgs?"on":"off"}</span>}
+            </div>
+          </button>)}
+        </div>
+        {/* DETAIL */}
+        <div style={{display:"flex",flexDirection:"column",gap:16,flex:"999 1 520px",minWidth:0}}>
+          {sel.id==="pro"&&<>
+            <div style={{...panel,display:"flex",alignItems:"center",gap:14}}>
+              <label style={{width:56,height:56,borderRadius:"50%",background:"#d90b2c",flexShrink:0,cursor:"pointer",overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontWeight:700,position:"relative"}} title="Click to change the photo">
+                {(agentsCfg.pro?.avatar_url||sfAgentDefaultPic("pro"))?<img src={agentsCfg.pro?.avatar_url||sfAgentDefaultPic("pro")} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:"P"}
                 {uploadingProAvatar&&<div style={{position:"absolute",inset:0,background:"rgba(0,0,0,0.5)",display:"flex",alignItems:"center",justifyContent:"center"}}><Spinner size={14}/></div>}
                 <input type="file" accept="image/*" hidden disabled={uploadingProAvatar} onChange={e=>{if(e.target.files[0]) handleProAvatarUpload(e.target.files[0]); e.target.value="";}}/>
               </label>
-            );
-          })()}
-          <div>
-            <p style={{fontWeight:700,fontSize:13}}>Pro — AI Supervisor</p>
-            <p style={{fontSize:11.5,color:"var(--text3)",marginTop:1}}>Configured by the Model, Speed, and Pro Skills sections below.</p>
-          </div>
-        </div>
-      </div>
-
-      <div style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",padding:"12px 16px",background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14}}>
-        <div style={{flex:1,minWidth:200}}><p style={{fontWeight:700,fontSize:13}}>Use Claude Sonnet 5.5 for every AI agent</p><p style={{fontSize:11.5,color:"var(--text3)",marginTop:2}}>Sets Sara, Yahia, Mai and the other agents — plus Pro on this device — to the newest Sonnet in one click.</p></div>
-        <Btn size="sm" onClick={async()=>{ if(!confirm("Switch all AI agents to Claude Sonnet 5.5?")) return; for(const d of AI_AGENT_DEFS.filter(a=>a.id!=="pro")) { await saveAgent(d.id, {...(agentsCfg[d.id]||{}), model:DEFAULT_AI_MODEL}); } try{ localStorage.setItem("sf_ai_model", DEFAULT_AI_MODEL); }catch(e){} setModel(DEFAULT_AI_MODEL); alert("All agents now use Claude Sonnet 5.5."); }}>Switch all to Sonnet 5.5</Btn>
-      </div>
-
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,420px),1fr))",gap:16,alignItems:"start"}}>
-      {AI_AGENT_DEFS.filter(a=>a.id!=="pro").map(def=>(
-        <AgentCard key={def.id} def={def} cfg={agentsCfg[def.id]} models={MODELS} onSave={saveAgent} logs={activityLogs}
-          onBackfill={def.id==="content_creator"?onBackfillSaraMemory:null} backfillRunning={backfillRunning}/>
-      ))}
-      </div>
-
-      {/* Reply Bot — informational only. It runs server-side (reply-bot-lib.php,
-          triggered by meta-inbox-webhook.php the instant a customer DM comes
-          in) with its own hardcoded model and prompt-building, independent of
-          Pro/Sara's config here — this card just makes it visible, it has no
-          controls that change how the bot actually behaves. Its real behavior
-          is tuned per-client under a client's Reply Bot settings (tone,
-          brain/custom instructions, do's & don'ts). */}
-      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>
-        <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:4}}>
-          <div style={{width:38,height:38,borderRadius:10,background:"#0ea5e922",display:"flex",alignItems:"center",justifyContent:"center",color:"#0ea5e9",fontWeight:800,fontSize:15,flexShrink:0}}>B</div>
-          <div>
-            <p style={{fontWeight:800,fontSize:15}}>Bot</p>
-            <p style={{fontSize:12,color:"var(--text3)"}}>Auto-drafts/sends replies to inbound Instagram, Facebook & WhatsApp DMs</p>
-          </div>
-          <span style={{marginLeft:"auto",fontSize:10,fontWeight:700,color:"var(--text3)",background:"var(--surface2)",border:"1px solid var(--border2)",padding:"3px 10px",borderRadius:99}}>Server-side</span>
-        </div>
-        <p style={{fontSize:12,color:"var(--text2)",marginTop:12,lineHeight:1.5}}>
-          Runs independently of Pro and Sara — triggered directly by an inbound DM webhook, not by anyone opening a chat.
-          Its model is fixed at <code style={{background:"var(--surface2)",padding:"1px 6px",borderRadius:4}}>{DEFAULT_AI_MODEL}</code> and
-          isn't affected by the Model/Speed settings below (those are Pro-only).
-        </p>
-        <p style={{fontSize:12,color:"var(--text2)",marginTop:8,lineHeight:1.5}}>
-          Its actual tone, brand voice, and custom instructions are configured <strong>per client</strong> — open a client → Reply Bot settings — not here, since every client wants it to sound different.
-        </p>
-        <StaticAgentLogSection agentId="reply_bot" logs={activityLogs}/>
-      </div>
-
-      {/* CV Screening — informational only, same reasoning as the Bot card
-          above. Two separate trigger paths, same job: scoring a candidate
-          against a job opening. Neither reads config from here. */}
-      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>
-        <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:4}}>
-          <div style={{width:38,height:38,borderRadius:10,background:"#8b5cf622",display:"flex",alignItems:"center",justifyContent:"center",color:"#8b5cf6",fontWeight:800,fontSize:15,flexShrink:0}}>CV</div>
-          <div>
-            <p style={{fontWeight:800,fontSize:15}}>CV Screening</p>
-            <p style={{fontSize:12,color:"var(--text3)"}}>Scores job applicants against a role's requirements and summarizes their CV</p>
-          </div>
-          <span style={{marginLeft:"auto",fontSize:10,fontWeight:700,color:"var(--text3)",background:"var(--surface2)",border:"1px solid var(--border2)",padding:"3px 10px",borderRadius:99}}>Server-side</span>
-        </div>
-        <p style={{fontSize:12,color:"var(--text2)",marginTop:12,lineHeight:1.5}}>
-          Runs two separate ways, independently of Pro/Sara: instantly when someone applies through the <strong>/careers</strong> page, and via a background inbox-watching cron job when a CV arrives by <strong>email</strong>. Both fixed on <code style={{background:"var(--surface2)",padding:"1px 6px",borderRadius:4}}>claude-sonnet-4-6</code>, not affected by the Model/Speed settings below.
-        </p>
-        <p style={{fontSize:12,color:"var(--text2)",marginTop:8,lineHeight:1.5}}>
-          Manage the actual outcomes under <strong>Recruitment</strong> — each application's AI score/summary, with a manual re-run option.
-        </p>
-        <StaticAgentLogSection agentId="cv_screening" logs={activityLogs}/>
-      </div>
-
-      {/* AI Model Selector (Pro supervisor) */}
+              <div><p style={{fontWeight:800,fontSize:17,margin:0}}>Pro — AI Supervisor</p><p style={{fontSize:12.5,color:"var(--text3)",margin:"3px 0 0"}}>Chats with the team in the app and on WhatsApp, and hands work to the specialists.</p></div>
+            </div>
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>
         <p style={{fontWeight:800,fontSize:14,marginBottom:4}}> Pro's AI Model</p>
         <p style={{fontSize:12,color:"var(--text3)",marginBottom:16}}>Select which Claude model Pro (the supervisor) uses across the application.</p>
-        <div style={{display:"flex",flexDirection:"column",gap:10,marginBottom:16}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,240px),1fr))",gap:10,marginBottom:16}}>
           {MODELS.map(m=>(
             <div key={m.id} onClick={()=>setModel(m.id)} style={{
               padding:"14px 16px",borderRadius:12,border:`2px solid ${model===m.id?"var(--accent)":"var(--border)"}`,
@@ -38788,7 +38743,6 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
         )}
       </div>
 
-      {/* Speed Selector */}
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>
         <p style={{fontWeight:800,fontSize:14,marginBottom:4}}> Response Speed</p>
         <p style={{fontSize:12,color:"var(--text3)",marginBottom:16}}>Tune how fast vs. thorough Pro's replies are, independent of the model above. Click "Save Model Preference" to apply.</p>
@@ -38806,7 +38760,6 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
         </div>
       </div>
 
-      {/* Pro Skills / Custom Instructions */}
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>
         <p style={{fontWeight:800,fontSize:14,marginBottom:4}}> Pro Skills — Custom Instructions</p>
         <p style={{fontSize:12,color:"var(--text3)",marginBottom:14}}>Teach Pro how you want it to behave or format answers — saved company-wide, so every team member's Pro follows these, on any device. For example: "When I ask for a content calendar, always give it to me as a table with columns Date, Platform, Main Topic, Format." or "Always answer in Arabic first, then English." One instruction per line works well, but plain prose is fine too.</p>
@@ -38819,9 +38772,56 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
         </button>
       </div>
 
-      <ApiUsageCard/>
+          </>}
+          {AI_AGENT_DEFS.some(a=>a.id===sel.id&&a.id!=="pro")&&(()=>{ const def=AI_AGENT_DEFS.find(a=>a.id===sel.id); return <AgentCard key={def.id} def={def} cfg={agentsCfg[def.id]} models={MODELS} onSave={saveAgent} logs={activityLogs}
+            onBackfill={def.id==="content_creator"?onBackfillSaraMemory:null} backfillRunning={backfillRunning}/>; })()}
+          {sel.id==="reply_bot"&&<>
+      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>
+        <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:4}}>
+          <div style={{width:38,height:38,borderRadius:10,background:"#0ea5e922",display:"flex",alignItems:"center",justifyContent:"center",color:"#0ea5e9",fontWeight:800,fontSize:15,flexShrink:0}}>B</div>
+          <div>
+            <p style={{fontWeight:800,fontSize:15}}>Bot</p>
+            <p style={{fontSize:12,color:"var(--text3)"}}>Auto-drafts/sends replies to inbound Instagram, Facebook & WhatsApp DMs</p>
+          </div>
+          <span style={{marginLeft:"auto",fontSize:10,fontWeight:700,color:"var(--text3)",background:"var(--surface2)",border:"1px solid var(--border2)",padding:"3px 10px",borderRadius:99}}>Server-side</span>
+        </div>
+        <p style={{fontSize:12,color:"var(--text2)",marginTop:12,lineHeight:1.5}}>
+          Runs independently of Pro and Sara — triggered directly by an inbound DM webhook, not by anyone opening a chat.
+          Its model is fixed at <code style={{background:"var(--surface2)",padding:"1px 6px",borderRadius:4}}>{DEFAULT_AI_MODEL}</code> and
+          isn't affected by the Model/Speed settings below (those are Pro-only).
+        </p>
+        <p style={{fontSize:12,color:"var(--text2)",marginTop:8,lineHeight:1.5}}>
+          Its actual tone, brand voice, and custom instructions are configured <strong>per client</strong> — open a client → Reply Bot settings — not here, since every client wants it to sound different.
+        </p>
+        <StaticAgentLogSection agentId="reply_bot" logs={activityLogs}/>
+      </div>
 
-      {/* API Status */}
+          </>}
+          {sel.id==="cv_screening"&&<>
+      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>
+        <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:4}}>
+          <div style={{width:38,height:38,borderRadius:10,background:"#8b5cf622",display:"flex",alignItems:"center",justifyContent:"center",color:"#8b5cf6",fontWeight:800,fontSize:15,flexShrink:0}}>CV</div>
+          <div>
+            <p style={{fontWeight:800,fontSize:15}}>CV Screening</p>
+            <p style={{fontSize:12,color:"var(--text3)"}}>Scores job applicants against a role's requirements and summarizes their CV</p>
+          </div>
+          <span style={{marginLeft:"auto",fontSize:10,fontWeight:700,color:"var(--text3)",background:"var(--surface2)",border:"1px solid var(--border2)",padding:"3px 10px",borderRadius:99}}>Server-side</span>
+        </div>
+        <p style={{fontSize:12,color:"var(--text2)",marginTop:12,lineHeight:1.5}}>
+          Runs two separate ways, independently of Pro/Sara: instantly when someone applies through the <strong>/careers</strong> page, and via a background inbox-watching cron job when a CV arrives by <strong>email</strong>. Both fixed on <code style={{background:"var(--surface2)",padding:"1px 6px",borderRadius:4}}>claude-sonnet-4-6</code>, not affected by the Model/Speed settings below.
+        </p>
+        <p style={{fontSize:12,color:"var(--text2)",marginTop:8,lineHeight:1.5}}>
+          Manage the actual outcomes under <strong>Recruitment</strong> — each application's AI score/summary, with a manual re-run option.
+        </p>
+        <StaticAgentLogSection agentId="cv_screening" logs={activityLogs}/>
+      </div>
+
+          </>}
+        </div>
+      </div>}
+
+      {aiTab==="usage"&&<ApiUsageCard/>}
+      {aiTab==="setup"&&<>
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>
         <p style={{fontWeight:800,fontSize:14,marginBottom:4}}> API Configuration</p>
         <p style={{fontSize:12,color:"var(--text3)",marginBottom:14}}>The AI proxy routes all requests through the server. Your Anthropic API key is stored in <code style={{background:"var(--surface2)",padding:"1px 5px",borderRadius:4}}>ai-proxy.php</code> on the server.</p>
@@ -38840,6 +38840,7 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
           ))}
         </div>
       </div>
+      </>}
     </div>
   );
 }
