@@ -103,8 +103,9 @@ if ($act === 'still') { $touch(); $pdo->prepare("UPDATE sf_attendance_live SET s
 $askStill = false;
 $stillFrom = (string)cfg($pdo, 'still_from', '18:00');
 if ($row && $row['check_in'] && !$row['check_out'] && $hm >= $stillFrom) {
-    $l = $pdo->prepare("SELECT still_asked_at FROM sf_attendance_live WHERE team_member_id = ? AND work_date = ?"); $l->execute([$me['id'], $today]);
-    $last = $l->fetchColumn(); $askStill = !$last || (time() - strtotime($last)) >= 15 * 60;
+    // gap measured on the DATABASE clock only (PHP and MySQL time zones differ, which made it wait hours instead of 15 min)
+    $l = $pdo->prepare("SELECT still_asked_at IS NULL OR TIMESTAMPDIFF(SECOND, still_asked_at, NOW()) >= 900 FROM sf_attendance_live WHERE team_member_id = ? AND work_date = ?"); $l->execute([$me['id'], $today]);
+    $v = $l->fetchColumn(); $askStill = $v === false || (int)$v === 1;
 }
 out(['enabled' => true, 'workday' => $workday, 'now' => $hm, 'at_office' => $atOffice, 'office_set' => !empty($office['lat']),
      'checked_in' => (bool)($row['check_in'] ?? null), 'check_in' => $row['check_in'] ?? null, 'check_out' => $row['check_out'] ?? null, 'ask_still' => $askStill]);
