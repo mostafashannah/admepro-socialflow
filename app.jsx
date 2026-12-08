@@ -1708,7 +1708,27 @@ const FREEPIK_ENDPOINT = window.location.origin + "/freepik-proxy.php";
 // polls it until status is COMPLETED and a "generated" array of URLs shows
 // up. One helper drives all of them via freepik-proxy.php's generic
 // ?mode=create/?mode=status passthrough.
+// Higgsfield first (images + videos), Magnific/Freepik as the fallback if Higgsfield isn't connected or fails.
+const HIGGS_ENDPOINT = window.location.origin + "/higgsfield-proxy.php";
+const job_limit=(arr)=>arr.some(j=>j.kind==='video')?3:4;
+async function higgsConnected(){ if(window.__sfHiggsOn!==undefined) return window.__sfHiggsOn; try{ const r=await fetch(HIGGS_ENDPOINT+"?mode=ping"); const d=await r.json(); window.__sfHiggsOn=!!d.connected; }catch(_){ window.__sfHiggsOn=false; } return window.__sfHiggsOn; }
+async function higgsGenerate(kind, {prompt, aspect_ratio, image_url, duration}={}, {pollMs=4000, maxPolls=90}={}){
+  const r=await fetch(HIGGS_ENDPOINT+"?mode=create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,prompt,aspect_ratio,image_url,duration})});
+  const d=await r.json(); if(!r.ok||!d.status_url) throw new Error(d.error||"Higgsfield didn't start the job");
+  for(let i=0;i<maxPolls;i++){ await new Promise(z=>setTimeout(z,pollMs));
+    const s=await (await fetch(HIGGS_ENDPOINT+"?mode=status&status_url="+encodeURIComponent(d.status_url))).json();
+    if(s.status==="completed"&&s.url) return s.url; if(s.status==="failed") throw new Error("Higgsfield: "+(s.error||"generation failed")); }
+  throw new Error("Higgsfield timed out — try again");
+}
+const HIGGS_ASPECT={square_1_1:"1:1",traditional_3_4:"3:4",social_story_9_16:"9:16",widescreen_16_9:"16:9",portrait_2_3:"2:3",classic_4_3:"4:3"};
 async function freepikGenerate(endpoint, payload, {pollMs=3000, maxPolls=60} = {}) {
+  if(!/upscal/i.test(String(endpoint)) && await higgsConnected()) {
+    const isVideo=/video|kling|wan|seedance|minimax|pixverse|hailuo/i.test(String(endpoint)) || payload?.duration!=null;
+    try{
+      return await higgsGenerate(isVideo?"video":"image", {prompt:payload?.prompt||"", aspect_ratio:HIGGS_ASPECT[payload?.aspect_ratio]||payload?.aspect_ratio||(isVideo?"9:16":"1:1"),
+        image_url: payload?.image ? (String(payload.image).startsWith("http")?payload.image:`data:image/png;base64,${payload.image}`) : undefined, duration: payload?.duration});
+    }catch(e){ console.warn("[Higgsfield] falling back to Magnific:", e?.message); }
+  }
   const startRes = await fetch(FREEPIK_ENDPOINT+"?mode=create", {
     method:"POST", headers:{"Content-Type":"application/json"},
     body: JSON.stringify({endpoint, payload}),
@@ -51249,6 +51269,14 @@ function ChatMessage({msg, isTyping, onConfirm, onReject, onExecuteAction}) {
           </div>
         )}
 
+        {msg.media&&msg.media.url&&(
+          <div style={{marginTop:8,maxWidth:420}}>
+            {msg.media.type==="video"
+              ? <video src={msg.media.url} controls playsInline style={{width:"100%",borderRadius:12,background:"#000"}}/>
+              : <img src={msg.media.url} alt="" style={{width:"100%",borderRadius:12,display:"block"}}/>}
+            <a href={msg.media.url} target="_blank" rel="noreferrer" style={{fontSize:12,fontWeight:700,color:"var(--text)",textDecoration:"underline"}}>Open / download</a>
+          </div>
+        )}
         {/* Nav/action button */}
         {msg.actionBtn&&(
           <button onClick={()=>onExecuteAction&&onExecuteAction(msg.actionBtn)} style={nbOn()?{padding:"10px 16px",borderRadius:8,fontSize:14,fontWeight:600,background:"#000",color:"#fff",border:"none",cursor:"pointer"}:{
@@ -53661,7 +53689,14 @@ const PRO_AGENTS = {
   yahia: {name:"Yahia", voice:"ash",     color:"#0ea5e9", re:/(^|\s)(يا\s*)?(يحيى|يحيي|yahia|yahya)([\s,،:!?؟]|$)/i},
   nour:  {name:"Nour",  voice:"sage",    color:"#059669", re:/(^|\s)(يا\s*نور|nour\b)/i},
   karim: {name:"Karim", voice:"echo",    color:"#f97316", re:/(^|\s)(يا\s*)?(كريم|karim|kareem)([\s,،:!?؟]|$)/i},
+  ziad:  {name:"Ziad",  voice:"verse",   color:"#e11d48", re:/(^|\s)(يا\s*)?(زياد|ziad|ziyad)([\s,،:!?؟]|$)/i},
 };
+// Ziad — the AI Video Specialist. Thinks like a senior video director/editor; makes videos through Higgsfield.
+const ZIAD_PERSONA = `You are Ziad, the agency's AI Video Specialist — a seriously professional video director and editor. You plan short-form video (Reels, TikTok, Shorts, ads): hook in the first 2 seconds, scene-by-scene shot list (camera move, framing, lighting, mood, on-screen text, VO line, music feel, duration per shot), pacing and cuts, and a clean ending with the brand. You know Higgsfield's cinematic camera moves and write precise, visual generation prompts (subject, action, camera motion, lens, light, style, aspect ratio). You follow the client's brand rules and never invent facts, prices or claims.
+When the user wants an actual video, end your reply with one block per clip to generate (max 3):
+[GENERATE_VIDEO:{"prompt":"…precise visual prompt…","aspect_ratio":"9:16","duration":5,"image_url":"(optional: a reference image link)"}]
+Only emit these blocks when a real video should be made; for planning only, just write the plan.`;
+const YAHIA_IMAGE_RULE = `\n\nWhen the user wants actual images (not just a brief), end your reply with one block per image (max 4):\n[GENERATE_IMAGE:{"prompt":"…precise visual prompt…","aspect_ratio":"1:1|4:5|9:16|16:9"}]\nThe images are made through Higgsfield and shown here.`;
 function ProVoiceMode({messages, typing, onSend, onClose}){
   const [phase,setPhase]=useState("listening"); // listening | thinking | speaking | idle
   const [heard,setHeard]=useState("");
@@ -54534,11 +54569,12 @@ RULES:
           if(r.job) pollJob(gApiFor("sales-agent.php"), r.job, "Karim's prospect research");
         } else {
           // Sara / Yahia / Mai: the agent does the work now and delivers it here.
-          const who=/yahia|design/.test(ag)?"yahia":/mai|account/.test(ag)?"mai":"sara";
-          const persona = who==="yahia" ? (typeof YAHIA_PERSONA!=="undefined"?YAHIA_PERSONA:"You are Yahia, the agency's AI Senior Graphic Designer.")
+          const who=/ziad|video/.test(ag)?"ziad":/yahia|design/.test(ag)?"yahia":/mai|account/.test(ag)?"mai":"sara";
+          const persona = who==="ziad" ? ZIAD_PERSONA
+            : who==="yahia" ? (typeof YAHIA_PERSONA!=="undefined"?YAHIA_PERSONA:"You are Yahia, the agency's AI Senior Graphic Designer.").split("\n\nKeep it tight")[0]+YAHIA_IMAGE_RULE
             : who==="mai" ? "You are Mai, the agency's AI Account Executive. You check client progress, posting pace, approvals and follow-ups, and write clear client-facing or internal updates."
             : (typeof SARA_PERSONA!=="undefined"?SARA_PERSONA:"You are Sara, the agency's AI Senior Content Creator.");
-          const name = who==="yahia"?"Yahia (Design)":who==="mai"?"Mai (Account Executive)":"Sara (Content)";
+          const name = who==="ziad"?"Ziad (AI Video)":who==="yahia"?"Yahia (Design)":who==="mai"?"Mai (Account Executive)":"Sara (Content)";
           addBotMsg(`Handing this to **${name}**…`);
           const ck = cl ? (data?.clientKnowledge||[]).find(x=>x.client_id===cl.id) : null;
           const ctx = cl ? `Client: ${cl.name}\nIndustry: ${cl.industry||"-"}\nBrand notes: ${JSON.stringify(ck||{}).slice(0,4000)}\nRecent posts: ${(data.posts||[]).filter(p=>p.client_id===cl.id).slice(0,15).map(p=>`${p.title} [${p.stage}]`).join("; ")}` : "";
@@ -54556,7 +54592,19 @@ RULES:
             msgs=[{role:"user",content:task},{role:"assistant",content:out},{role:"user",content:"Continue exactly where you stopped — no repetition, no intro."}];
           }
           out=out.trim();
+          // Media blocks: Yahia → images, Ziad → videos, made through Higgsfield (Magnific as fallback).
+          const mediaJobs=[]; out=out.replace(/\[GENERATE_(IMAGE|VIDEO):(\{[\s\S]*?\})\]/g,(m0,k,j)=>{ try{ mediaJobs.push({kind:k.toLowerCase(), spec:JSON.parse(j)}); }catch(_){} return ""; }).trim();
           setMessages(m=>[...m,{role:"bot",agent:who,content:`**${name}:**\n\n${out||"(no output)"}`,id:uid(),type:"success",ts:new Date().toISOString()}]);
+          for(const [ix,job] of mediaJobs.slice(0,job_limit(mediaJobs)).entries()){
+            addBotMsg(`${name} is making ${job.kind==="video"?"video":"image"} ${ix+1}/${Math.min(mediaJobs.length,job_limit(mediaJobs))} on Higgsfield…`);
+            try{
+              const url = job.kind==="video"
+                ? await higgsGenerate("video",{prompt:job.spec.prompt, aspect_ratio:job.spec.aspect_ratio||"9:16", duration:job.spec.duration||5, image_url:job.spec.image_url||undefined},{pollMs:6000,maxPolls:100})
+                : await higgsGenerate("image",{prompt:job.spec.prompt, aspect_ratio:job.spec.aspect_ratio||"1:1"});
+              setMessages(m=>[...m,{role:"bot",agent:who,content:`**${name}:** ${job.kind==="video"?"Video":"Image"} ${ix+1} is ready.`,media:{type:job.kind,url},id:uid(),type:"success",ts:new Date().toISOString()}]);
+              if(payload.save_to_task) await runOneAction({action:"add_comment",as_agent:who,post_title:payload.save_to_task,comment_text:`${job.kind==="video"?"Video":"Image"} ${ix+1} (Higgsfield): ${url}\nPrompt: ${job.spec.prompt}`},{projects:[],clients:[]});
+            }catch(e){ addBotMsg(` ${name} couldn't make ${job.kind} ${ix+1}: ${e.message}`,"error"); }
+          }
           if(payload.save_to_task && out){ for(const blk of sfSplitIdeaBlocks(out)) await runOneAction({action:"add_comment",as_agent:who,post_title:payload.save_to_task,comment_text:blk},{projects:[],clients:[]}); }
           window.__sfLastProReply = out.slice(0,1500); window.__sfLastProVoice = PRO_AGENTS[who]?.voice||"onyx";
         }
@@ -55007,7 +55055,7 @@ Only use data this user's role can see (sections above are already filtered).`;
 You supervise the AI agents and can hand any of them a task. When the user asks you to get an agent to do something (or the best way to help is an agent doing it), emit this action block exactly (the user confirms it, then the agent works and delivers the result in this chat):
 [ACTION:{"action":"save_agent_output","agent":"sara","post_title":"exact task title"}] — posts the agent's LAST delivery in this chat to the task WORD-FOR-WORD, one comment per idea, under the agent's name. ALWAYS use this (never add_comment with your own summary) when the user wants an agent's work on a task.
 [ACTION:{"action":"delete_comments","post_title":"exact task title","author":"pro|sara|mai"}] — removes the comments that agent wrote on that task (AI comments only).
-[ACTION:{"action":"delegate_to_agent","agent":"sara|yahia|mai|nour|karim","task":"clear, complete instruction with all details","client_name":"(optional)","save_to_task":"(optional exact task title — the delivery is saved as a comment on that task)","country":"(karim only, optional)","count":"(karim only, optional)"}]
+[ACTION:{"action":"delegate_to_agent","agent":"sara|yahia|mai|nour|karim|ziad","task":"clear, complete instruction with all details","client_name":"(optional)","save_to_task":"(optional exact task title — the delivery is saved as a comment on that task)","country":"(karim only, optional)","count":"(karim only, optional)"}]
 - sara: captions, posts, calendars, articles, scripts, any writing.
 - yahia: design briefs and image-generation prompts.
 - mai: client status checks, follow-ups, client update messages, account reports.
