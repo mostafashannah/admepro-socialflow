@@ -3943,6 +3943,7 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
+@media (max-width:760px){.sf-att-pill{bottom:calc(env(safe-area-inset-bottom) + 76px)!important;left:12px!important}}
 @media (max-width:900px){.sf-settings{flex-direction:column!important;gap:14px!important}.sf-settings-nav{position:static!important;flex:none!important;width:100%;flex-direction:row!important;overflow-x:auto;gap:6px!important;padding-bottom:4px}.sf-settings-nav>div:first-child{display:none}.sf-settings-group{flex-direction:row!important;gap:4px!important}.sf-settings-group>div:first-child{display:none!important}.sf-settings-group button{border:1px solid var(--border)!important;border-radius:99px!important}}
 @keyframes sfNudgeIn{from{transform:translateX(120%);opacity:0}to{transform:none;opacity:1}}
 @media (max-width:760px){.sf-lead-nudges{bottom:calc(env(safe-area-inset-bottom) + 76px)!important;right:12px!important}}
@@ -56448,6 +56449,7 @@ const __sfBootHash=(typeof window!=="undefined"&&window.location.hash)||"";   //
 function AttendanceGate({currentUser, team=[]}){
   const URL_=window.location.origin+"/attendance-checkin.php";
   const [s,setS]=useState(null), [choice,setChoice]=useState(false), [note,setNote]=useState(""), [busy,setBusy]=useState(false), [msg,setMsg]=useState("");
+  const [later,setLater]=useState(false);   // pop-up closed with "Later" → only the small button stays
   const [admin,setAdmin]=useState(()=>__sfBootHash==="#checkin-settings"||window.location.hash==="#checkin-settings"), [cfg,setCfg]=useState(null), [ips,setIps]=useState(""), [loc,setLoc]=useState("");
   const post=async(b)=>{ const r=await fetch(URL_,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}); return r.json(); };
   const load=async()=>{ try{ const r=await fetch(URL_); setS(await r.json()); }catch(_){} };
@@ -56468,6 +56470,15 @@ function AttendanceGate({currentUser, team=[]}){
   const pad={padding:"12px 14px 14px"};
   const btn=(bg,fg="#fff")=>({padding:"11px 0",borderRadius:12,border:bg==="transparent"?"1px solid var(--border)":"none",background:bg,color:fg,fontWeight:700,fontSize:14,cursor:"pointer",flex:1});
   if(!s||!s.enabled||!s.workday) return null;
+  // Always-there button (bottom-left), so a missed or closed pop-up never blocks checking in / out.
+  const pill = (label, sub, onClick, tone) => ReactDOM.createPortal(
+    <button className="sf-att-pill" onClick={onClick} disabled={busy} style={{position:"fixed",left:16,bottom:"calc(env(safe-area-inset-bottom) + 16px)",zIndex:9998,display:"flex",alignItems:"center",gap:10,padding:"9px 16px 9px 12px",borderRadius:99,border:"1px solid var(--border)",background:tone==="go"?"var(--text)":"var(--surface)",color:tone==="go"?"var(--bg)":"var(--text)",boxShadow:"0 6px 18px rgba(0,0,0,.12)",cursor:"pointer",fontSize:13,fontWeight:700}}>
+      <span style={{width:9,height:9,borderRadius:"50%",background:tone==="go"?"#FFC043":tone==="on"?"#05944F":"var(--text3)"}}/>
+      <span style={{display:"flex",flexDirection:"column",alignItems:"flex-start",lineHeight:1.2}}>{label}{sub&&<span style={{fontSize:11,fontWeight:500,opacity:.75}}>{sub}</span>}</span>
+    </button>, document.body);
+  if(!s.checked_in && later) return pill("Check in", s.now, ()=>setLater(false), "go");
+  if(s.checked_in && !s.check_out && !s.ask_still) return pill("Check out", `In since ${s.check_in}`, async()=>{ if(!window.confirm(`Check out now (${s.now})?`)) return; setBusy(true); try{ await post({action:"checkout"}); await load(); }catch(_){} setBusy(false); }, "on");
+  if(s.checked_in && s.check_out) return pill(`Checked out ${s.check_out}`, `In ${s.check_in}`, ()=>{}, "done");
   if(!s.checked_in) return ReactDOM.createPortal(<div style={card}><div style={box}>{banner("banner-welcome","Check-in")}<div style={pad}>
     <div style={{fontSize:13,color:"var(--text2)"}}>Good {s.now<"12:00"?"morning":"day"}, {String(currentUser?.name||"").split(" ")[0]}</div>
     <div style={{fontSize:28,fontWeight:800,margin:"2px 0 2px"}}>{s.now}</div>
@@ -56477,6 +56488,7 @@ function AttendanceGate({currentUser, team=[]}){
       <div style={{display:"flex",gap:8}}><button disabled={busy} style={btn("#000")} onClick={()=>checkin("wfh")}>Working from home</button><button disabled={busy} style={btn("#276EF1")} onClick={()=>checkin("outside")}>Working outside</button></div>
       <button style={{...btn("transparent","var(--text2)"),width:"100%",marginTop:8}} onClick={()=>checkin("office")}>I'm at the office — try again</button></>}
     {msg&&<div style={{marginTop:10,fontSize:13,color:"#E11900"}}>{msg}</div>}
+    <button onClick={()=>setLater(true)} style={{marginTop:10,width:"100%",background:"none",border:"none",color:"var(--text3)",fontSize:12.5,fontWeight:600,cursor:"pointer"}}>Later — keep a small Check in button</button>
   </div></div></div>,document.body);
   if(s.ask_still) return ReactDOM.createPortal(<div style={card}><div style={box}>{banner("banner-meeting","End of day")}<div style={pad}>
     <div style={{fontWeight:800,fontSize:16}}>Still working?</div>
