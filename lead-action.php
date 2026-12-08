@@ -18,7 +18,7 @@ if (!$s || ($s['user_type'] ?? '') !== 'team') { http_response_code(403); echo j
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') { http_response_code(405); echo json_encode(['error' => 'POST only']); exit; }
 $in = json_decode((string)file_get_contents('php://input'), true) ?: [];
 $leadId = preg_replace('/[^A-Za-z0-9-]/', '', (string)($in['lead_id'] ?? '')); $action = (string)($in['action'] ?? '');
-if ($leadId === '' || !in_array($action, ['no_answer', 'call_later', 'not_qualified', 'reply', 'brief', 'meeting', 'welcome'], true)) { http_response_code(400); echo json_encode(['error' => 'lead_id and a valid action are required']); exit; }
+if ($leadId === '' || !in_array($action, ['no_answer', 'call_later', 'not_qualified', 'reply', 'brief', 'meeting', 'welcome', 'templates', 'template'], true)) { http_response_code(400); echo json_encode(['error' => 'lead_id and a valid action are required']); exit; }
 
 $pdo = authPdo();
 $st = $pdo->prepare("SELECT id, name, phone, email, client_id, client_name, notes FROM leads WHERE id = :id LIMIT 1"); $st->execute([':id' => $leadId]); $lead = $st->fetch(PDO::FETCH_ASSOC);
@@ -30,6 +30,48 @@ if (trim((string)($lead['client_name'] ?? '')) === '' && trim((string)($lead['cl
     try { $oc = $pdo->prepare("SELECT 1 FROM clients WHERE id = :c AND LOWER(TRIM(name)) = 'admepro' LIMIT 1"); $oc->execute([':c' => $lead['client_id']]); $ownClientId = (bool)$oc->fetchColumn(); } catch (Throwable $e) {}
 }
 if ((trim((string)($lead['client_name'] ?? '')) !== '' && strtolower(trim((string)$lead['client_name'])) !== 'admepro') || (trim((string)($lead['client_name'] ?? '')) === '' && trim((string)($lead['client_id'] ?? '')) !== '' && !$ownClientId)) { http_response_code(403); echo json_encode(['error' => "This lead belongs to a client, so no action can be taken on it from here."]); exit; }
+// Approved WhatsApp templates (work any time — no 24-hour window): list them, or send one to this lead.
+if ($action === 'templates' || $action === 'template') {
+    require_once __DIR__ . '/growth-lib.php';
+    if (!defined('WA_WABA_ID') || !WA_WABA_ID) { echo json_encode(['rows' => [], 'error' => 'Add WA_WABA_ID to config.php to use approved templates.']); exit; }
+    $ch = curl_init('https://graph.facebook.com/v19.0/' . WA_WABA_ID . '/message_templates?limit=200&fields=name,language,status,category,components');
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . WA_ACCESS_TOKEN]]);
+    $j = json_decode((string)curl_exec($ch), true); curl_close($ch);
+    $rows = [];
+    foreach ($j['data'] ?? [] as $t) {
+        if (($t['status'] ?? '') !== 'APPROVED') continue;
+        $body = ''; $vars = 0; $hdr = '';
+        foreach ($t['components'] ?? [] as $cmp) {
+            if (($cmp['type'] ?? '') === 'BODY') { $body = (string)($cmp['text'] ?? ''); preg_match_all('/\{\{\d+\}\}/', $body, $m); $vars = count(array_unique($m[0])); }
+            if (($cmp['type'] ?? '') === 'HEADER') $hdr = strtolower((string)($cmp['format'] ?? ''));
+        }
+        $rows[] = ['name' => $t['name'], 'lang' => $t['language'], 'category' => $t['category'] ?? '', 'body' => $body, 'vars' => $vars, 'header' => $hdr];
+    }
+    if ($action === 'templates') { echo json_encode(['rows' => $rows, 'error' => $j['error']['message'] ?? null], JSON_UNESCAPED_UNICODE); exit; }
+    $name = (string)($in['name'] ?? ''); $tpl = null;
+    foreach ($rows as $r) if ($r['name'] === $name && $r['lang'] === (string)($in['lang'] ?? $r['lang'])) { $tpl = $r; break; }
+    if (!$tpl) { http_response_code(400); echo json_encode(['error' => 'That template is not approved (or was not found).']); exit; }
+    if ($tpl['header'] && $tpl['header'] !== 'text' && $tpl['header'] !== 'image') { echo json_encode(['sent' => false, 'send_error' => 'Templates with a ' . $tpl['header'] . ' header can\'t be sent from here yet.']); exit; }
+    $params = array_slice(array_map('strval', (array)($in['params'] ?? [])), 0, $tpl['vars']);
+    if (count(array_filter($params, fn($p) => trim($p) !== '')) < $tpl['vars']) { http_response_code(400); echo json_encode(['error' => 'Fill in all ' . $tpl['vars'] . ' blanks of the template.']); exit; }
+    $img = trim((string)($in['header_image'] ?? ''));
+    if ($tpl['header'] === 'image' && !preg_match('#^https://#', $img)) { http_response_code(400); echo json_encode(['error' => 'This template needs a header image link (https://…).']); exit; }
+    $d = preg_replace('/\D/', '', (string)$lead['phone']);
+    if (preg_match('/src_id:whatsapp:(\S+)/', (string)$lead['notes'], $sm)) $d = preg_replace('/\D/', '', $sm[1]) ?: $d;
+    if (strpos($d, '00') === 0) $d = substr($d, 2); elseif (preg_match('/^01[0125]\d{8}$/', $d)) $d = '20' . substr($d, 1);
+    if (strlen($d) < 8) { echo json_encode(['sent' => false, 'send_error' => 'This lead has no valid WhatsApp number.']); exit; }
+    [$okT, , $errT] = gSendWaTemplate($d, $tpl['name'], $tpl['lang'], $params, $tpl['header'] === 'image' ? $img : null);
+    $text = $tpl['body']; foreach ($params as $i => $p) $text = str_replace('{{' . ($i + 1) . '}}', $p, $text);
+    $by = (string)($s['name'] ?? $s['email'] ?? 'team');
+    try { $pdo->prepare("INSERT INTO lead_activities (id, lead_id, type, content, author_name) VALUES (UUID(), :l, 'note', :c, :a)")->execute([':l' => $leadId, ':c' => $okT ? "WhatsApp template \"{$tpl['name']}\" sent." : "WhatsApp template \"{$tpl['name']}\" NOT sent: " . mb_substr((string)$errT, 0, 300), ':a' => $by]); } catch (Throwable $e) {}
+    if ($okT) {
+        $c0 = lead_context($pdo, $lead);
+        try { $pdo->prepare("INSERT INTO customer_messages (client_id, client_name, channel, customer_id, customer_name, direction, message_text, sent_by, thread_status) VALUES (:c,:cn,'whatsapp',:cid,:name,'out',:t,'human','open')")
+            ->execute([':c' => $c0['client_id'], ':cn' => $c0['client_name'], ':cid' => $c0['digits'] ?: $d, ':name' => (string)$lead['name'], ':t' => "[Template: {$tpl['name']}]\n" . $text]); } catch (Throwable $e) {}
+    }
+    $err = (string)$errT; $ej = json_decode($err, true); if (is_array($ej)) $err = (string)($ej['error']['error_data']['details'] ?? $ej['error']['message'] ?? $err);
+    echo json_encode(['sent' => (bool)$okT, 'text' => $text, 'send_error' => $okT ? null : $err], JSON_UNESCAPED_UNICODE); exit;
+}
 // the same welcome WhatsApp a website form lead gets (approved template): used when a lead is added by hand
 if ($action === 'welcome') {
     require_once __DIR__ . '/growth-lib.php';

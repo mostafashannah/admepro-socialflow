@@ -31127,6 +31127,16 @@ function LeadChat({lead}) {
   const [msgs, setMsgs] = useState(null);
   const [draft, setDraft] = useState(""); const [sending, setSending] = useState(false); const [sendErr, setSendErr] = useState("");
   const [file, setFile] = useState(null); const fileRef = useRef(null);
+  // Approved WhatsApp templates: go out any time (no 24-hour window).
+  const [tplOpen, setTplOpen] = useState(false); const [tpls, setTpls] = useState(null); const [tplSel, setTplSel] = useState(null); const [tplVals, setTplVals] = useState([]); const [tplImg, setTplImg] = useState(""); const [tplErr, setTplErr] = useState("");
+  const openTpl = async () => { setTplOpen(o=>!o); setTplErr(""); if(tpls) return;
+    try{ const r=await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:lead.id, action:"templates"})}); const j=await r.json(); setTpls(j.rows||[]); if(j.error) setTplErr(j.error); }catch(_){ setTpls([]); setTplErr("Couldn't load the templates."); } };
+  const chooseTpl = t => { setTplSel(t); setTplImg(""); const first=String(lead.name||"").trim().split(" ")[0]||""; setTplVals(Array.from({length:t.vars},(_,i)=>i===0&&first&&!/\d/.test(first)?first:"")); };
+  const tplPreview = tplSel ? tplVals.reduce((txt,v,i)=>txt.split(`{{${i+1}}}`).join(v||`{{${i+1}}}`), tplSel.body) : "";
+  const sendTpl = async () => { if(!tplSel||sending) return; setSending(true); setTplErr("");
+    try{ const r=await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:lead.id, action:"template", name:tplSel.name, lang:tplSel.lang, params:tplVals, header_image:tplImg})}); const j=await r.json().catch(()=>({error:"Bad response"}));
+      if(j.error) setTplErr(j.error); else if(!j.sent) setTplErr(j.send_error||"Not sent"); else { setMsgs(m=>[...(m||[]),{id:"local"+Date.now(),direction:"out",sent_by:"human",message_text:`[Template: ${tplSel.name}]\n${j.text||tplPreview}`,created_at:new Date().toISOString()}]); setTplOpen(false); setTplSel(null); } }
+    catch(_){ setTplErr("Connection problem"); } setSending(false); };
   const pickFile = e => { const f=e.target.files?.[0]; e.target.value=""; if(!f) return; if(f.size>15*1024*1024){ setSendErr("That file is over 15 MB."); return; } const rd=new FileReader(); rd.onload=ev=>setFile({name:f.name, type:f.type, data:ev.target.result}); rd.readAsDataURL(f); };
   const sendReply = async () => {
     const t = draft.trim(); if((!t && !file) || sending) return; setSending(true); setSendErr("");
@@ -31155,8 +31165,23 @@ function LeadChat({lead}) {
         <input ref={fileRef} type="file" accept="application/pdf,image/png,image/jpeg,image/webp" style={{display:"none"}} onChange={pickFile}/>
         <button onClick={()=>fileRef.current?.click()} title="Attach a PDF or image" style={{width:34,height:34,borderRadius:8,background:"var(--surface2)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Ico d={Icons.paperclip||"M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"} size={15}/></button>
         <button onClick={sendReply} disabled={sending||(!draft.trim()&&!file)} style={{padding:"7px 18px",borderRadius:99,border:"none",background:sending||(!draft.trim()&&!file)?"var(--surface2)":"var(--accent)",color:sending||(!draft.trim()&&!file)?"var(--text3)":"#fff",fontSize:13,fontWeight:800,cursor:sending||(!draft.trim()&&!file)?"default":"pointer"}}>{sending?"Sending…":"Send"}</button>
-        <span style={{fontSize:11,color:"var(--text3)"}}>Goes out on {chanHint}, the way this lead contacted you, within its 24-hour reply window.</span>
+        {chanHint==="WhatsApp"&&<button onClick={openTpl} title="Send an approved WhatsApp template (works any time, no 24-hour limit)" style={{padding:"7px 14px",borderRadius:99,border:"1px solid var(--border)",background:tplOpen?"var(--surface2)":"transparent",color:"var(--text)",fontWeight:700,fontSize:12.5,cursor:"pointer",flexShrink:0}}>Template</button>}
+        <span style={{fontSize:11,color:"var(--text3)"}}>Free text: within 24 hours of the lead's last message. Outside that, use a Template.</span>
       </div>
+      {tplOpen&&<div style={{border:"1px solid var(--border)",borderRadius:12,padding:10,display:"flex",flexDirection:"column",gap:8,background:"var(--surface)"}}>
+        {tpls===null?<span style={{fontSize:12.5,color:"var(--text3)"}}>Loading approved templates…</span>:!tpls.length?<span style={{fontSize:12.5,color:"var(--text3)"}}>No approved templates found.</span>:
+        <select value={tplSel?tplSel.name+"|"+tplSel.lang:""} onChange={e=>{ const t=tpls.find(x=>x.name+"|"+x.lang===e.target.value); if(t) chooseTpl(t); }} style={{padding:"8px 10px",borderRadius:8,border:"1px solid var(--border)",background:"var(--bg)",color:"var(--text)",fontSize:13}}>
+          <option value="">Choose an approved template…</option>
+          {tpls.map(t=><option key={t.name+"|"+t.lang} value={t.name+"|"+t.lang}>{t.name} · {t.lang}{t.category?` · ${String(t.category).toLowerCase()}`:""}</option>)}
+        </select>}
+        {tplSel&&<>
+          {tplVals.map((v,i)=><input key={i} dir="auto" value={v} onChange={e=>setTplVals(a=>a.map((x,j)=>j===i?e.target.value:x))} placeholder={`Blank {{${i+1}}}${i===0?" (usually the name)":""}`} style={{padding:"8px 10px",borderRadius:8,border:"1px solid var(--border)",background:"var(--bg)",color:"var(--text)",fontSize:13}}/>)}
+          {tplSel.header==="image"&&<input value={tplImg} onChange={e=>setTplImg(e.target.value)} placeholder="Header image link (https://…)" style={{padding:"8px 10px",borderRadius:8,border:"1px solid var(--border)",background:"var(--bg)",color:"var(--text)",fontSize:13}}/>}
+          <div dir="auto" style={{fontSize:12.5,lineHeight:1.5,whiteSpace:"pre-wrap",background:"var(--surface2)",borderRadius:10,padding:"8px 10px"}}>{tplPreview}</div>
+          <button onClick={sendTpl} disabled={sending||tplVals.some(v=>!String(v).trim())} style={{alignSelf:"flex-start",padding:"7px 18px",borderRadius:99,border:"none",background:sending||tplVals.some(v=>!String(v).trim())?"var(--surface2)":"var(--accent)",color:"#fff",fontWeight:700,fontSize:13,cursor:"pointer"}}>{sending?"Sending…":"Send template"}</button>
+        </>}
+        {tplErr&&<p style={{fontSize:12,color:"#ef4444",margin:0}}>{tplErr}</p>}
+      </div>}
       {sendErr&&<p style={{fontSize:12,color:"#ef4444",lineHeight:1.5,margin:0}}>Not sent: {sendErr}</p>}
     </div>);
   return (
