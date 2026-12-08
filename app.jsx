@@ -31309,7 +31309,7 @@ function LeadRecordBox({lead, leadActs, currentUser, onUpdateLead, onAddActivity
       <textarea dir="auto" rows={6} placeholder="Message" value={mail.body} onChange={e=>setMail({...mail,body:e.target.value})} style={inp}/>
       <input ref={mailFileRef} type="file" style={{display:"none"}} onChange={pickMail}/>
       <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
-        <button onClick={()=>mailFileRef.current?.click()} style={btn(false)}>{mail.file?`📎 ${mail.file.name}`:"Attach a file"}</button>
+        <button onClick={()=>mailFileRef.current?.click()} style={btn(false)}><span style={{display:"inline-flex",alignItems:"center",gap:6}}><Ico d={Icons.paperclip} size={13}/>{mail.file?mail.file.name:"Attach a file"}</span></button>
         {mail.file&&<button onClick={()=>setMail({...mail,file:null})} style={{...btn(false),padding:"7px 10px"}}>Remove</button>}
         <button disabled={busy} onClick={sendMail} style={btn(true)}>{busy?"Sending…":"Send email"}</button>
       </div>
@@ -31328,7 +31328,7 @@ function LeadRecordBox({lead, leadActs, currentUser, onUpdateLead, onAddActivity
     </div>}
     {mode==="proposal"&&<div style={{display:"flex",flexDirection:"column",gap:6,padding:10,border:"1px solid var(--border)",borderRadius:12}}>
       <input ref={fileRef} type="file" accept="application/pdf,.pptx,.docx,image/png,image/jpeg,image/webp" style={{display:"none"}} onChange={pick}/>
-      <button onClick={()=>fileRef.current?.click()} style={{...btn(false),alignSelf:"flex-start"}}>{prop.file?`📎 ${prop.file.name}`:"Attach the proposal (PDF, PPTX, DOCX)"}</button>
+      <button onClick={()=>fileRef.current?.click()} style={{...btn(false),alignSelf:"flex-start"}}><span style={{display:"inline-flex",alignItems:"center",gap:6}}><Ico d={Icons.paperclip} size={13}/>{prop.file?prop.file.name:"Attach the proposal (PDF, PPTX, DOCX)"}</span></button>
       <input type="number" placeholder="Proposal value" value={prop.value} onChange={e=>setProp({...prop,value:e.target.value})} style={inp}/>
       <input dir="auto" placeholder="Note (e.g. sent on WhatsApp, package B)" value={prop.note} onChange={e=>setProp({...prop,note:e.target.value})} style={inp}/>
       <label style={{fontSize:11.5,color:"var(--text2)"}}>Follow up on <input type="date" value={prop.followup} onChange={e=>setProp({...prop,followup:e.target.value})} style={{...inp,width:"auto",marginLeft:6}}/></label>
@@ -31381,13 +31381,13 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
     const tmr=new Date(); tmr.setDate(tmr.getDate()+1); const tomorrow=tmr.toISOString().slice(0,10);
     const patch = action==="call_later"?{status:"follow_up",followup_date:tomorrow} : action==="meeting"?{status:"meeting",followup_date:extra.date} : {status:(!lead.status||lead.status==="new")?"contacted":lead.status, followup_date:tomorrow};
     await onUpdateLead({...lead,...patch});
-    const label={no_answer:"📵 Called — no answer",call_later:"⏰ Called — call later",meeting:"📅 Meeting booked"}[action];
+    const label={no_answer:"Called — no answer",call_later:"Called — call later",meeting:"Meeting booked"}[action];
     const mt = action==="meeting"?`: ${extra.date} at ${extra.time} — ${extra.type==="phone"?"phone call":"office visit"}`:" — follow-up set for tomorrow";
     await onAddActivity({lead_id:lead.id, type:action==="meeting"?"meeting":"call", content:`${label}${mt}. ${j.sent?`${j.channel_label||"WhatsApp"} message sent: "${j.text||""}"`:`Message NOT sent: ${j.send_error||"unknown"}`}`, followup_date:action==="meeting"?`${extra.date}T${extra.time}`:patch.followup_date, author_name:currentUser?.name||"User", author_email:currentUser?.email});
     if(!j.sent) alert(`Saved, but the message was NOT sent:\n${j.send_error||"unknown reason"}`);
     setPanel(null); return true;
   };
-  const logCall = async (txt) => { await onAddActivity({lead_id:lead.id,type:"call",content:"📞 Called — answered. "+(txt||""),author_name:currentUser?.name||"User",author_email:currentUser?.email});
+  const logCall = async (txt) => { await onAddActivity({lead_id:lead.id,type:"call",content:"Called — answered. "+(txt||""),author_name:currentUser?.name||"User",author_email:currentUser?.email});
     if(!lead.status||lead.status==="new") await onUpdateLead({...lead,status:"contacted"}); setPanel(null); setNote(""); };
   // what to do next
   const today=new Date().toISOString().slice(0,10); const fu=String(lead.followup_date||"").slice(0,10);
@@ -31401,7 +31401,7 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
     : (!lead.status||lead.status==="new") && !leadActs.length ? {c:"#16a34a", txt:"New lead — call them now", act:"call"}
     : t.tags.includes("proposal_sent") && lead.status==="negotiation" && !fu ? {c:"#7c3aed", txt:"Proposal sent — set a follow-up date to chase it", act:"followup"}
     : null;
-  const A=({k,label,onClick,primary})=><button onClick={onClick||(()=>setPanel(p=>p===k?null:k))} style={{padding:"9px 14px",borderRadius:10,border:"1px solid "+(panel===k||primary?"var(--accent)":"var(--border)"),background:panel===k||primary?"var(--accent)":"var(--surface)",color:panel===k||primary?"#fff":"var(--text)",fontWeight:700,fontSize:13,cursor:"pointer",whiteSpace:"nowrap"}}>{label}</button>;
+  const A=({k,label,icon,onClick,primary})=><button onClick={onClick||(()=>setPanel(p=>p===k?null:k))} style={{display:"inline-flex",alignItems:"center",gap:7,padding:"9px 14px",borderRadius:10,border:"1px solid "+(panel===k||primary?"var(--accent)":"var(--border)"),background:panel===k||primary?"var(--accent)":"var(--surface)",color:panel===k||primary?"#fff":"var(--text)",fontWeight:700,fontSize:13,cursor:"pointer",whiteSpace:"nowrap"}}>{icon&&I(icon,14)}{label}</button>;
   const box={background:"var(--surface2)",borderRadius:"var(--r)",padding:14,display:"flex",flexDirection:"column",gap:10,border:"1px solid var(--border)"};
   const H=({children})=><p style={{fontSize:11,fontWeight:800,color:"var(--accent)",letterSpacing:"0.08em",textTransform:"uppercase",margin:0}}>{children}</p>;
   const stageSel = <select value={lead.status||"new"} onChange={e=>handleStatusChange(e.target.value)} style={{padding:"6px 10px",borderRadius:99,border:`1.5px solid ${status.color}`,background:status.color+"1f",color:status.color,fontWeight:800,fontSize:12.5,cursor:"pointer"}}>
@@ -31414,7 +31414,8 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
     <option value="">Unassigned</option>
     {(team||[]).filter(x=>["account_manager","account_director","account_executive"].includes(x.role)&&x.status==="active").map(x=><option key={x.id} value={x.email}>{x.name}</option>)}
   </select>;
-  const ico = {call:"📞",whatsapp:"💬",email:"✉️",meeting:"📅",contact_report:"📝",proposal:"📄",status_change:"↪",followup:"⏰",note:"🗒",meeting_reminded:"⏰",converted:"🏆"};
+  const icoKey = {call:"phone2",whatsapp:"waBrand",email:"mail",meeting:"calendar",contact_report:"note2",proposal:"pdf",status_change:"arrow",followup:"clock",note:"edit",meeting_reminded:"bell2",converted:"trophy",template:"templates"};
+  const I = (k,sz=14,c="currentColor") => <Ico d={Icons[icoKey[k]||k]||Icons.note2} size={sz} stroke={c}/>;
 
   return (
     <div className="fade-in" style={{maxWidth:1200,display:"flex",flexDirection:"column",gap:14,width:"100%"}}>
@@ -31470,21 +31471,21 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
                   </div>}
                 </div>; })()}
               {(()=>{ const q=leadQual(lead); return q&&<div style={{marginTop:10,padding:"9px 12px",borderRadius:10,background:q.color+"14",border:"1px solid "+q.color+"44"}}>
-                <div style={{display:"flex",alignItems:"center",gap:8}}><span style={{fontSize:12,fontWeight:800,color:q.color}}>{q.k==="qualified"?"✓ ":""}{q.label}{q.score!=null?" · "+q.score+"/100":""}</span><span style={{fontSize:10,color:"var(--text3)"}}>AI check of the chat answers</span></div>
+                <div style={{display:"flex",alignItems:"center",gap:8}}><span style={{fontSize:12,fontWeight:800,color:q.color}}>{q.label}{q.score!=null?" · "+q.score+"/100":""}</span><span style={{fontSize:10,color:"var(--text3)"}}>AI check of the chat answers</span></div>
                 {q.reason&&<p style={{fontSize:12,color:"var(--text2)",marginTop:3}}>{q.reason}</p>}
               </div>; })()}
 
         {/* ACTION BAR */}
         <div style={{display:"flex",gap:8,flexWrap:"wrap",paddingTop:4,borderTop:"1px solid var(--border)"}}>
-          {digits&&<A k="call" label="📞 Call" onClick={()=>{ setPanel("call"); try{ window.location.href=`tel:+${digits}`; }catch(_){} }}/>}
-          {digits&&isWa&&<A k="wa" label="💬 WhatsApp" onClick={()=>{ setPanel(null); document.getElementById("lead-convo")?.scrollIntoView({behavior:"smooth"}); }}/>}
-          <A k="email" label="✉️ Email"/>
-          {digits&&<A k="meeting" label="📅 Meeting"/>}
-          <A k="report" label="📝 Contact report"/>
-          <A k="proposal" label="📄 Proposal"/>
-          <A k="followup" label="⏰ Follow-up"/>
-          <A k="note" label="🗒 Note"/>
-          {lead.status==="closed_won"&&!Number(lead.converted)&&<A k="convert" label="🏆 Convert to client" primary onClick={()=>onConvert(lead)}/>}
+          {digits&&<A k="call" icon="call" label="Call" onClick={()=>{ setPanel("call"); try{ window.location.href=`tel:+${digits}`; }catch(_){} }}/>}
+          {digits&&isWa&&<A k="wa" icon="whatsapp" label="WhatsApp" onClick={()=>{ setPanel(null); document.getElementById("lead-convo")?.scrollIntoView({behavior:"smooth"}); }}/>}
+          <A k="email" icon="email" label="Email"/>
+          {digits&&<A k="meeting" icon="meeting" label="Meeting"/>}
+          <A k="report" icon="contact_report" label="Contact report"/>
+          <A k="proposal" icon="proposal" label="Proposal"/>
+          <A k="followup" icon="followup" label="Follow-up"/>
+          <A k="note" icon="note" label="Note"/>
+          {lead.status==="closed_won"&&!Number(lead.converted)&&<A k="convert" icon="converted" label="Convert to client" primary onClick={()=>onConvert(lead)}/>}
         </div>
 
         {/* ACTION PANELS */}
@@ -31492,9 +31493,9 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
           <H>How did the call go?</H>
           <textarea dir="auto" rows={2} value={note} onChange={e=>setNote(e.target.value)} placeholder="Quick note (what they said)…" style={inputSt}/>
           <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-            <A k="x1" label="✓ Answered — save note" primary onClick={()=>logCall(note.trim())}/>
-            <A k="x2" label="📵 No answer" onClick={()=>{ if(window.confirm(`"No answer" for ${lead.name}? A "we tried to call you" message is sent and a follow-up is set for tomorrow.`)) runAction("no_answer"); }}/>
-            <A k="x3" label="⏰ Call later" onClick={()=>{ if(window.confirm(`"Call later" for ${lead.name}? A message is sent and a follow-up is set for tomorrow.`)) runAction("call_later"); }}/>
+            <A k="x1" icon="check" label="Answered — save note" primary onClick={()=>logCall(note.trim())}/>
+            <A k="x2" icon="x" label="No answer" onClick={()=>{ if(window.confirm(`"No answer" for ${lead.name}? A "we tried to call you" message is sent and a follow-up is set for tomorrow.`)) runAction("no_answer"); }}/>
+            <A k="x3" icon="clock" label="Call later" onClick={()=>{ if(window.confirm(`"Call later" for ${lead.name}? A message is sent and a follow-up is set for tomorrow.`)) runAction("call_later"); }}/>
           </div>
           {busyA&&<span style={{fontSize:12,color:"var(--text3)"}}>Working…</span>}
         </div>}
@@ -31520,7 +31521,7 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
         {panel==="note"&&<div style={box}>
           <H>Add to the journey</H>
           <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-            {["note","call","whatsapp","email","meeting"].map(k=><button key={k} onClick={()=>setNoteType(k)} style={{padding:"4px 10px",borderRadius:99,fontSize:11.5,fontWeight:700,background:noteType===k?"var(--accent)":"var(--surface)",color:noteType===k?"#fff":"var(--text2)",border:`1px solid ${noteType===k?"var(--accent)":"var(--border2)"}`}}>{ico[k]} {k}</button>)}
+            {["note","call","whatsapp","email","meeting"].map(k=><button key={k} onClick={()=>setNoteType(k)} style={{padding:"4px 10px",borderRadius:99,fontSize:11.5,fontWeight:700,background:noteType===k?"var(--accent)":"var(--surface)",color:noteType===k?"#fff":"var(--text2)",border:`1px solid ${noteType===k?"var(--accent)":"var(--border2)"}`}}><span style={{display:"inline-flex",alignItems:"center",gap:5}}>{I(k,12)}{k}</span></button>)}
           </div>
           <textarea dir="auto" value={note} onChange={e=>setNote(e.target.value)} placeholder="What happened…" rows={3} style={inputSt}/>
           <A k="x6" label={saving?"Adding…":"Add"} primary onClick={async()=>{ await handleAddNote(); setPanel(null); }}/>
@@ -31537,7 +31538,7 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
             <div style={{display:"flex",flexDirection:"column",gap:8,maxHeight:520,overflowY:"auto"}}>
               {leadActs.map(a=>(
                 <div key={a.id} style={{display:"flex",gap:10,padding:"9px 11px",background:a.type==="proposal"?"#8b5cf610":a.type==="contact_report"?"#0ea5e910":"var(--surface2)",borderRadius:"var(--rs)",border:"1px solid var(--border)"}}>
-                  <span style={{fontSize:16,flexShrink:0,width:20,textAlign:"center"}}>{ico[a.type]||"•"}</span>
+                  <span style={{flexShrink:0,width:26,height:26,borderRadius:"50%",background:"var(--surface)",border:"1px solid var(--border)",display:"flex",alignItems:"center",justifyContent:"center",color:"var(--text2)"}}>{I(a.type,13)}</span>
                   <div style={{flex:1,minWidth:0}}>
                     <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:2,flexWrap:"wrap"}}>
                       <span style={{fontSize:12,fontWeight:700}}>{a.author_name}</span>
