@@ -4471,6 +4471,7 @@ const Icons = {
   gauge: ["M12 2a10 10 0 0 1 7.39 16.83","M12 2a10 10 0 0 0-7.39 16.83","M12 6v6l4 2"],
   trophy: ["M6 9H3l3 6h12l3-6h-3","M6 9V4h12v5","M12 15v4","M8 19h8","M10 4a2 2 0 0 0 4 0"],
   trendUp: ["M22 7l-9.5 9.5-5-5L1 17","M15 7h7v7"],
+  building:["M3 21h18","M5 21V7l7-4 7 4v14","M9 9h1","M14 9h1","M9 13h1","M14 13h1","M10 21v-4h4v4"],
   briefcase:["M20 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z","M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"],
   brain: ["M9.5 2a2.5 2.5 0 0 0-2.5 2.5v.5A2.5 2.5 0 0 0 4.5 7.5 2.5 2.5 0 0 0 3 12a2.5 2.5 0 0 0 1.5 4.5 2.5 2.5 0 0 0 2.5 2.5 2.5 2.5 0 0 0 2.5 2.5h0V4.5A2.5 2.5 0 0 0 9.5 2z","M14.5 2a2.5 2.5 0 0 1 2.5 2.5v.5a2.5 2.5 0 0 1 2.5 2.5 2.5 2.5 0 0 1-1.5 4.5 2.5 2.5 0 0 1-2.5 4.5 2.5 2.5 0 0 1-2.5 2.5h0V4.5A2.5 2.5 0 0 1 14.5 2z","M9.5 9.5h5","M9.5 14.5h5"],
   paperclip:["M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"],
@@ -50312,7 +50313,7 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
       ...((()=>{ const c=pointsConfig(pointsBridge.appSettings); const me=(pointsBridge.team||[]).find(t=>t.email===pointsBridge.currentUser?.email); return pointsBridge.currentUser?.role==="admin" || (c.enabled && pointsEligible(me,c)); })()?[{key:"rewards", label:"Rewards & Points", ico:Icons.award}]:[]),
     ]}]),
     ...(canViewClientsNav ? [{ group: "CLIENTS", icon: Icons.clients, items: [
-      {key:"clients", label:"Clients", ico:Icons.clients},
+      {key:"clients", label:"Clients", ico:Icons.building},
       {key:"projects", label:"Projects", ico:Icons.projects},
       {key:"tasks", label:"All Posts & Tasks", ico:Icons.tasks},
     ]}] : []),
@@ -57082,7 +57083,7 @@ function App() {
     {key:"home", label:"Pro", ico:Icons.robot},
     {key:"dashboard",label:"Dashboard",ico:Icons.home},
     {key:"my_tasks", label:"My Tasks", ico:Icons.tasks},
-    {key:"clients", label:"Clients", ico:Icons.clients},
+    {key:"clients", label:"Clients", ico:Icons.building},
     {key:"calendar", label:"Calendar", ico:Icons.calendar},
   ];
   const [selectedPost,setSelectedPost] = useState(null);
