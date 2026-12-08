@@ -3111,6 +3111,14 @@ function sendWhatsAppReply($to, $body) {
                 return true;
             }
         }
+        // Team member outside the 24-hour window and no template allowed: a normal WhatsApp would only fail later
+        // (error 131047). Don't send it — email it when "Email when WhatsApp can't reach someone" is on, else skip quietly.
+        if (waIsTeamNumber($wp, $to) && !waWindowOpen($wp, $to)) {
+            $how = 'skipped';
+            if (nr_rules()['email_fallback'] && nr_send_email((string)$to, (string)$body)) $how = 'emailed';
+            try { $wp->prepare("INSERT INTO whatsapp_send_log (to_number, body_preview, status, http_status, error_message) VALUES (?, ?, ?, 0, '24-hour window closed')")->execute([$to, mb_substr((string)$body, 0, 200), $how]); } catch (Throwable $e) {}
+            return $how === 'emailed';
+        }
     } catch (Throwable $e) {}
     $endpoint = 'https://graph.facebook.com/v19.0/' . WA_PHONE_ID . '/messages';
     $payload = json_encode([
