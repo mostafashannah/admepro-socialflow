@@ -1708,7 +1708,7 @@ const FREEPIK_ENDPOINT = window.location.origin + "/freepik-proxy.php";
 // polls it until status is COMPLETED and a "generated" array of URLs shows
 // up. One helper drives all of them via freepik-proxy.php's generic
 // ?mode=create/?mode=status passthrough.
-// Higgsfield first (images + videos), Magnific/Freepik as the fallback if Higgsfield isn't connected or fails.
+// Higgsfield only (images + videos). Magnific/Freepik is switched off for now.
 const HIGGS_ENDPOINT = window.location.origin + "/higgsfield-proxy.php";
 const job_limit=(arr)=>arr.some(j=>j.kind==='video')?3:4;
 async function higgsConnected(){ if(window.__sfHiggsOn!==undefined) return window.__sfHiggsOn; try{ const r=await fetch(HIGGS_ENDPOINT+"?mode=ping"); const d=await r.json(); window.__sfHiggsOn=!!d.connected; }catch(_){ window.__sfHiggsOn=false; } return window.__sfHiggsOn; }
@@ -1722,13 +1722,12 @@ async function higgsGenerate(kind, {prompt, aspect_ratio, image_url, duration}={
 }
 const HIGGS_ASPECT={square_1_1:"1:1",traditional_3_4:"3:4",social_story_9_16:"9:16",widescreen_16_9:"16:9",portrait_2_3:"2:3",classic_4_3:"4:3"};
 async function freepikGenerate(endpoint, payload, {pollMs=3000, maxPolls=60} = {}) {
-  if(!/upscal/i.test(String(endpoint)) && await higgsConnected()) {
-    const isVideo=/video|kling|wan|seedance|minimax|pixverse|hailuo/i.test(String(endpoint)) || payload?.duration!=null;
-    try{
-      return await higgsGenerate(isVideo?"video":"image", {prompt:payload?.prompt||"", aspect_ratio:HIGGS_ASPECT[payload?.aspect_ratio]||payload?.aspect_ratio||(isVideo?"9:16":"1:1"),
-        image_url: payload?.image ? (String(payload.image).startsWith("http")?payload.image:`data:image/png;base64,${payload.image}`) : undefined, duration: payload?.duration});
-    }catch(e){ console.warn("[Higgsfield] falling back to Magnific:", e?.message); }
-  }
+  // Magnific is switched off for now: everything goes through Higgsfield only (no fallback).
+  if(/upscal/i.test(String(endpoint))) throw new Error("Upscaling is off for now (Magnific disabled).");
+  if(!(await higgsConnected())) throw new Error("Higgsfield isn't connected yet — add HIGGSFIELD_KEY in config.php.");
+  { const isVideo=/video|kling|wan|seedance|minimax|pixverse|hailuo/i.test(String(endpoint)) || payload?.duration!=null;
+    return await higgsGenerate(isVideo?"video":"image", {prompt:payload?.prompt||"", aspect_ratio:HIGGS_ASPECT[payload?.aspect_ratio]||payload?.aspect_ratio||(isVideo?"9:16":"1:1"),
+      image_url: payload?.image ? (String(payload.image).startsWith("http")?payload.image:`data:image/png;base64,${payload.image}`) : undefined, duration: payload?.duration}, isVideo?{pollMs:6000,maxPolls:100}:{}); }
   const startRes = await fetch(FREEPIK_ENDPOINT+"?mode=create", {
     method:"POST", headers:{"Content-Type":"application/json"},
     body: JSON.stringify({endpoint, payload}),
@@ -17504,13 +17503,7 @@ const IMAGE_CONTENT_TYPES = [
 // driven through freepikGenerate()'s generic async task helper.
 const IMAGE_MODELS = [
   {id:"gpt-image-1", label:"GPT Image 1", provider:"openai", hint:"OpenAI · supports reference images"},
-  {id:"nano-banana", label:"Nano Banana (Gemini 2.5 Flash)", provider:"freepik", endpoint:"text-to-image/gemini-2-5-flash-image", hint:"Freepik/Magnific · Google's Nano Banana"},
-  {id:"mystic", label:"Mystic", provider:"freepik", endpoint:"mystic", hint:"Freepik/Magnific · ultra-realistic, up to 4K"},
-  {id:"seedream-v4", label:"Seedream v4", provider:"freepik", endpoint:"text-to-image/seedream-v4", hint:"Freepik · strong typography/posters"},
-  {id:"flux-pro-v1-1", label:"Flux Pro", provider:"freepik", endpoint:"text-to-image/flux-pro-v1-1", hint:"Freepik · premium quality"},
-  {id:"imagen3", label:"Imagen 3", provider:"freepik", endpoint:"text-to-image/imagen3", hint:"Freepik · Google Imagen 3"},
-  {id:"ideogram-v3", label:"Ideogram v3", provider:"freepik", endpoint:"text-to-image/ideogram-v3", hint:"Freepik · best for text/typography on-image"},
-  {id:"classic-fast", label:"Classic Fast", provider:"freepik", endpoint:"text-to-image/classic-fast", hint:"Freepik · fast general-purpose"},
+  {id:"higgsfield", label:"Higgsfield", provider:"freepik", endpoint:"higgsfield-image", hint:"Higgsfield · cinematic, high quality"},
 ];
 
 function ImageGeneratorPage({clients=[], projects=[], onAddAsset}) {
@@ -17856,8 +17849,8 @@ Return ONLY a JSON array of ${count} strings, one prompt per slide, no markdown,
                       <Ico d={Icons.trash} size={12} stroke="#ef4444"/>
                     </button>
                   </div>
-                  {item.upscaledTo ? (
-                    <p style={{fontSize:10,color:"#10b981",fontWeight:700}}>Upscaled {item.upscaledTo}</p>
+                  {/* Upscale hidden while Magnific is off */}
+                  {false && (item.upscaledTo ? (                    <p style={{fontSize:10,color:"#10b981",fontWeight:700}}>Upscaled {item.upscaledTo}</p>
                   ) : (
                     <div style={{display:"flex",gap:6}}>
                       {["2x","4x"].map(sf=>(
@@ -17866,7 +17859,7 @@ Return ONLY a JSON array of ${count} strings, one prompt per slide, no markdown,
                         </button>
                       ))}
                     </div>
-                  )}
+                  ))}
                 </div>
               </div>
             ))}
@@ -54592,7 +54585,7 @@ RULES:
             msgs=[{role:"user",content:task},{role:"assistant",content:out},{role:"user",content:"Continue exactly where you stopped — no repetition, no intro."}];
           }
           out=out.trim();
-          // Media blocks: Yahia → images, Ziad → videos, made through Higgsfield (Magnific as fallback).
+          // Media blocks: Yahia → images, Ziad → videos, made through Higgsfield.
           const mediaJobs=[]; out=out.replace(/\[GENERATE_(IMAGE|VIDEO):(\{[\s\S]*?\})\]/g,(m0,k,j)=>{ try{ mediaJobs.push({kind:k.toLowerCase(), spec:JSON.parse(j)}); }catch(_){} return ""; }).trim();
           setMessages(m=>[...m,{role:"bot",agent:who,content:`**${name}:**\n\n${out||"(no output)"}`,id:uid(),type:"success",ts:new Date().toISOString()}]);
           for(const [ix,job] of mediaJobs.slice(0,job_limit(mediaJobs)).entries()){
