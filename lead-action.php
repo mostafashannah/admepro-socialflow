@@ -55,6 +55,7 @@ if ($action === 'email') {
     $res = curl_exec($ch); $hc = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
     $ok = $hc >= 200 && $hc < 300; $ej = json_decode((string)$res, true);
     $by = (string)($s['name'] ?? $s['email'] ?? 'team');
+    if (!empty($in['no_log']) && $ok) { echo json_encode(['sent' => true], JSON_UNESCAPED_UNICODE); exit; }   // the app logs it itself (shows at once)
     try { $pdo->prepare("INSERT INTO lead_activities (id, lead_id, type, content, author_name, author_email) VALUES (UUID(), :l, 'email', :c, :a, :e)")
         ->execute([':l' => $leadId, ':c' => ($ok ? "Email sent to $to$fileNote — Subject: $subject\n" : "Email NOT sent to $to: " . ($ej['message'] ?? "HTTP $hc") . "\nSubject: $subject\n") . mb_substr($body, 0, 3000), ':a' => $by, ':e' => $s['email'] ?? null]); } catch (Throwable $e) {}
     echo json_encode(['sent' => $ok, 'send_error' => $ok ? null : ($ej['message'] ?? "HTTP $hc")], JSON_UNESCAPED_UNICODE); exit;

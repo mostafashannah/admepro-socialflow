@@ -31237,17 +31237,18 @@ const LEAD_EMAIL_TEMPLATES = [
 const leadMailFill=(t,lead,me)=>t.replace(/\{name\}/g,(String(lead?.name||"").trim().split(" ")[0]||"")).replace(/\{me\}/g,me||"");
 
 // Meeting contact report + proposal sent, saved on the lead (activity rows; the proposal file is stored, never sent).
-function LeadRecordBox({lead, leadActs, currentUser, onUpdateLead, onAddActivity}){
-  const [mode,setMode]=useState(null); const [busy,setBusy]=useState(false); const [err,setErr]=useState("");
+function LeadRecordBox({lead, leadActs, currentUser, onUpdateLead, onAddActivity, mode:cMode, setMode:cSet}){
+  const [mode0,setMode0]=useState(null); const controlled=cMode!==undefined; const mode=controlled?cMode:mode0; const setMode=controlled?(v=>cSet(typeof v==="function"?v(mode):v)):setMode0; const [busy,setBusy]=useState(false); const [err,setErr]=useState("");
   const [rep,setRep]=useState({date:new Date().toISOString().slice(0,10), type:"office", attendees:"", summary:"", needs:"", budget:"", next:"", followup:""});
-  const [prop,setProp]=useState({file:null, value:lead.value||"", note:"", followup:""});
+  const [prop,setProp]=useState({file:null, value:lead.value||"", note:"", followup:"", email:!!lead.email, to:lead.email||""});
   const fileRef=useRef(null), mailFileRef=useRef(null);
   const [mail,setMail]=useState({to:lead.email||"", subject:"", body:"", file:null}); const [ok,setOk]=useState("");
   const pickMail=e=>{ const f=e.target.files?.[0]; e.target.value=""; if(!f) return; if(f.size>10*1024*1024){ setErr("The attachment must be under 10 MB."); return; } const rd=new FileReader(); rd.onload=ev=>setMail(m=>({...m,file:{name:f.name,data:ev.target.result}})); rd.readAsDataURL(f); };
   const sendMail=async()=>{ if(!mail.to.trim()||!mail.subject.trim()||!mail.body.trim()){ setErr("Fill in the email, subject and message."); return; } setBusy(true); setErr(""); setOk("");
-    try{ const r=await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:lead.id,action:"email",to:mail.to.trim(),subject:mail.subject,body:mail.body,...(mail.file?{file_data:mail.file.data,file_name:mail.file.name}:{})})}); const j=await r.json().catch(()=>({error:"Bad response"}));
+    try{ const r=await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:lead.id,action:"email",no_log:1,to:mail.to.trim(),subject:mail.subject,body:mail.body,...(mail.file?{file_data:mail.file.data,file_name:mail.file.name}:{})})}); const j=await r.json().catch(()=>({error:"Bad response"}));
       if(j.error) setErr(j.error); else if(!j.sent) setErr("Not sent: "+(j.send_error||"unknown reason")); else {
-        setOk(`Email sent to ${mail.to.trim()}. It's saved in the lead's Activity.`); setMode(null);
+        await onAddActivity({lead_id:lead.id,type:"email",content:`Email sent to ${mail.to.trim()}${mail.file?` (attachment: ${mail.file.name})`:""} — Subject: ${mail.subject}\n${mail.body}`,author_name:currentUser?.name||"User",author_email:currentUser?.email});
+        setOk(`Email sent to ${mail.to.trim()}.`); setMode(null);
         if(!lead.email && mail.to.trim()) onUpdateLead({...lead, email:mail.to.trim()});
         setMail(m=>({...m,subject:"",body:"",file:null})); } }
     catch(_){ setErr("Connection problem"); } setBusy(false); };
@@ -31267,7 +31268,14 @@ function LeadRecordBox({lead, leadActs, currentUser, onUpdateLead, onAddActivity
     try{ const r=await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:lead.id,action:"upload",file_data:prop.file.data,file_name:prop.file.name})}); const j=await r.json().catch(()=>({error:"Bad response"}));
       if(j.error){ setErr(j.error); setBusy(false); return; }
       const v=parseFloat(prop.value)||0;
-      await onAddActivity({lead_id:lead.id,type:"proposal",content:`PROPOSAL SENT: ${j.name}\n${j.url}${v?`\nValue: ${v.toLocaleString()}`:""}${prop.note?`\nNote: ${prop.note}`:""}`,followup_date:prop.followup||undefined,author_name:currentUser?.name||"User",author_email:currentUser?.email});
+      let mailed="";
+      if(prop.email && prop.to.trim()){   // also email it to the lead with the fixed proposal email, file attached
+        const ar=/[\u0600-\u06FF]/.test(String(lead.name||""));
+        const tp=LEAD_EMAIL_TEMPLATES.find(x=>x.id===(ar?"proposal_ar":"proposal_en"));
+        try{ const r2=await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:lead.id,action:"email",no_log:1,to:prop.to.trim(),subject:leadMailFill(tp.subject,lead,currentUser?.name),body:leadMailFill(tp.body,lead,currentUser?.name),file_data:prop.file.data,file_name:prop.file.name})}); const j2=await r2.json().catch(()=>({}));
+          mailed = j2.sent?`\nEmailed to ${prop.to.trim()}.`:`\nEmail NOT sent: ${j2.error||j2.send_error||"unknown"}`; if(!j2.sent) setErr("Proposal saved, but the email was not sent: "+(j2.error||j2.send_error||"unknown")); }catch(_){ mailed="\nEmail NOT sent (connection)."; }
+      }
+      await onAddActivity({lead_id:lead.id,type:"proposal",content:`PROPOSAL SENT: ${j.name}\n${j.url}${v?`\nValue: ${v.toLocaleString()}`:""}${prop.note?`\nNote: ${prop.note}`:""}${mailed}`,followup_date:prop.followup||undefined,author_name:currentUser?.name||"User",author_email:currentUser?.email});
       let tags=lead.tags; if(typeof tags==="string"){ try{tags=JSON.parse(tags);}catch(_){tags=[];} } tags=Array.isArray(tags)?tags:[];
       await onUpdateLead({...lead, tags:[...new Set([...tags,"proposal_sent"])], ...(v?{value:v}:{}), ...(prop.followup?{followup_date:prop.followup}:{}),
         ...(["new","contacted","follow_up","no_answer","meeting"].includes(lead.status||"new")?{status:"negotiation"}:{})});
@@ -31275,12 +31283,12 @@ function LeadRecordBox({lead, leadActs, currentUser, onUpdateLead, onAddActivity
     }catch(_){ setErr("Connection problem"); } setBusy(false); };
   const btn=(on)=>({padding:"7px 14px",borderRadius:99,border:"1px solid var(--border)",background:on?"var(--accent)":"var(--surface)",color:on?"#fff":"var(--text)",fontWeight:700,fontSize:12.5,cursor:"pointer"});
   return <div style={{display:"flex",flexDirection:"column",gap:8}}>
-    {meetingDue&&<div style={{padding:"9px 12px",borderRadius:10,background:"#0ea5e914",border:"1px solid #0ea5e955",fontSize:12.5,fontWeight:700,color:"#0369a1"}}>The meeting was on {String(lead.followup_date).slice(0,10)} — add the contact report.</div>}
-    <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+    {!controlled&&meetingDue&&<div style={{padding:"9px 12px",borderRadius:10,background:"#0ea5e914",border:"1px solid #0ea5e955",fontSize:12.5,fontWeight:700,color:"#0369a1"}}>The meeting was on {String(lead.followup_date).slice(0,10)} — add the contact report.</div>}
+    {!controlled&&<div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
       <button style={btn(mode==="report")} onClick={()=>{setErr("");setMode(m=>m==="report"?null:"report");}}>Contact report{reports.length?` (${reports.length})`:""}</button>
       <button style={btn(mode==="proposal")} onClick={()=>{setErr("");setMode(m=>m==="proposal"?null:"proposal");}}>Proposal sent{proposals.length?` (${proposals.length})`:""}</button>
       <button style={btn(mode==="email")} onClick={()=>{setErr("");setOk("");setMode(m=>m==="email"?null:"email");}}>Email</button>
-    </div>
+    </div>}
     {ok&&<p style={{fontSize:12,color:"#16a34a",margin:0,fontWeight:700}}>{ok}</p>}
     {mode==="email"&&<div style={{display:"flex",flexDirection:"column",gap:6,padding:10,border:"1px solid var(--border)",borderRadius:12}}>
       {(()=>{ let mine=[]; try{ mine=JSON.parse(localStorage.getItem("sf_lead_mail_tpls")||"[]"); }catch(_){}
@@ -31324,11 +31332,13 @@ function LeadRecordBox({lead, leadActs, currentUser, onUpdateLead, onAddActivity
       <input type="number" placeholder="Proposal value" value={prop.value} onChange={e=>setProp({...prop,value:e.target.value})} style={inp}/>
       <input dir="auto" placeholder="Note (e.g. sent on WhatsApp, package B)" value={prop.note} onChange={e=>setProp({...prop,note:e.target.value})} style={inp}/>
       <label style={{fontSize:11.5,color:"var(--text2)"}}>Follow up on <input type="date" value={prop.followup} onChange={e=>setProp({...prop,followup:e.target.value})} style={{...inp,width:"auto",marginLeft:6}}/></label>
-      <p style={{fontSize:11,color:"var(--text3)",margin:0}}>The file is saved on the lead only, not sent to them. The lead moves to Negotiation.</p>
+      <label style={{display:"flex",alignItems:"center",gap:8,fontSize:12.5,fontWeight:700}}><input type="checkbox" checked={prop.email} onChange={e=>setProp({...prop,email:e.target.checked})}/> Also email it to the lead (proposal email, file attached)</label>
+      {prop.email&&<input type="email" placeholder="Lead's email" value={prop.to} onChange={e=>setProp({...prop,to:e.target.value})} style={inp}/>}
+      <p style={{fontSize:11,color:"var(--text3)",margin:0}}>The file is saved on the lead{prop.email?" and emailed to them":" only"}. The lead moves to Negotiation.</p>
       <button disabled={busy} onClick={saveProposal} style={{...btn(true),alignSelf:"flex-start"}}>{busy?"Saving…":"Save proposal"}</button>
     </div>}
     {err&&<p style={{fontSize:12,color:"#ef4444",margin:0}}>{err}</p>}
-    {[...proposals].slice(0,3).map(a=>{ const url=(String(a.content).match(/https?:\/\/\S+/)||[])[0]; return <div key={a.id} style={{fontSize:12,padding:"7px 10px",borderRadius:8,background:"var(--surface2)"}}>Proposal · {fmtDateTime(a.created_date)} · {url?<a href={url} target="_blank" rel="noreferrer" style={{color:"var(--accent)",fontWeight:700}}>Open file</a>:"no file"}</div>; })}
+    {!controlled&&[...proposals].slice(0,3).map(a=>{ const url=(String(a.content).match(/https?:\/\/\S+/)||[])[0]; return <div key={a.id} style={{fontSize:12,padding:"7px 10px",borderRadius:8,background:"var(--surface2)"}}>Proposal · {fmtDateTime(a.created_date)} · {url?<a href={url} target="_blank" rel="noreferrer" style={{color:"var(--accent)",fontWeight:700}}>Open file</a>:"no file"}</div>; })}
   </div>;
 }
 
@@ -31357,33 +31367,91 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
     await onAddActivity({lead_id:lead.id, type:"status_change", content:`Status changed to ${LEAD_STATUS_MAP[newStatus]?.label}`, author_name:currentUser?.name||"User"});
   };
 
+  // ── one-page lead: header + next step + action bar, then the whole journey (left) and the lead's details (right)
+  const [panel, setPanel] = useState(null);           // call | meeting | followup | note | report | proposal | email
+  const [mtg, setMtg] = useState({date:"", time:"", type:"office"}); const [busyA, setBusyA] = useState(false);
+  const digits = String(lead.phone||"").replace(/\D/g,"");
+  const isWa = !/src_id:(instagram|messenger):/.test(lead.notes||"");
+  const t = leadTries(lead);
+  const runAction = async (action, extra={}) => {   // same server actions as the card shortcuts: sends the message, then updates the lead
+    setBusyA(true); let j=null;
+    try{ const r=await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:lead.id, action, ...extra})}); j=await r.json().catch(()=>({error:"Bad response"})); }catch(_){ j={error:"Connection problem"}; }
+    setBusyA(false);
+    if(j.error){ alert("Nothing was changed: "+j.error); return false; }
+    const tmr=new Date(); tmr.setDate(tmr.getDate()+1); const tomorrow=tmr.toISOString().slice(0,10);
+    const patch = action==="call_later"?{status:"follow_up",followup_date:tomorrow} : action==="meeting"?{status:"meeting",followup_date:extra.date} : {status:(!lead.status||lead.status==="new")?"contacted":lead.status, followup_date:tomorrow};
+    await onUpdateLead({...lead,...patch});
+    const label={no_answer:"📵 Called — no answer",call_later:"⏰ Called — call later",meeting:"📅 Meeting booked"}[action];
+    const mt = action==="meeting"?`: ${extra.date} at ${extra.time} — ${extra.type==="phone"?"phone call":"office visit"}`:" — follow-up set for tomorrow";
+    await onAddActivity({lead_id:lead.id, type:action==="meeting"?"meeting":"call", content:`${label}${mt}. ${j.sent?`${j.channel_label||"WhatsApp"} message sent: "${j.text||""}"`:`Message NOT sent: ${j.send_error||"unknown"}`}`, followup_date:action==="meeting"?`${extra.date}T${extra.time}`:patch.followup_date, author_name:currentUser?.name||"User", author_email:currentUser?.email});
+    if(!j.sent) alert(`Saved, but the message was NOT sent:\n${j.send_error||"unknown reason"}`);
+    setPanel(null); return true;
+  };
+  const logCall = async (txt) => { await onAddActivity({lead_id:lead.id,type:"call",content:"📞 Called — answered. "+(txt||""),author_name:currentUser?.name||"User",author_email:currentUser?.email});
+    if(!lead.status||lead.status==="new") await onUpdateLead({...lead,status:"contacted"}); setPanel(null); setNote(""); };
+  // what to do next
+  const today=new Date().toISOString().slice(0,10); const fu=String(lead.followup_date||"").slice(0,10);
+  const lastReport=leadActs.find(a=>a.type==="contact_report");
+  const next = Number(lead.converted) ? null
+    : t.flagged ? {c:"#ef4444", txt:`${t.n} tries with no reply — waiting for the account director to decide`}
+    : lead.status==="meeting" && fu && fu<=today && !(lastReport && String(lastReport.created_date||"").slice(0,10)>=fu) ? {c:"#0369a1", txt:"The meeting has happened — add the contact report", act:"report"}
+    : lead.status==="meeting" && fu ? {c:"#0369a1", txt:`Meeting on ${fu} — a reminder goes to the lead an hour before`}
+    : fu && fu<today ? {c:"#ef4444", txt:`Follow-up overdue since ${fu} — call them or send the follow-up`, act:"call"}
+    : fu && fu===today ? {c:"#b45309", txt:"Follow-up due today — call them or send the follow-up", act:"call"}
+    : (!lead.status||lead.status==="new") && !leadActs.length ? {c:"#16a34a", txt:"New lead — call them now", act:"call"}
+    : t.tags.includes("proposal_sent") && lead.status==="negotiation" && !fu ? {c:"#7c3aed", txt:"Proposal sent — set a follow-up date to chase it", act:"followup"}
+    : null;
+  const A=({k,label,onClick,primary})=><button onClick={onClick||(()=>setPanel(p=>p===k?null:k))} style={{padding:"9px 14px",borderRadius:10,border:"1px solid "+(panel===k||primary?"var(--accent)":"var(--border)"),background:panel===k||primary?"var(--accent)":"var(--surface)",color:panel===k||primary?"#fff":"var(--text)",fontWeight:700,fontSize:13,cursor:"pointer",whiteSpace:"nowrap"}}>{label}</button>;
+  const box={background:"var(--surface2)",borderRadius:"var(--r)",padding:14,display:"flex",flexDirection:"column",gap:10,border:"1px solid var(--border)"};
+  const H=({children})=><p style={{fontSize:11,fontWeight:800,color:"var(--accent)",letterSpacing:"0.08em",textTransform:"uppercase",margin:0}}>{children}</p>;
+  const stageSel = <select value={lead.status||"new"} onChange={e=>handleStatusChange(e.target.value)} style={{padding:"6px 10px",borderRadius:99,border:`1.5px solid ${status.color}`,background:status.color+"1f",color:status.color,fontWeight:800,fontSize:12.5,cursor:"pointer"}}>
+    {LEAD_STATUSES.map(s=><option key={s.key} value={s.key}>{s.label}</option>)}</select>;
+  const ownerSel = <select value={lead.assigned_to||""} onChange={e=>{ const email=e.target.value; const am=(team||[]).find(x=>x.email===email);
+      onUpdateLead({...lead, assigned_to:email||null, assigned_at:email?new Date().toISOString():null, rotation_missed:0});
+      onAddActivity({lead_id:lead.id, type:"note", content:email?`Assigned to ${am?.name||email}`:"Unassigned", author_name:currentUser?.name||"User"});
+      if(am?.whatsapp_number) sendWhatsApp(am.whatsapp_number, `New lead assigned to you: "${lead.name}"${lead.company?` (${lead.company})`:""} — ${lead.phone||"no phone on file"}. Source: ${lead.source||"unknown"}.`).catch(()=>{}); }}
+    style={{padding:"6px 10px",borderRadius:99,border:"1px solid var(--border)",background:"var(--surface)",color:"var(--text)",fontWeight:700,fontSize:12.5}}>
+    <option value="">Unassigned</option>
+    {(team||[]).filter(x=>["account_manager","account_director","account_executive"].includes(x.role)&&x.status==="active").map(x=><option key={x.id} value={x.email}>{x.name}</option>)}
+  </select>;
+  const ico = {call:"📞",whatsapp:"💬",email:"✉️",meeting:"📅",contact_report:"📝",proposal:"📄",status_change:"↪",followup:"⏰",note:"🗒",meeting_reminded:"⏰",converted:"🏆"};
+
   return (
-    <div className="fade-in" style={{maxWidth:1200,display:"flex",flexDirection:"column",gap:0,width:"100%"}}>
-      <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:20}}>
-        <button onClick={onClose} style={{width:36,height:36,borderRadius:"50%",background:"var(--surface2)",border:"1px solid var(--border2)",display:"flex",alignItems:"center",justifyContent:"center",color:"var(--text2)",cursor:"pointer",flexShrink:0}}>
-          <Ico d={Icons.chevL} size={16}/>
-        </button>
+    <div className="fade-in" style={{maxWidth:1200,display:"flex",flexDirection:"column",gap:14,width:"100%"}}>
+      <div style={{display:"flex",alignItems:"center",gap:12}}>
+        <button onClick={onClose} style={{width:36,height:36,borderRadius:"50%",background:"var(--surface2)",border:"1px solid var(--border2)",display:"flex",alignItems:"center",justifyContent:"center",color:"var(--text2)",cursor:"pointer",flexShrink:0}}><Ico d={Icons.chevL} size={16}/></button>
         <p style={{fontSize:13,fontWeight:700,color:"var(--text2)"}}>Back to Leads</p>
       </div>
 
-      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",overflow:"hidden"}}>
-        {/* Header */}
-        <div style={{padding:"20px 24px 16px",borderBottom:"1px solid var(--border)"}}>
-          <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:12}}>
-            <div style={{flex:1}}>
-              <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:6}}>
-                <div style={{width:44,height:44,borderRadius:"50%",background:status.color+"22",border:`2px solid ${status.color}66`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,flexShrink:0}}>{status.emoji}</div>
-                <div>
-                  <h2 style={{fontFamily:"'Montserrat',sans-serif",fontSize:18,fontWeight:800}}>{lead.name}</h2>
-                  {lead.company&&<p style={{fontSize:12,color:"var(--text2)"}}>{lead.company}</p>}
-                </div>
-              </div>
-              <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-                <Badge label={status.label} color={status.color}/>
-                {lead.source&&<Badge label={lead.source} color="#6b7280" xs/>}
-                {lead.value>0&&<Badge label={`$${lead.value.toLocaleString()}`} color="#10b981" xs/>}
-              </div>
-              {(()=>{ const t=leadTries(lead); if(!t.n) return null; const canDecide=["admin","account_director"].includes(currentUser?.role);
+      {/* HEADER */}
+      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:"18px 20px",display:"flex",flexDirection:"column",gap:12}}>
+        <div style={{display:"flex",alignItems:"flex-start",gap:12,flexWrap:"wrap"}}>
+          <div style={{width:46,height:46,borderRadius:"50%",background:status.color+"22",border:`2px solid ${status.color}66`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,fontWeight:800,color:status.color,flexShrink:0}}>{String(lead.name||"?").trim().charAt(0).toUpperCase()}</div>
+          <div style={{flex:1,minWidth:200}}>
+            <h2 style={{fontFamily:"'Montserrat',sans-serif",fontSize:19,fontWeight:800,margin:0}}>{lead.name}</h2>
+            <div style={{fontSize:12.5,color:"var(--text2)",display:"flex",gap:10,flexWrap:"wrap",marginTop:3}}>
+              {lead.company&&<span>{lead.company}</span>}
+              {lead.phone&&<a href={`tel:+${digits}`} style={{color:"var(--text)",fontWeight:700}}>{lead.phone}</a>}
+              {lead.email&&<a href={`mailto:${lead.email}`} style={{color:"var(--text2)"}}>{lead.email}</a>}
+              {lead.source&&<span>· {lead.source}</span>}
+            </div>
+          </div>
+          <div style={{display:"flex",gap:8,flexShrink:0}}>
+            <button onClick={()=>setShowEditLead(true)} style={{padding:"6px 12px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface)",color:"var(--text2)",fontSize:12,fontWeight:600,cursor:"pointer"}}>Edit</button>
+            {onDeleteLead&&<button onClick={()=>{ if(window.confirm(`Delete lead "${lead.name||"Unknown"}"?`)) onDeleteLead(lead.id); }} style={{padding:"6px 12px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface)",color:"#ef4444",fontSize:12,fontWeight:600,cursor:"pointer"}}>Delete</button>}
+          </div>
+        </div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+          {stageSel}{ownerSel}
+          {lead.value>0&&<Badge label={`${Number(lead.value).toLocaleString()}`} color="#10b981" xs/>}
+          {t.tags.includes("proposal_sent")&&<span style={{fontSize:11,fontWeight:800,padding:"3px 9px",borderRadius:99,background:"#8b5cf622",color:"#7c3aed"}}>Proposal sent</span>}
+          {lead.followup_date&&<span style={{fontSize:11,fontWeight:800,padding:"3px 9px",borderRadius:99,background:isOverdue(lead.followup_date)?"#ef444422":"var(--surface2)",color:isOverdue(lead.followup_date)?"#ef4444":"var(--text2)"}}>Follow-up {fmtFollowup(lead.followup_date)}</span>}
+        </div>
+        {next&&<div style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",borderRadius:10,background:next.c+"14",border:"1px solid "+next.c+"55"}}>
+          <span style={{fontSize:12,fontWeight:800,color:next.c,flex:1}}>NEXT STEP · {next.txt}</span>
+          {next.act&&<button onClick={()=>setPanel(next.act)} style={{padding:"6px 12px",borderRadius:99,border:"none",background:next.c,color:"#fff",fontWeight:700,fontSize:12,cursor:"pointer"}}>Do it</button>}
+        </div>}
+        {(()=>{ const t=leadTries(lead); if(!t.n) return null; const canDecide=["admin","account_director"].includes(currentUser?.role);
                 const clear=extra=>({...lead, tags:[...t.tags.filter(x=>x!=="noreply3"&&!String(x).startsWith("attempts:")&&!String(x).startsWith("reset:")), ...(extra||[])]});
                 const ams=(team||[]).filter(m=>["account_manager","account_executive","account_director"].includes(m.role)&&m.status!=="inactive"&&m.email!==lead.assigned_to);
                 return <div style={{marginTop:10,padding:"10px 12px",borderRadius:10,background:t.flagged?"#ef444414":"#f59e0b14",border:"1px solid "+(t.flagged?"#ef444455":"#f59e0b55")}}>
@@ -31405,103 +31473,101 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
                 <div style={{display:"flex",alignItems:"center",gap:8}}><span style={{fontSize:12,fontWeight:800,color:q.color}}>{q.k==="qualified"?"✓ ":""}{q.label}{q.score!=null?" · "+q.score+"/100":""}</span><span style={{fontSize:10,color:"var(--text3)"}}>AI check of the chat answers</span></div>
                 {q.reason&&<p style={{fontSize:12,color:"var(--text2)",marginTop:3}}>{q.reason}</p>}
               </div>; })()}
-            </div>
-            <div style={{display:"flex",gap:8,flexShrink:0}}>
-              <button onClick={()=>setShowEditLead(true)}
-                style={{padding:"6px 12px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface)",color:"var(--text2)",fontSize:12,fontWeight:600,cursor:"pointer"}}>
-                Edit
-              </button>
-              {onDeleteLead&&(
-                <button onClick={()=>{ if(window.confirm(`Delete lead "${lead.name||"Unknown"}"?`)) onDeleteLead(lead.id); }}
-                  style={{padding:"6px 12px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface)",color:"#ef4444",fontSize:12,fontWeight:600,cursor:"pointer"}}>
-                  Delete
-                </button>
-              )}
+
+        {/* ACTION BAR */}
+        <div style={{display:"flex",gap:8,flexWrap:"wrap",paddingTop:4,borderTop:"1px solid var(--border)"}}>
+          {digits&&<A k="call" label="📞 Call" onClick={()=>{ setPanel("call"); try{ window.location.href=`tel:+${digits}`; }catch(_){} }}/>}
+          {digits&&isWa&&<A k="wa" label="💬 WhatsApp" onClick={()=>{ setPanel(null); document.getElementById("lead-convo")?.scrollIntoView({behavior:"smooth"}); }}/>}
+          <A k="email" label="✉️ Email"/>
+          {digits&&<A k="meeting" label="📅 Meeting"/>}
+          <A k="report" label="📝 Contact report"/>
+          <A k="proposal" label="📄 Proposal"/>
+          <A k="followup" label="⏰ Follow-up"/>
+          <A k="note" label="🗒 Note"/>
+          {lead.status==="closed_won"&&!Number(lead.converted)&&<A k="convert" label="🏆 Convert to client" primary onClick={()=>onConvert(lead)}/>}
+        </div>
+
+        {/* ACTION PANELS */}
+        {panel==="call"&&<div style={box}>
+          <H>How did the call go?</H>
+          <textarea dir="auto" rows={2} value={note} onChange={e=>setNote(e.target.value)} placeholder="Quick note (what they said)…" style={inputSt}/>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+            <A k="x1" label="✓ Answered — save note" primary onClick={()=>logCall(note.trim())}/>
+            <A k="x2" label="📵 No answer" onClick={()=>{ if(window.confirm(`"No answer" for ${lead.name}? A "we tried to call you" message is sent and a follow-up is set for tomorrow.`)) runAction("no_answer"); }}/>
+            <A k="x3" label="⏰ Call later" onClick={()=>{ if(window.confirm(`"Call later" for ${lead.name}? A message is sent and a follow-up is set for tomorrow.`)) runAction("call_later"); }}/>
+          </div>
+          {busyA&&<span style={{fontSize:12,color:"var(--text3)"}}>Working…</span>}
+        </div>}
+        {panel==="meeting"&&<div style={box}>
+          <H>Book a meeting</H>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+            <input type="date" value={mtg.date} onChange={e=>setMtg({...mtg,date:e.target.value})} style={{...inputSt,width:"auto"}}/>
+            <input type="time" value={mtg.time} onChange={e=>setMtg({...mtg,time:e.target.value})} style={{...inputSt,width:"auto"}}/>
+            <select value={mtg.type} onChange={e=>setMtg({...mtg,type:e.target.value})} style={{...inputSt,width:"auto"}}><option value="office">Office visit</option><option value="phone">Phone call</option></select>
+          </div>
+          <p style={{fontSize:11.5,color:"var(--text3)",margin:0}}>The lead gets a confirmation now and a reminder an hour before (as a template if the 24-hour window is closed).</p>
+          <A k="x4" label={busyA?"Booking…":"Book & confirm"} primary onClick={()=>{ if(!mtg.date||!mtg.time){ alert("Choose a day and a time."); return; } runAction("meeting",{date:mtg.date,time:mtg.time,type:mtg.type}); }}/>
+        </div>}
+        {panel==="followup"&&<div style={box}>
+          <H>Schedule a follow-up</H>
+          <input type="datetime-local" value={(followupDate||lead.followup_date||"").slice(0,16)} onChange={e=>setFollowupDate(e.target.value)} style={{...inputSt,width:"auto"}}/>
+          <textarea dir="auto" value={note} onChange={e=>setNote(e.target.value)} rows={2} placeholder="What to discuss…" style={inputSt}/>
+          <A k="x5" label={saving?"Saving…":"Save follow-up"} primary onClick={async()=>{ setSaving(true);
+            await onUpdateLead({...lead,followup_date:followupDate||lead.followup_date});
+            await onAddActivity({lead_id:lead.id,type:"followup",content:note.trim()||"Follow-up scheduled",followup_date:followupDate||lead.followup_date,author_name:currentUser?.name||"User"});
+            setNote(""); setFollowupDate(""); setSaving(false); setPanel(null); }}/>
+        </div>}
+        {panel==="note"&&<div style={box}>
+          <H>Add to the journey</H>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+            {["note","call","whatsapp","email","meeting"].map(k=><button key={k} onClick={()=>setNoteType(k)} style={{padding:"4px 10px",borderRadius:99,fontSize:11.5,fontWeight:700,background:noteType===k?"var(--accent)":"var(--surface)",color:noteType===k?"#fff":"var(--text2)",border:`1px solid ${noteType===k?"var(--accent)":"var(--border2)"}`}}>{ico[k]} {k}</button>)}
+          </div>
+          <textarea dir="auto" value={note} onChange={e=>setNote(e.target.value)} placeholder="What happened…" rows={3} style={inputSt}/>
+          <A k="x6" label={saving?"Adding…":"Add"} primary onClick={async()=>{ await handleAddNote(); setPanel(null); }}/>
+        </div>}
+        {["report","proposal","email"].includes(panel)&&<LeadRecordBox lead={lead} leadActs={leadActs} currentUser={currentUser} onUpdateLead={onUpdateLead} onAddActivity={onAddActivity} mode={panel} setMode={m=>setPanel(m)}/>}
+      </div>
+      {showEditLead&&<EditLeadModal open lead={lead} onClose={()=>setShowEditLead(false)} onSave={async patch=>{await onUpdateLead({...lead,...patch});setShowEditLead(false);}}/>}
+
+      {/* BODY: journey (left) + details (right); stacks on phones */}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,360px),1fr))",gap:14,alignItems:"start"}}>
+        <div style={{display:"flex",flexDirection:"column",gap:14,gridColumn:"span 1",minWidth:0}}>
+          <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:16,display:"flex",flexDirection:"column",gap:10}}>
+            <H>Journey</H>
+            <div style={{display:"flex",flexDirection:"column",gap:8,maxHeight:520,overflowY:"auto"}}>
+              {leadActs.map(a=>(
+                <div key={a.id} style={{display:"flex",gap:10,padding:"9px 11px",background:a.type==="proposal"?"#8b5cf610":a.type==="contact_report"?"#0ea5e910":"var(--surface2)",borderRadius:"var(--rs)",border:"1px solid var(--border)"}}>
+                  <span style={{fontSize:16,flexShrink:0,width:20,textAlign:"center"}}>{ico[a.type]||"•"}</span>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:2,flexWrap:"wrap"}}>
+                      <span style={{fontSize:12,fontWeight:700}}>{a.author_name}</span>
+                      <span style={{fontSize:10.5,color:"var(--text3)",textTransform:"capitalize"}}>{String(a.type||"").replace(/_/g," ")}</span>
+                      <span style={{fontSize:10.5,color:"var(--text3)",marginLeft:"auto"}}>{fmtDateTime(a.created_date)}</span>
+                    </div>
+                    <p dir="auto" style={{fontSize:13,lineHeight:1.5,whiteSpace:"pre-wrap",overflowWrap:"anywhere",margin:0}}>{String(a.content||"").split(/(https?:\/\/\S+)/).map((x,i)=>/^https?:\/\//.test(x)?<a key={i} href={x} target="_blank" rel="noreferrer" style={{color:"var(--accent)",fontWeight:700}}>{a.type==="proposal"?"Open the proposal file":x}</a>:x)}</p>
+                    {a.followup_date&&<p style={{fontSize:11,color:"#f59e0b",margin:"3px 0 0"}}>Follow-up: {fmtFollowup(a.followup_date)}</p>}
+                  </div>
+                </div>))}
+              {leadActs.length===0&&<p style={{color:"var(--text3)",fontSize:13,textAlign:"center",padding:16}}>Nothing yet — start with a call.</p>}
             </div>
           </div>
+          <div id="lead-convo" style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:16,display:"flex",flexDirection:"column",gap:10}}>
+            <H>Conversation</H>
+            <LeadChat lead={lead}/>
+          </div>
         </div>
-        {showEditLead&&<EditLeadModal open lead={lead} onClose={()=>setShowEditLead(false)} onSave={async patch=>{await onUpdateLead({...lead,...patch});setShowEditLead(false);}}/>}
-
-        {/* Tabs */}
-        <div style={{display:"flex",borderBottom:"1px solid var(--border)"}}>
-          {[["overview","Overview"],["chat","Chat"],["activity","Activity"],["followup","Follow-up"]].map(([k,l])=>(
-            <button key={k} onClick={()=>setTab(k)} style={{flex:1,padding:"10px 0",fontSize:12,fontWeight:700,borderBottom:`2px solid ${tab===k?"var(--accent)":"transparent"}`,color:tab===k?"var(--accent)":"var(--text3)",transition:"all 0.15s"}}>{l}</button>
-          ))}
-        </div>
-
-        <div style={{flex:1,padding:20,display:"flex",flexDirection:"column",gap:14}}>
-          {tab==="chat"&&<LeadChat lead={lead}/>}
-          {/* OVERVIEW */}
-          {tab==="overview"&&(<>
-            {/* Contact Info */}
-            <div style={{background:"var(--surface2)",borderRadius:"var(--r)",padding:16,display:"flex",flexDirection:"column",gap:10,border:"1px solid var(--border)"}}>
-              <p style={{fontSize:11,fontWeight:800,color:"var(--accent)",letterSpacing:"0.08em",textTransform:"uppercase"}}>Contact</p>
-              {[{ico:Icons.phone2,val:lead.phone},{ico:Icons.mail,val:lead.email||"—"},{ico:Icons.globe,val:lead.source}].map((r,i)=>(
-                <div key={i} style={{display:"flex",alignItems:"center",gap:10}}>
-                  <Ico d={r.ico} size={14} stroke="var(--text3)"/>
-                  <span style={{fontSize:13}}>{r.val}</span>
-                </div>
-              ))}
-            </div>
-
-            {/* Assignment — its own section, separate from static contact fields */}
-            <div style={{background:"var(--surface2)",borderRadius:"var(--r)",padding:16,display:"flex",flexDirection:"column",gap:10,border:"1px solid var(--border)"}}>
-              <p style={{fontSize:11,fontWeight:800,color:"var(--accent)",letterSpacing:"0.08em",textTransform:"uppercase"}}>Assigned To</p>
-              <div style={{display:"flex",alignItems:"center",gap:10}}>
-                <Ico d={Icons.users} size={14} stroke="var(--text3)"/>
-                <select value={lead.assigned_to||""} onChange={e=>{
-                  const email = e.target.value;
-                  const am = (team||[]).find(t=>t.email===email);
-                  onUpdateLead({...lead, assigned_to:email||null, assigned_at:email?new Date().toISOString():null, rotation_missed:0});
-                  onAddActivity({lead_id:lead.id, type:"note", content:email?`Manually assigned to ${am?.name||email}`:"Unassigned", author_name:currentUser?.name||"User"});
-                  if(am?.whatsapp_number) {
-                    sendWhatsApp(am.whatsapp_number, `New lead assigned to you: "${lead.name}"${lead.company?` (${lead.company})`:""} — ${lead.phone||"no phone on file"}. Source: ${lead.source||"unknown"}.`).catch(()=>{});
-                  }
-                }} style={{...inputSt,flex:1,minHeight:"auto",padding:"5px 8px",fontSize:13}}>
-                  <option value="">Unassigned</option>
-                  {(team||[]).filter(t=>["account_manager","account_director","account_executive"].includes(t.role)&&t.status==="active").map(t=>(
-                    <option key={t.id} value={t.email}>{t.name}</option>
-                  ))}
-                </select>
-              </div>
-              {lead.assigned_at&&<p style={{fontSize:11,color:"var(--text3)"}}>Assigned {fmtDateTime(lead.assigned_at)}</p>}
-            </div>
-
-            {/* Business Profile — filled in after the first real call */}
-            <LeadProfileSection lead={lead} onUpdateLead={onUpdateLead}/>
-
-            {/* AI Insights — Mai's take: next best action, and a research
-                note on the lead/company if there's a website or enough
-                context to say something useful. Text-only from what's
-                already on the lead record (notes/company/source/activity),
-                not a live web browse. */}
-            <LeadAiInsights lead={lead} activities={activities} onUpdateLead={onUpdateLead}/>
-
-            {/* Platforms */}
-            {lead.platforms?.length>0&&<div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-              {lead.platforms.map(p=><PChip key={p} platform={p}/>)}
-            </div>}
-
+        <div style={{display:"flex",flexDirection:"column",gap:14,minWidth:0}}>
+          <LeadProfileSection lead={lead} onUpdateLead={onUpdateLead}/>
+          <LeadAiInsights lead={lead} activities={activities} onUpdateLead={onUpdateLead}/>
+          {lead.platforms?.length>0&&<div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{lead.platforms.map(p=><PChip key={p} platform={p}/>)}</div>}
             {/* Notes */}
             {lead.notes&&<div style={{padding:14,background:"var(--surface2)",borderRadius:"var(--rs)",border:"1px solid var(--border)"}}>
               <p style={{fontSize:12,color:"var(--text2)",lineHeight:1.6,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{String(lead.notes).split(/(https?:\/\/[^\s<>"']+)/g).map((part,i)=>/^https?:\/\//.test(part)?<a key={i} href={part.replace(/[.,;:!?)]+$/,"")} target="_blank" rel="noopener noreferrer" style={{color:"var(--accent, #d90b2c)",textDecoration:"underline"}}>{part}</a>:part)}</p>
             </div>}
 
-            {/* Status Change */}
-            <div>
-              <p style={{fontSize:11,fontWeight:800,color:"var(--text3)",letterSpacing:"0.06em",textTransform:"uppercase",marginBottom:8}}>Move Stage</p>
-              <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>
-                {LEAD_STATUSES.map(s=>(
-                  <button key={s.key} onClick={()=>handleStatusChange(s.key)} style={{
-                    padding:"5px 10px",borderRadius:99,fontSize:11,fontWeight:700,
-                    background:lead.status===s.key?s.color+"33":"var(--surface2)",
-                    border:`1.5px solid ${lead.status===s.key?s.color:"var(--border2)"}`,
-                    color:lead.status===s.key?s.color:"var(--text3)",transition:"all 0.15s",
-                  }}>{s.emoji} {s.label}</button>
-                ))}
-              </div>
-              {/* Full stage-move history, oldest to newest, so it reads like
-                  a timeline of how this lead actually progressed. */}
+          <div style={box}>
+            <H>Stage history</H>
+            {lead.assigned_at&&<p style={{fontSize:11.5,color:"var(--text3)",margin:0}}>Assigned {fmtDateTime(lead.assigned_at)}</p>}
               {leadActs.filter(a=>a.type==="status_change").length>0&&(
                 <div style={{marginTop:10,display:"flex",flexDirection:"column",gap:6}}>
                   {[...leadActs].filter(a=>a.type==="status_change").sort((a,b)=>new Date(a.created_date)-new Date(b.created_date)).map(a=>(
@@ -31513,113 +31579,9 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
                   ))}
                 </div>
               )}
-            </div>
-
-            {/* Convert to Client */}
-            {lead.status==="closed_won"&&!lead.converted&&(
-              <button onClick={()=>onConvert(lead)} style={{
-                width:"100%",padding:"12px",borderRadius:"var(--rs)",
-                background:"#10b98122",border:"1px solid #10b98155",
-                color:"#10b981",fontSize:13,fontWeight:700,
-                display:"flex",alignItems:"center",justifyContent:"center",gap:8,
-              }}>
-                <Ico d={Icons.convert} size={16} stroke="#10b981"/> Convert to Client
-              </button>
-            )}
-            {!!Number(lead.converted)&&<div style={{padding:10,background:"#10b98111",border:"1px solid #10b98133",borderRadius:"var(--rs)",textAlign:"center",color:"#10b981",fontSize:12,fontWeight:700}}>
-               Converted to Client
-            </div>}
-
-            {/* Follow-up indicator */}
-            {lead.followup_date&&(
-              <div style={{padding:12,background:isOverdue(lead.followup_date)?"#ef444422":isDueToday(lead.followup_date)?"#f59e0b22":"var(--surface2)",border:`1px solid ${isOverdue(lead.followup_date)?"#ef444466":isDueToday(lead.followup_date)?"#f59e0b66":"var(--border)"}`,borderRadius:"var(--rs)",display:"flex",alignItems:"center",gap:8}}>
-                <Ico d={Icons.clock} size={14} stroke={isOverdue(lead.followup_date)?"#ef4444":"#f59e0b"}/>
-                <div>
-                  <p style={{fontSize:12,fontWeight:700,color:isOverdue(lead.followup_date)?"#ef4444":isDueToday(lead.followup_date)?"#f59e0b":"var(--text)"}}>
-                    {isOverdue(lead.followup_date)?" Overdue":isDueToday(lead.followup_date)?" Due Today":"Next Follow-up"}
-                  </p>
-                  <p style={{fontSize:11,color:"var(--text2)"}}>{fmtFollowup(lead.followup_date)}</p>
-                </div>
-              </div>
-            )}
-            <LeadRecordBox lead={lead} leadActs={leadActs} currentUser={currentUser} onUpdateLead={onUpdateLead} onAddActivity={onAddActivity}/>
-          </>)}
-
-          {/* ACTIVITY */}
-          {tab==="activity"&&(<>
-            <div style={{display:"flex",flexDirection:"column",gap:10,maxHeight:300,overflowY:"auto"}}>
-              {leadActs.map(a=>(
-                <div key={a.id} style={{display:"flex",gap:10,padding:"10px 12px",background:"var(--surface2)",borderRadius:"var(--rs)",border:"1px solid var(--border)"}}>
-                  <span style={{fontSize:18,flexShrink:0}}>{ACTIVITY_ICONS[a.type]||""}</span>
-                  <div style={{flex:1}}>
-                    <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:3}}>
-                      <span style={{fontSize:12,fontWeight:700}}>{a.author_name}</span>
-                      <Badge label={a.type.replace("_"," ")} color="#6b7280" xs/>
-                      <span style={{fontSize:10,color:"var(--text3)",marginLeft:"auto"}}>{fmtDateTime(a.created_date)}</span>
-                    </div>
-                    <p style={{fontSize:13,lineHeight:1.5,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{String(a.content||"").split(/(https?:\/\/\S+)/).map((x,i)=>/^https?:\/\//.test(x)?<a key={i} href={x} target="_blank" rel="noreferrer" style={{color:"var(--accent)"}}>{x}</a>:x)}</p>
-                    {a.followup_date&&<p style={{fontSize:11,color:"#f59e0b",marginTop:3}}> Follow-up: {fmtFollowup(a.followup_date)}</p>}
-                  </div>
-                </div>
-              ))}
-              {leadActs.length===0&&<p style={{color:"var(--text3)",fontSize:13,textAlign:"center",padding:20}}>No activity yet</p>}
-            </div>
-
-            {/* Add note */}
-            <div style={{display:"flex",flexDirection:"column",gap:8,borderTop:"1px solid var(--border)",paddingTop:14}}>
-              <div style={{display:"flex",gap:6}}>
-                {["note","call","whatsapp","email","meeting"].map(t=>(
-                  <button key={t} onClick={()=>setNoteType(t)} style={{
-                    padding:"4px 10px",borderRadius:99,fontSize:11,fontWeight:700,
-                    background:noteType===t?"var(--accent)":"var(--surface2)",
-                    color:noteType===t?"#fff":"var(--text2)",
-                    border:`1px solid ${noteType===t?"var(--accent)":"var(--border2)"}`,
-                  }}>{ACTIVITY_ICONS[t]} {t}</button>
-                ))}
-              </div>
-              <textarea value={note} onChange={e=>setNote(e.target.value)} placeholder="Add a note, call log, or update…" rows={3} style={inputSt}/>
-              <Btn onClick={handleAddNote} disabled={saving||!note.trim()} size="sm">
-                <Ico d={Icons.send} size={13}/> {saving?"Adding…":"Add Activity"}
-              </Btn>
-            </div>
-          </>)}
-
-          {/* FOLLOW-UP */}
-          {tab==="followup"&&(<>
-            <div style={{background:"var(--surface2)",borderRadius:"var(--r)",padding:16,border:"1px solid var(--border)"}}>
-              <p style={{fontSize:11,fontWeight:800,color:"var(--accent)",letterSpacing:"0.08em",textTransform:"uppercase",marginBottom:12}}>Schedule Follow-up</p>
-              <div style={{display:"flex",flexDirection:"column",gap:10}}>
-                <Field label="Follow-up Date & Time">
-                  <input type="datetime-local" value={(followupDate||lead.followup_date||"").slice(0,16)} onChange={e=>setFollowupDate(e.target.value)} style={inputSt}/>
-                </Field>
-                <Field label="Note">
-                  <textarea value={note} onChange={e=>setNote(e.target.value)} rows={2} placeholder="What to discuss…" style={inputSt}/>
-                </Field>
-                <Btn onClick={async()=>{
-                  setSaving(true);
-                  setNoteType("followup");
-                  await onUpdateLead({...lead,followup_date:followupDate||lead.followup_date});
-                  if(note.trim()) await onAddActivity({lead_id:lead.id,type:"followup",content:note.trim()||"Follow-up scheduled",followup_date:followupDate||lead.followup_date,author_name:currentUser?.name||"User"});
-                  setNote(""); setSaving(false); setTab("activity");
-                }} disabled={saving}>
-                  <Ico d={Icons.bell2} size={14}/> {saving?"Saving…":"Save Follow-up"}
-                </Btn>
-              </div>
-            </div>
-            {/* Follow-up history */}
-            <div style={{display:"flex",flexDirection:"column",gap:8}}>
-              <p style={{fontSize:12,fontWeight:700,color:"var(--text2)"}}>Follow-up History</p>
-              {activities.filter(a=>a.lead_id===lead.id&&a.type==="followup").map(a=>(
-                <div key={a.id} style={{padding:"10px 12px",background:"var(--surface2)",borderRadius:"var(--rs)",border:"1px solid var(--border)"}}>
-                  <div style={{display:"flex",justifyContent:"space-between",marginBottom:3}}>
-                    <span style={{fontSize:11,fontWeight:700,color:"#f59e0b"}}> {fmtFollowup(a.followup_date)||fmtDateTime(a.created_date)}</span>
-                    <span style={{fontSize:10,color:"var(--text3)"}}>{fmtDate(a.created_date)}</span>
-                  </div>
-                  <p style={{fontSize:12,color:"var(--text2)"}}>{a.content}</p>
-                </div>
-              ))}
-            </div>
-          </>)}
+            {!leadActs.some(a=>a.type==="status_change")&&<p style={{fontSize:12,color:"var(--text3)",margin:0}}>No stage changes yet.</p>}
+            {!!Number(lead.converted)&&<div style={{padding:8,background:"#10b98111",border:"1px solid #10b98133",borderRadius:"var(--rs)",textAlign:"center",color:"#10b981",fontSize:12,fontWeight:700}}>Converted to client</div>}
+          </div>
         </div>
       </div>
     </div>
