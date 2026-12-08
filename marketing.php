@@ -23,7 +23,7 @@ case 'overview': {
     $sources = $pdo->query("SELECT source, COUNT(*) n FROM mkt_contacts GROUP BY source ORDER BY n DESC")->fetchAll(PDO::FETCH_ASSOC);
     $industries = []; foreach (G_INDUSTRIES as $slug => $label) { $q = $pdo->prepare("SELECT COUNT(*) FROM mkt_contacts WHERE email IS NOT NULL AND unsub_email = 0 AND bounced = 0 AND FIND_IN_SET(?, REPLACE(tags, ', ', ','))"); $q->execute(['industry:' . $slug]); $c = (int)$q->fetchColumn(); if ($c) $industries[$slug] = ['label' => $label, 'n' => $c]; }
     gOut(200, ['contacts' => $c, 'last30' => $s, 'tags' => array_slice($tags, 0, 40, true), 'sources' => $sources, 'industries' => $industries,
-        'config' => ['from' => defined('MARKETING_FROM') ? MARKETING_FROM : 'admepro <news@admepro.com>', 'wa_marketing_number' => defined('WA_MKT_PHONE_ID') && WA_MKT_PHONE_ID ? 'separate' : 'main', 'templates' => defined('WA_WABA_ID') && WA_WABA_ID ? true : false,
+        'config' => ['from' => defined('MARKETING_FROM') ? MARKETING_FROM : 'admepro <news@admepro.com>', 'wa_marketing_number' => defined('WA_MKT_PHONE_ID') && WA_MKT_PHONE_ID ? 'separate' : 'main', 'templates' => gWabaId() !== '',
             'signup_url' => gBase() . '/newsletter-signup.php']]);
 }
 case 'contacts': {
@@ -173,8 +173,8 @@ case 'duplicate': {
     gOut(200, ['ok' => true, 'id' => (int)$pdo->lastInsertId()]);
 }
 case 'wa_templates': {
-    if (!defined('WA_WABA_ID') || !WA_WABA_ID) gOut(200, ['rows' => [], 'note' => 'Add WA_WABA_ID to config.php to list your approved templates.']);
-    $ch = curl_init('https://graph.facebook.com/v19.0/' . WA_WABA_ID . '/message_templates?limit=100&fields=name,language,status,category,components');
+    if (gWabaId() === '') gOut(200, ['rows' => [], 'note' => 'Add WA_WABA_ID to config.php to list your approved templates.']);
+    $ch = curl_init('https://graph.facebook.com/v19.0/' . gWabaId() . '/message_templates?limit=100&fields=name,language,status,category,components');
     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . WA_ACCESS_TOKEN]]);
     $j = json_decode((string)curl_exec($ch), true); curl_close($ch);
     $rows = [];

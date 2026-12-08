@@ -278,6 +278,21 @@ function gSendEmail($from, $to, $subject, $html, $replyTo = null, $unsubUrl = nu
 }
 
 /** WhatsApp template message (marketing). $params = body variables in order. */
+// WhatsApp Business Account id: WA_WABA_ID from config.php, or found automatically from the WhatsApp token
+// (Meta's token info lists the business account it manages). Cached for a day.
+function gWabaId(): string {
+    if (defined('WA_WABA_ID') && WA_WABA_ID) return (string)WA_WABA_ID;
+    if (!defined('WA_ACCESS_TOKEN') || !WA_ACCESS_TOKEN) return '';
+    $cache = sys_get_temp_dir() . '/sf_waba_id.txt';
+    if (is_file($cache) && filemtime($cache) > time() - 86400 && ($c = trim((string)file_get_contents($cache))) !== '') return $c;
+    $ch = curl_init('https://graph.facebook.com/v19.0/debug_token?input_token=' . urlencode(WA_ACCESS_TOKEN) . '&access_token=' . urlencode(WA_ACCESS_TOKEN));
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15]);
+    $j = json_decode((string)curl_exec($ch), true); curl_close($ch);
+    $id = '';
+    foreach ($j['data']['granular_scopes'] ?? [] as $g) if (in_array($g['scope'] ?? '', ['whatsapp_business_management', 'whatsapp_business_messaging'], true) && !empty($g['target_ids'][0])) { $id = (string)$g['target_ids'][0]; if ($g['scope'] === 'whatsapp_business_management') break; }
+    if ($id !== '') @file_put_contents($cache, $id);
+    return $id;
+}
 function gSendWaTemplate($to, $template, $lang, array $params, $headerImage = null) {
     $phoneId = defined('WA_MKT_PHONE_ID') && WA_MKT_PHONE_ID ? WA_MKT_PHONE_ID : (defined('WA_PHONE_ID') ? WA_PHONE_ID : '');
     if (!$phoneId || !defined('WA_ACCESS_TOKEN')) return [false, null, 'WhatsApp is not configured'];
