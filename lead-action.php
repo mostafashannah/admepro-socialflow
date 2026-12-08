@@ -33,24 +33,9 @@ if ((trim((string)($lead['client_name'] ?? '')) !== '' && strtolower(trim((strin
 // Approved WhatsApp templates (work any time — no 24-hour window): list them, or send one to this lead.
 if ($action === 'templates' || $action === 'template') {
     require_once __DIR__ . '/growth-lib.php';
-    // Sent from the SAME number the lead chats with (admepro's WhatsApp connection), not the Pro number.
-    $c0 = lead_context($pdo, $lead);
-    $creds = $c0['client_id'] !== '' ? findIntegrationCreds($pdo, $c0['client_id'], 'whatsapp') : null;
-    if (!$creds) { echo json_encode(['rows' => [], 'error' => 'No active WhatsApp connection for admepro (Clients → admepro → Integrations).']); exit; }
-    $waba = (string)($creds['waba_id'] ?? $creds['business_account_id'] ?? $creds['whatsapp_business_account_id'] ?? (defined('WA_LEAD_WABA_ID') ? WA_LEAD_WABA_ID : ''));
-    if ($waba === '') {   // ask Meta which business account this connection's token manages
-        $cache = sys_get_temp_dir() . '/sf_lead_waba_' . md5((string)$creds['phone_id']) . '.txt';
-        if (is_file($cache) && filemtime($cache) > time() - 86400) $waba = trim((string)file_get_contents($cache));
-        if ($waba === '') {
-            $ch = curl_init('https://graph.facebook.com/v19.0/debug_token?input_token=' . urlencode($creds['access_token']) . '&access_token=' . urlencode($creds['access_token']));
-            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15]); $dj = json_decode((string)curl_exec($ch), true); curl_close($ch);
-            foreach ($dj['data']['granular_scopes'] ?? [] as $g) if (($g['scope'] ?? '') === 'whatsapp_business_management' && !empty($g['target_ids'][0])) { $waba = (string)$g['target_ids'][0]; break; }
-            if ($waba !== '') @file_put_contents($cache, $waba);
-        }
-    }
-    if ($waba === '') { echo json_encode(['rows' => [], 'error' => "Couldn't find the WhatsApp Business Account of admepro's sales number. Add define('WA_LEAD_WABA_ID', '…'); to config.php (Meta Business Settings → Accounts → WhatsApp accounts → the account of 0100 037 0140 → ID)."]); exit; }
-    $ch = curl_init('https://graph.facebook.com/v19.0/' . $waba . '/message_templates?limit=200&fields=name,language,status,category,components');
-    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $creds['access_token']]]);
+    if (gWabaId() === '') { echo json_encode(['rows' => [], 'error' => 'Could not find the WhatsApp Business Account. Add WA_WABA_ID to config.php (WhatsApp Manager → Account tools → Business account ID).']); exit; }
+    $ch = curl_init('https://graph.facebook.com/v19.0/' . gWabaId() . '/message_templates?limit=200&fields=name,language,status,category,components');
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . WA_ACCESS_TOKEN]]);
     $j = json_decode((string)curl_exec($ch), true); curl_close($ch);
     $rows = [];
     foreach ($j['data'] ?? [] as $t) {
@@ -75,18 +60,12 @@ if ($action === 'templates' || $action === 'template') {
     if (preg_match('/src_id:whatsapp:(\S+)/', (string)$lead['notes'], $sm)) $d = preg_replace('/\D/', '', $sm[1]) ?: $d;
     if (strpos($d, '00') === 0) $d = substr($d, 2); elseif (preg_match('/^01[0125]\d{8}$/', $d)) $d = '20' . substr($d, 1);
     if (strlen($d) < 8) { echo json_encode(['sent' => false, 'send_error' => 'This lead has no valid WhatsApp number.']); exit; }
-    $cmp = [];
-    if ($tpl['header'] === 'image') $cmp[] = ['type' => 'header', 'parameters' => [['type' => 'image', 'image' => ['link' => $img]]]];
-    if ($params) $cmp[] = ['type' => 'body', 'parameters' => array_map(fn($p) => ['type' => 'text', 'text' => mb_substr(trim(preg_replace('/[\r\n\t]+/', ' ', $p)), 0, 1000) ?: '-'], $params)];
-    $tb = ['messaging_product' => 'whatsapp', 'to' => $d, 'type' => 'template', 'template' => ['name' => $tpl['name'], 'language' => ['code' => $tpl['lang']]] + ($cmp ? ['components' => $cmp] : [])];
-    $ch = curl_init('https://graph.facebook.com/v19.0/' . $creds['phone_id'] . '/messages');
-    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_POSTFIELDS => json_encode($tb), CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $creds['access_token'], 'Content-Type: application/json']]);
-    $res = curl_exec($ch); $hc = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-    $okT = $hc >= 200 && $hc < 300; $errT = $okT ? null : mb_substr((string)$res, 0, 400);
+    [$okT, , $errT] = gSendWaTemplate($d, $tpl['name'], $tpl['lang'], $params, $tpl['header'] === 'image' ? $img : null);
     $text = $tpl['body']; foreach ($params as $i => $p) $text = str_replace('{{' . ($i + 1) . '}}', $p, $text);
     $by = (string)($s['name'] ?? $s['email'] ?? 'team');
     try { $pdo->prepare("INSERT INTO lead_activities (id, lead_id, type, content, author_name) VALUES (UUID(), :l, 'note', :c, :a)")->execute([':l' => $leadId, ':c' => $okT ? "WhatsApp template \"{$tpl['name']}\" sent." : "WhatsApp template \"{$tpl['name']}\" NOT sent: " . mb_substr((string)$errT, 0, 300), ':a' => $by]); } catch (Throwable $e) {}
     if ($okT) {
+        $c0 = lead_context($pdo, $lead);
         try { $pdo->prepare("INSERT INTO customer_messages (client_id, client_name, channel, customer_id, customer_name, direction, message_text, sent_by, thread_status) VALUES (:c,:cn,'whatsapp',:cid,:name,'out',:t,'human','open')")
             ->execute([':c' => $c0['client_id'], ':cn' => $c0['client_name'], ':cid' => $c0['digits'] ?: $d, ':name' => (string)$lead['name'], ':t' => "[Template: {$tpl['name']}]\n" . $text]); } catch (Throwable $e) {}
     }
