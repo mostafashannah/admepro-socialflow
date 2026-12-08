@@ -12,11 +12,12 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVE
  */
 
 const NR_TYPES = [
-    'leads'       => ['label' => 'Leads (new, captured, reassigned, rotation)', 'files' => ['website-lead.php', 'reply-bot-lib.php', 'lead-rotation-sweep-cron.php', 'pro-leads-lib.php']],
+    'leads'       => ['label' => 'Leads (new, captured, reassigned, rotation, 3 tries with no reply)', 'files' => ['website-lead.php', 'reply-bot-lib.php', 'lead-rotation-sweep-cron.php', 'pro-leads-lib.php', 'lead-attempts-cron.php']],
     'publishing'  => ['label' => 'Publishing (published, failed, connection problems)', 'files' => ['publish-alert-lib.php', 'token-health-cron.php', 'auto-publish.php']],
     'tasks'       => ['label' => 'Tasks and reminders (due, overdue, Trello)', 'files' => ['wa-reminders-cron.php', 'notification-reminders-cron.php', 'trello-webhook.php']],
     'reports'     => ['label' => 'Daily reports and greetings (daily report, Mai, sales, morning)', 'files' => ['daily-report-cron.php', 'daily-report-lib.php', 'mai-report-lib.php', 'mai-daily-report-cron.php', 'sales-daily-cron.php', 'morning-greeting.php']],
     'recruitment' => ['label' => 'Recruitment (applications, forms)', 'files' => ['imap-recruitment-cron.php', 'recruitment-notify.php', 'mai-form-lib.php']],
+    'ai'          => ['label' => 'AI agents (Yahia images, Ziad videos ready)', 'files' => ['higgsfield-wa-cron.php']],
     'app'         => ['label' => 'In-app alerts (assignments, approvals, mentions sent from the app)', 'files' => ['whatsapp.php']],
 ];
 

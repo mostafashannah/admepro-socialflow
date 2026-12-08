@@ -2902,7 +2902,9 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
     $lastToolError = null; $apiFailStatus = null; $turnsUsed = 0;
     for ($turn = 0; $turn < 12; $turn++) {
         $turnsUsed++;
-        $payload = ['model' => 'claude-sonnet-5-5', 'max_tokens' => ($isAdmin || $senderRole === 'team:account_director') ? 4000 : 2000, 'system' => $system, 'messages' => $messages];
+        $proModel = 'claude-sonnet-5-5';   // Settings → AI Agents → Pro (team-wide)
+        try { $ag = json_decode((string)$pdo->query("SELECT ai_agents FROM app_settings LIMIT 1")->fetchColumn(), true) ?: []; $pm = (string)($ag['pro']['model'] ?? ''); if (preg_match('/^claude-[a-z0-9-]+$/', $pm)) $proModel = $pm; } catch (Throwable $e) {}
+        $payload = ['model' => $proModel, 'max_tokens' => ($isAdmin || $senderRole === 'team:account_director') ? 4000 : 2000, 'system' => $system, 'messages' => $messages];
         if ($tools) $payload['tools'] = $tools;
 
         [$status, $data, $raw] = callClaude($payload);

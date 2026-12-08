@@ -2199,6 +2199,8 @@ function getAIPrefs() {
     fallbackModel = localStorage.getItem("sf_ai_fallback_model") || "";
     if (fallbackModel && KNOWN_BAD_MODEL_IDS.has(fallbackModel)) fallbackModel = "";
   } catch(e) {}
+  // Team-wide choice (Settings → AI Agents → Pro) wins over this browser's old local setting.
+  try { const t=(window.__SF_AI_AGENTS||{}).pro||{}; if(t.model) model=t.model; if(t.speed) speed=t.speed; if(t.fallback_model!==undefined) fallbackModel=t.fallback_model||""; } catch(e) {}
   return {model, speed, fallbackModel};
 }
 // Runs a Pro chat completion against the primary model, and — only on an
@@ -38364,6 +38366,30 @@ function HiggsBalanceBox({d, reload}){
   </div>;
 }
 
+// Which services are set up on the server (keys live only in config.php — never shown).
+function AiServicesStatus({selectedModel}){
+  const [st,setSt]=useState(null);
+  useEffect(()=>{ fetch("/ai-status.php").then(r=>r.json()).then(setSt).catch(()=>setSt({error:true})); },[]);
+  const rows=[["claude","Claude (Anthropic)","Pro, Sara, Yahia, Mai, Ziad, reports, Bot","ANTHROPIC_API_KEY"],["openai","OpenAI","Voice (speech-to-text, Pro's voice), GPT model","OPENAI_API_KEY"],
+    ["higgsfield","Higgsfield","Yahia's images, Ziad's videos","HIGGSFIELD_KEY"],["whatsapp","WhatsApp (Pro number)","WhatsApp Pro, reminders, lead templates","WA_PHONE_ID + WA_ACCESS_TOKEN"],
+    ["waba","WhatsApp templates","Template list for leads and campaigns","WA_WABA_ID"],["resend","Email sending","Lead emails, notifications","RESEND_API_KEY"]];
+  return <div style={{display:"flex",flexDirection:"column",gap:10}}>
+    <p style={{fontWeight:700,fontSize:16,margin:0}}>Connected services</p>
+    <p style={{fontSize:12.5,color:"var(--text3)",margin:0}}>Every AI request goes through the server. Keys are kept only in <code>config.php</code> on the server and are never shown here. Pro currently uses <b>{selectedModel?.name}</b>.</p>
+    {st?.error&&<p style={{fontSize:12.5,color:"#E11900"}}>Couldn't check the services.</p>}
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,300px),1fr))",gap:10}}>
+      {rows.map(([k,l,use,cfg])=>{ const ok=st?st[k]:null; return <div key={k} style={{display:"flex",gap:12,alignItems:"flex-start",padding:"12px 14px",borderRadius:"var(--rs)",background:"var(--surface2)"}}>
+        <span style={{width:9,height:9,borderRadius:"50%",marginTop:5,flexShrink:0,background:ok==null?"var(--border2)":ok?"#05944F":"#E11900"}}/>
+        <div style={{minWidth:0}}>
+          <div style={{fontSize:13.5,fontWeight:700}}>{l} <span style={{fontWeight:600,fontSize:11.5,color:ok?"#05944F":ok===false?"#E11900":"var(--text3)"}}>{ok==null?"checking…":ok?"connected":"not set up"}</span></div>
+          <div style={{fontSize:11.5,color:"var(--text3)",marginTop:2}}>{use}</div>
+          {ok===false&&<div style={{fontSize:11,color:"var(--text3)",marginTop:3}}>Add <code>{cfg}</code> in config.php</div>}
+        </div>
+      </div>; })}
+    </div>
+  </div>;
+}
+
 function ApiUsageCard(){
   const now=new Date(); const ym=d=>d.toISOString().slice(0,7);
   const [month,setMonth]=useState(ym(now)); const [d,setD]=useState(null); const [err,setErr]=useState("");
@@ -38552,7 +38578,7 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
   const [usage, setUsage] = useState(null);
   const [usageOpenAI, setUsageOpenAI] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [model, setModel] = useState(() => { try{ return (localStorage.getItem("sf_ai_model")&&localStorage.getItem("sf_ai_model")!=="claude-sonnet-4-6")?localStorage.getItem("sf_ai_model"):DEFAULT_AI_MODEL; }catch(e){return "claude-sonnet-4-6";} });
+  const [model, setModel] = useState(() => { try{ const tm=((window.__SF_AI_AGENTS||{}).pro||{}).model; if(tm) return tm; return (localStorage.getItem("sf_ai_model")&&localStorage.getItem("sf_ai_model")!=="claude-sonnet-4-6")?localStorage.getItem("sf_ai_model"):DEFAULT_AI_MODEL; }catch(e){return "claude-sonnet-4-6";} });
   const [fallbackModel, setFallbackModel] = useState(() => { try{ return localStorage.getItem("sf_ai_fallback_model")||""; }catch(e){return "";} });
   const [speed, setSpeed] = useState(() => { try{ return localStorage.getItem("sf_ai_speed")||"medium"; }catch(e){return "medium";} });
   const [saved, setSaved] = useState(false);
@@ -38600,18 +38626,20 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
   }, []);
 
   const MODELS = [
-    {id:"claude-haiku-4-5-20251001", name:"Claude Haiku 4.5", tier:"Fast & cheap", input:1.00, output:5.00, ctx:"200K"},
+    {id:"claude-haiku-5-5", name:"Claude Haiku 5.5", tier:"Fastest & cheapest", input:0.10, output:0.50, ctx:"1M"},
+    {id:"claude-haiku-4-5-20251001", name:"Claude Haiku 4.5", tier:"Older fast model", input:1.00, output:5.00, ctx:"200K"},
     {id:"claude-sonnet-5-5", name:"Claude Sonnet 5.5", tier:"Newest Sonnet (default)", input:2.00, output:10.00, ctx:"1M"},
     {id:"claude-sonnet-4-6", name:"Claude Sonnet 4.6", tier:"Balanced", input:3.00, output:15.00, ctx:"1M"},
     {id:"claude-opus-5-5", name:"Claude Opus 5.5", tier:"Newest Opus — Adam (developer)", input:4.00, output:20.00, ctx:"1M"},
-    {id:"claude-opus-4-8", name:"Claude Opus 4.8", tier:"Most capable", input:5.00, output:25.00, ctx:"1M"},
-    {id:"claude-fable-5", name:"Claude Fable 5", tier:"Frontier", input:10.00, output:50.00, ctx:"1M"},
+    {id:"claude-opus-4-8", name:"Claude Opus 4.8", tier:"Previous Opus", input:5.00, output:25.00, ctx:"1M"},
+    {id:"claude-fable-5-2", name:"Claude Fable 5.2", tier:"Most capable", input:8.00, output:40.00, ctx:"1M"},
     {id:"gpt-5.1", name:"GPT-5.1 (OpenAI)", tier:"OpenAI flagship", input:1.25, output:10.00, ctx:"400K"},
   ];
 
   const selectedModel = MODELS.find(m=>m.id===model) || MODELS[0];
 
   const saveModel = () => {
+    saveAgent("pro", {...(agentsCfg.pro||{}), model, speed, fallback_model:fallbackModel});   // team-wide: everyone's Pro and WhatsApp Pro
     try { localStorage.setItem("sf_ai_model", model); localStorage.setItem("sf_ai_speed", speed); localStorage.setItem("sf_ai_fallback_model", fallbackModel); } catch(e) {}
     setSaved(true);
     setTimeout(()=>setSaved(false), 2500);
@@ -38724,7 +38752,7 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
             </div>
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>
         <p style={{fontWeight:800,fontSize:14,marginBottom:4}}> Pro's AI Model</p>
-        <p style={{fontSize:12,color:"var(--text3)",marginBottom:16}}>Select which Claude model Pro (the supervisor) uses across the application.</p>
+        <p style={{fontSize:12,color:"var(--text3)",marginBottom:16}}>The model Pro uses for the whole team — in the app and on WhatsApp Pro.</p>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,220px),1fr))",gap:10,marginBottom:16}}>
           {MODELS.map(m=>(
             <div key={m.id} onClick={()=>setModel(m.id)} style={{
@@ -38808,7 +38836,7 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
         <p style={{fontSize:12,color:"var(--text2)",marginTop:12,lineHeight:1.5}}>
           Runs independently of Pro and Sara — triggered directly by an inbound DM webhook, not by anyone opening a chat.
           Its model is fixed at <code style={{background:"var(--surface2)",padding:"1px 6px",borderRadius:4}}>{DEFAULT_AI_MODEL}</code> and
-          isn't affected by the Model/Speed settings below (those are Pro-only).
+          isn't affected by Pro's model and speed settings.
         </p>
         <p style={{fontSize:12,color:"var(--text2)",marginTop:8,lineHeight:1.5}}>
           Its actual tone, brand voice, and custom instructions are configured <strong>per client</strong> — open a client → Reply Bot settings — not here, since every client wants it to sound different.
@@ -38828,7 +38856,7 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
           <span style={{marginLeft:"auto",fontSize:10,fontWeight:700,color:"var(--text3)",background:"var(--surface2)",border:"1px solid var(--border2)",padding:"3px 10px",borderRadius:99}}>Server-side</span>
         </div>
         <p style={{fontSize:12,color:"var(--text2)",marginTop:12,lineHeight:1.5}}>
-          Runs two separate ways, independently of Pro/Sara: instantly when someone applies through the <strong>/careers</strong> page, and via a background inbox-watching cron job when a CV arrives by <strong>email</strong>. Both fixed on <code style={{background:"var(--surface2)",padding:"1px 6px",borderRadius:4}}>claude-sonnet-4-6</code>, not affected by the Model/Speed settings below.
+          Runs two separate ways, independently of Pro/Sara: instantly when someone applies through the <strong>/careers</strong> page, and via a background inbox-watching cron job when a CV arrives by <strong>email</strong>. Both use <code style={{background:"var(--surface2)",padding:"1px 6px",borderRadius:4}}>claude-sonnet-5-5</code>, not affected by Pro's model settings.
         </p>
         <p style={{fontSize:12,color:"var(--text2)",marginTop:8,lineHeight:1.5}}>
           Manage the actual outcomes under <strong>Recruitment</strong> — each application's AI score/summary, with a manual re-run option.
@@ -38843,22 +38871,7 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
       {aiTab==="usage"&&<ApiUsageCard/>}
       {aiTab==="setup"&&<>
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:22}}>
-        <p style={{fontWeight:800,fontSize:14,marginBottom:4}}> API Configuration</p>
-        <p style={{fontSize:12,color:"var(--text3)",marginBottom:14}}>The AI proxy routes all requests through the server. Your Anthropic API key is stored in <code style={{background:"var(--surface2)",padding:"1px 5px",borderRadius:4}}>ai-proxy.php</code> on the server.</p>
-        <div style={{display:"flex",flexDirection:"column",gap:8}}>
-          {[
-            {label:"Proxy Endpoint", value: window.location.origin + "/ai-proxy.php", ok:true},
-            {label:"Current Model", value: selectedModel.name, ok:true},
-            {label:"Context Window", value: selectedModel.ctx, ok:true},
-            {label:"Max Output", value: "4,096 tokens (configurable per call)", ok:true},
-          ].map(r=>(
-            <div key={r.label} style={{display:"flex",alignItems:"center",gap:10,padding:"8px 12px",background:"var(--surface2)",borderRadius:8}}>
-              <div style={{width:7,height:7,borderRadius:"50%",background:r.ok?"#10b981":"#ef4444",flexShrink:0}}/>
-              <span style={{fontSize:12,color:"var(--text3)",minWidth:140}}>{r.label}</span>
-              <span style={{fontSize:12,fontWeight:600,color:"var(--text)",fontFamily:"monospace"}}>{r.value}</span>
-            </div>
-          ))}
-        </div>
+        <AiServicesStatus selectedModel={selectedModel}/>
       </div>
       </>}
     </div>
@@ -39414,11 +39427,12 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
 // rules of hooks and threw "Minified React error #310" when switching tabs.
 // Admin: how every INTERNAL notification to the team is delivered (read by notify-rules-lib.php on the server).
 const NOTIFY_RULE_TYPES = [
-  ["leads","Leads","New, captured, reassigned and rotation alerts"],
+  ["leads","Leads","New, captured, reassigned, rotation, and 3 tries with no reply (to the account director)"],
   ["publishing","Publishing","Published, failed to publish, connection problems"],
   ["tasks","Tasks & reminders","Due, overdue and Trello updates"],
   ["reports","Reports & greetings","Daily report, Mai, sales report, morning greeting"],
   ["recruitment","Recruitment","New applications and form submissions"],
+  ["ai","AI agents","Yahia's images and Ziad's videos ready on WhatsApp"],
   ["app","In-app alerts","Assignments, approvals and mentions sent from the app"],
 ];
 function NotifyRulesPanel({appSettings, onSaveSettings}) {
