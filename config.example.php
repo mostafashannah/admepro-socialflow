@@ -155,3 +155,6 @@ define('ZERNIO_WEBHOOK_SECRET', ''); // any long random string; use the same one
 
 // Big reels: how long (minutes) auto-publish keeps checking on Instagram's processing before it reports a failure. Default 90.
 // define('IG_REEL_MAX_WAIT_MINUTES', 90);
+
+// Higgsfield (images for Yahia, videos for Ziad). Higgsfield → More → API → Copy API key. Format KEY_ID:KEY_SECRET.
+// define('HIGGSFIELD_KEY', '');

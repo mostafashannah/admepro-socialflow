@@ -1,16 +1,20 @@
 <?php
 // Higgsfield API — images (Yahia) and videos (the AI video specialist). The key lives only in config.php:
-//   define('HIGGSFIELD_KEY', 'KEY_ID:KEY_SECRET');            // from cloud.higgsfield.ai → API keys
-// Optional overrides (if Higgsfield changes paths/models):
-//   define('HIGGSFIELD_BASE', 'https://platform.higgsfield.ai');
-//   define('HIGGSFIELD_IMAGE_MODEL', 'higgsfield-ai/soul/standard');
-//   define('HIGGSFIELD_VIDEO_MODEL', 'higgsfield-ai/dop/standard');   // image → video
-// Flow: POST {BASE}/{model} {"prompt":…} → {request_id, status_url}; GET status_url until completed → media URL.
-function hf_configured(): bool { return defined('HIGGSFIELD_KEY') && HIGGSFIELD_KEY; }
-function hf_base(): string { return rtrim(defined('HIGGSFIELD_BASE') && HIGGSFIELD_BASE ? HIGGSFIELD_BASE : 'https://platform.higgsfield.ai', '/'); }
+//   define('HIGGSFIELD_KEY', 'KEY_ID:KEY_SECRET');            // Higgsfield → More → API → Copy API key
+// (or the HF_KEY environment variable, same format). Optional overrides:
+//   define('HIGGSFIELD_BASE', 'https://api.higgsfield.ai');
+//   define('HIGGSFIELD_IMAGE_MODEL', 'bytedance/seedream/v4/text-to-image');
+//   define('HIGGSFIELD_VIDEO_MODEL', 'bytedance/seedance-2.5/text-to-video');
+//   define('HIGGSFIELD_I2V_MODEL', '…image-to-video model…');   // used when a reference image is given
+// Same flow as the official SDK (higgsfield-client 0.2.0): POST {BASE}/{model} with the arguments as JSON,
+// header "Authorization: Key id:secret" → {request_id, status_url, cancel_url}; GET status_url until
+// status is completed | failed | nsfw | canceled. Result: images[0].url or video.url.
+function hf_key(): string { return defined('HIGGSFIELD_KEY') && HIGGSFIELD_KEY ? (string)HIGGSFIELD_KEY : (string)(getenv('HF_KEY') ?: ''); }
+function hf_configured(): bool { return hf_key() !== ''; }
+function hf_base(): string { return rtrim(defined('HIGGSFIELD_BASE') && HIGGSFIELD_BASE ? HIGGSFIELD_BASE : 'https://api.higgsfield.ai', '/'); }
 function hf_call(string $method, string $url, ?array $body = null): array {
     $ch = curl_init($url);
-    $h = ['Authorization: Key ' . HIGGSFIELD_KEY, 'Accept: application/json'];
+    $h = ['Authorization: Key ' . hf_key(), 'Accept: application/json'];
     if ($body !== null) $h[] = 'Content-Type: application/json';
     curl_setopt_array($ch, [CURLOPT_CUSTOMREQUEST => $method, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60, CURLOPT_CONNECTTIMEOUT => 10, CURLOPT_HTTPHEADER => $h]);
     if ($body !== null) curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
@@ -20,14 +24,17 @@ function hf_call(string $method, string $url, ?array $body = null): array {
 // Start a job. $kind = image|video. Returns ['request_id'=>…, 'status_url'=>…] or ['error'=>…].
 function hf_submit(string $kind, array $in): array {
     if (!hf_configured()) return ['error' => 'Higgsfield is not connected — add HIGGSFIELD_KEY to config.php'];
-    $model = $kind === 'video' ? (defined('HIGGSFIELD_VIDEO_MODEL') && HIGGSFIELD_VIDEO_MODEL ? HIGGSFIELD_VIDEO_MODEL : 'higgsfield-ai/dop/standard')
-                               : (defined('HIGGSFIELD_IMAGE_MODEL') && HIGGSFIELD_IMAGE_MODEL ? HIGGSFIELD_IMAGE_MODEL : 'higgsfield-ai/soul/standard');
-    $body = ['prompt' => (string)($in['prompt'] ?? '')];
-    if (!empty($in['aspect_ratio'])) $body['aspect_ratio'] = $in['aspect_ratio'];
-    if ($kind === 'image') $body['resolution'] = $in['resolution'] ?? '1080p';
+    $img = (string)($in['image_url'] ?? '');
+    if ($img !== '' && str_starts_with($img, 'data:')) { $img = hf_upload_data_url($img); if (!$img) return ['error' => 'Higgsfield: could not upload the reference image']; }
     if ($kind === 'video') {
-        if (!empty($in['image_url'])) $body['image_url'] = $in['image_url'];
-        if (!empty($in['duration'])) $body['duration'] = (int)$in['duration'];
+        $model = $img !== '' && defined('HIGGSFIELD_I2V_MODEL') && HIGGSFIELD_I2V_MODEL ? HIGGSFIELD_I2V_MODEL
+               : (defined('HIGGSFIELD_VIDEO_MODEL') && HIGGSFIELD_VIDEO_MODEL ? HIGGSFIELD_VIDEO_MODEL : 'bytedance/seedance-2.5/text-to-video');
+        $body = ['prompt' => (string)($in['prompt'] ?? ''), 'duration' => (int)($in['duration'] ?? 5) ?: 5,
+                 'resolution' => $in['resolution'] ?? '720p', 'aspect_ratio' => $in['aspect_ratio'] ?? '16:9'];
+        if ($img !== '' && str_contains($model, 'image-to-video')) $body['image_url'] = $img;
+    } else {
+        $model = defined('HIGGSFIELD_IMAGE_MODEL') && HIGGSFIELD_IMAGE_MODEL ? HIGGSFIELD_IMAGE_MODEL : 'bytedance/seedream/v4/text-to-image';
+        $body = ['prompt' => (string)($in['prompt'] ?? ''), 'resolution' => $in['resolution'] ?? '2K', 'aspect_ratio' => $in['aspect_ratio'] ?? '1:1', 'camera_fixed' => false];
     }
     [$code, $d, $err] = hf_call('POST', hf_base() . '/' . ltrim($model, '/'), $body);
     $rid = $d['request_id'] ?? ($d['id'] ?? null);
@@ -48,5 +55,16 @@ function hf_status(string $statusUrl): array {
         array_walk_recursive($d, function ($v, $k) use (&$url) { if (!$url && is_string($v) && preg_match('#^https?://\S+\.(png|jpe?g|webp|mp4|mov|webm)(\?\S*)?$#i', $v)) $url = $v; });
         if (!$url) array_walk_recursive($d, function ($v, $k) use (&$url) { if (!$url && is_string($v) && $k === 'url' && str_starts_with($v, 'http')) $url = $v; });
     }
-    return ['status' => $norm, 'url' => $url, 'raw_status' => $st, 'error' => $norm === 'failed' ? ($d['error'] ?? $d['detail'] ?? 'generation failed') : null];
+    return ['status' => $norm, 'url' => $url, 'raw_status' => $st, 'error' => $norm === 'failed' ? ($st === 'nsfw' ? 'blocked by Higgsfield moderation' : ($st === 'canceled' || $st === 'cancelled' ? 'request was canceled' : ($d['error'] ?? $d['detail'] ?? 'generation failed'))) : null];
+}
+// Reference image given as base64 → upload to Higgsfield (pre-signed URL, as the SDK does) and return its public URL.
+function hf_upload_data_url(string $dataUrl): ?string {
+    if (!preg_match('#^data:([\w/+.-]+);base64,(.+)$#s', $dataUrl, $m)) return null;
+    [$code, $d] = hf_call('POST', hf_base() . '/files/generate-upload-url', ['content_type' => $m[1]]);
+    if ($code >= 300 || empty($d['upload_url']) || empty($d['public_url'])) return null;
+    $hdr = []; foreach (($d['upload_headers'] ?? ['Content-Type' => $m[1]]) as $k => $v) $hdr[] = "$k: $v";
+    $ch = curl_init($d['upload_url']);
+    curl_setopt_array($ch, [CURLOPT_CUSTOMREQUEST => 'PUT', CURLOPT_POSTFIELDS => base64_decode($m[2]), CURLOPT_HTTPHEADER => $hdr, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60]);
+    curl_exec($ch); $ok = curl_getinfo($ch, CURLINFO_HTTP_CODE) < 300; curl_close($ch);
+    return $ok ? $d['public_url'] : null;
 }
