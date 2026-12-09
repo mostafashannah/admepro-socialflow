@@ -3960,6 +3960,7 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
 .sf-sec-title::before{display:none}
+.sf-att-pill .sf-att-txt{max-width:0;opacity:0;overflow:hidden;margin-left:0;transition:max-width .25s ease,opacity .2s ease,margin-left .25s ease}.sf-att-pill{transition:height .2s ease,padding .2s ease}.sf-att-pill:hover,.sf-att-pill:focus-visible{height:46px!important;padding:0 16px 0 12px!important}.sf-att-pill:hover .sf-att-txt,.sf-att-pill:focus-visible .sf-att-txt{max-width:220px;opacity:1;margin-left:10px}
 @media (max-width:760px){.sf-att-pill{bottom:calc(env(safe-area-inset-bottom) + 76px)!important;left:12px!important}}
 @media (max-width:900px){.sf-settings{flex-direction:column!important;gap:14px!important}.sf-settings-nav{position:static!important;flex:none!important;width:100%;flex-direction:row!important;overflow-x:auto;gap:6px!important;padding-bottom:4px}.sf-settings-nav>div:first-child{display:none}.sf-settings-group{flex-direction:row!important;gap:4px!important}.sf-settings-group>div:first-child{display:none!important}.sf-settings-group button{border:1px solid var(--border)!important;border-radius:99px!important}}
 @keyframes sfNudgeIn{from{transform:translateX(120%);opacity:0}to{transform:none;opacity:1}}
@@ -56641,9 +56642,9 @@ function AttendanceGate({currentUser, team=[]}){
   if(!s||!s.enabled||!s.workday) return null;
   // Always-there button (bottom-left), so a missed or closed pop-up never blocks checking in / out.
   const pill = (label, sub, onClick, tone) => ReactDOM.createPortal(
-    <button className="sf-att-pill" onClick={onClick} disabled={busy} style={{position:"fixed",left:16,bottom:"calc(env(safe-area-inset-bottom) + 16px)",zIndex:9998,display:"flex",alignItems:"center",gap:10,padding:"9px 16px 9px 12px",borderRadius:99,border:"1px solid var(--border)",background:tone==="go"?"var(--text)":"var(--surface)",color:tone==="go"?"var(--bg)":"var(--text)",boxShadow:"0 6px 18px rgba(0,0,0,.12)",cursor:"pointer",fontSize:13,fontWeight:700}}>
-      <span style={{width:9,height:9,borderRadius:"50%",background:tone==="go"?"#FFC043":tone==="on"?"#05944F":"var(--text3)"}}/>
-      <span style={{display:"flex",flexDirection:"column",alignItems:"flex-start",lineHeight:1.2}}>{label}{sub&&<span style={{fontSize:11,fontWeight:500,opacity:.75}}>{sub}</span>}</span>
+    <button className="sf-att-pill" title={sub?`${label} · ${sub}`:label} aria-label={label} onClick={onClick} disabled={busy} style={{position:"fixed",left:16,bottom:"calc(env(safe-area-inset-bottom) + 16px)",zIndex:9998,display:"flex",alignItems:"center",gap:0,height:34,minWidth:34,padding:"0 12px",borderRadius:99,border:"1px solid var(--border)",background:tone==="go"?"var(--text)":"var(--surface)",color:tone==="go"?"var(--bg)":"var(--text)",boxShadow:"0 4px 12px rgba(0,0,0,.12)",cursor:"pointer",fontSize:13,fontWeight:700}}>
+      <span style={{width:9,height:9,borderRadius:"50%",flexShrink:0,background:tone==="go"?"#FFC043":tone==="on"?"#05944F":"var(--text3)"}}/>
+      <span className="sf-att-txt" style={{display:"flex",flexDirection:"column",alignItems:"flex-start",lineHeight:1.2,whiteSpace:"nowrap"}}>{label}{sub&&<span style={{fontSize:11,fontWeight:500,opacity:.75}}>{sub}</span>}</span>
     </button>, document.body);
   if(!s.checked_in && later) return pill("Check in", s.now, ()=>setLater(false), "go");
   if(s.checked_in && !s.check_out && !s.ask_still) return pill("Check out", `In since ${s.check_in}`, async()=>{ if(!window.confirm(`Check out now (${s.now})?`)) return; setBusy(true); try{ await post({action:"checkout"}); await load(); }catch(_){} setBusy(false); }, "on");
