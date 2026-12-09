@@ -61161,11 +61161,14 @@ ${user?.name||"A teammate"} just wrote: "${triggerContent}"
 
 Reply now, addressed to them. You write/plan content — you can't assign tasks, change a task's stage, or set due dates/priority yourself. If that's genuinely what's being asked, say so plainly and hand it to Pro instead of guessing or faking it.
 
-Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown formatting is fine)","action":{"type":"ask_pro"|"none","request":"one-line summary of what Pro needs to do, if ask_pro"}}`, 700);
+Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown formatting is fine)","action":{"type":"ask_pro"|"none","request":"one-line summary of what Pro needs to do, if ask_pro"}}`, 6000);
       const match = raw.match(/\{[\s\S]*\}/);
       let reply, action = {type:"none"};
       try { const parsed = JSON.parse(match ? match[0] : raw); reply = parsed.reply; action = parsed.action||action; }
-      catch(e) { reply = raw; } // model didn't return JSON — treat the whole thing as her reply, same as before
+      catch(e) { // cut-off or non-JSON answer: pull the reply text out instead of losing it
+        const m2 = String(raw).match(/"reply"\s*:\s*"([\s\S]*?)(?:"\s*,\s*"action"|"\s*\}|$)/);
+        reply = m2 ? m2[1].replace(/\\n/g,"\n").replace(/\\"/g,'"') : raw; }
+      if(!String(reply||"").trim()) reply = String(raw||"").trim() || "Sorry, I couldn't write that — please ask again.";
       const payload = {post_id:post.id, content:reply||"On it.", author_name:"Sara", author_email:"sara@ai.socialflow", type:"ai_reply", audience:"internal"};
       const local = {...payload, id:uid(), created_date:new Date().toISOString()};
       setData(d=>({...d,comments:[...d.comments,local]}));
