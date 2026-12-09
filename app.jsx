@@ -771,7 +771,10 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
   const stepIds = new Map();
   // Any task this person ran a timer on that day is real work done that day — it always shows on their lane (as done if it's no longer in their hands).
   const workedIds = new Set((window.__sfTE||[]).filter(t=>t && t.post_id && t.user_email===userEmail && String(t.date||"").slice(0,10)===date).map(t=>t.post_id));
-  const myPosts = posts.filter(p => _myPost(p) || (workedIds.has(p.id) && !p.is_plan_parent && (awaitingIds.add(p.id), true)));
+  // Account managers & other roles without a fixed stage: a task whose design/content work is delegated to someone else
+  // never sits on their lane — not via timers, coworker lists or any other rule.
+  const _delegatedAway = p => !ownedStage && !p.is_routine && ((p.design_assigned_to && p.design_assigned_to!==userEmail) || (p.content_assigned_to && p.content_assigned_to!==userEmail));
+  const myPosts = posts.filter(p => !_delegatedAway(p) && (_myPost(p) || (workedIds.has(p.id) && !p.is_plan_parent && (awaitingIds.add(p.id), true))));
   function _myPost(p) {
     // wasOwnerOf (not just live assigned_to) so a content creator's/
     // designer's own work is still findable for them (My Tasks, etc.) even
@@ -1130,7 +1133,7 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
   // No two blocks on one person's lane overlap: fixed blocks (routine, finished, delayed history) stay; each other block
   // moves to the first free gap at or after its planned start, keeping its length.
   {
-    const fixed = slots.filter(sl => sl.ghost || sl.coworker || (posts.find(pp=>pp.id===sl.post_id)||{}).is_routine);   // coworker time was checked free when they joined   // finished blocks also move so they never overlap
+    const fixed = slots.filter(sl => sl.ghost || (posts.find(pp=>pp.id===sl.post_id)||{}).is_routine);   // coworker time was checked free when they joined   // finished blocks also move so they never overlap
     const movable = slots.filter(sl => !fixed.includes(sl)).sort((x,y)=>x.start_mins-y.start_mins);
     // Routine blocks keep their time, but never sit on each other: the same routine twice at the same time is shown once,
     // and two different routines at the same time go one after the other.
