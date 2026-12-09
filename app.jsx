@@ -57762,16 +57762,9 @@ function App() {
           const cl=data.clients.find(c=>c.id===cp.client_id); const ids=cl?getAccountManagerIds(cl):[]; const am=ids.length?data.team.find(m=>ids.includes(m.id)):null; return am?.email||cp.created_by_email||""; })();
         const owner = data.team.find(m=>m.email===ownerEmail);
         const ownerName = owner?.name || "the account manager";
-        const hold = window.confirm(`${who} already has "${clash.title}" at ${minsToAmPm(clash.start)}–${minsToAmPm(clash.end)}.\n\n`+(clash.free!=null?`First free time that day: ${minsToAmPm(clash.free)}.`:`No free slot left that day for ${estimateDuration(postData)} min.`)
-          +`\n\nOK = keep this time and ask ${ownerName} (account manager on "${clash.title}") to put it on hold for this task.\nCancel = go back and change the time${clash.free!=null?"":" / day / person"}.`);
-        if(!hold) return false;
-        postData = {...postData, notes: [postData.notes, `Booked over "${clash.title}" — ${ownerName} asked to hold it by ${currentUser?.name||"a teammate"}.`].filter(Boolean).join("\n")};
-        try {
-          const msg = `${currentUser?.name||"A teammate"} needs ${who} on "${postData.title}" at ${minsToAmPm(timeToMins(postData.due_time))}, which overlaps your task "${clash.title}". Please put "${clash.title}" on hold (or move it) so ${who} can do this one first.`;
-          const am = owner;
-          if(am && am.email!==currentUser?.email) sendPushNotification(am.email, "Hold request on your task", msg, window.location.origin+"/#my_timeline").catch(()=>{});
-          if(am && am.email!==currentUser?.email) withLink(sfLink("my_timeline"))("task_assigned", am.email, `[SocialFlow] Hold request: "${clash.title}" overlaps "${postData.title}"`, `<p>Hi ${am.name},</p><p>${msg}</p>`, getNotifPrefs(am.email), am.whatsapp_number||null).catch(()=>{});
-        } catch(_){}
+        alert(`${who} already has "${clash.title}" at ${minsToAmPm(clash.start)}–${minsToAmPm(clash.end)}.\n\n`+(clash.free!=null?`First free time that day: ${minsToAmPm(clash.free)} — change the time to that.`:`No free slot left that day for ${estimateDuration(postData)} min — pick another day or person.`)
+          +`\n\nOr ask ${ownerName} (account manager on "${clash.title}") to put it on hold first, then add this task again.`);
+        return false;
       }
     }
     const local = {...postData, id:uid(), created_date:new Date().toISOString()};
