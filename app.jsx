@@ -765,6 +765,7 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
   const nowFloorMins = date === today ? (new Date().getHours()*60 + new Date().getMinutes()) : null;
   const ownedStage = ROLE_OWNED_STAGE[userRole];
   const carriedIds = new Set();
+  const awaitingIds = new Set();   // finished by this person, waiting for the team leader → shown as done on their lane
   const coworkerIds = new Set();
   const stepIds = new Map();
   const myPosts = posts.filter(p => {
@@ -780,7 +781,15 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     // which cares who holds it right now.)
     if (p.is_plan_parent) return false;
     // Waiting the team leader's approval (e.g. Suha) = on hold: it doesn't take time on anyone's lane until it comes back or moves on.
-    if (!p.is_routine && p.leader_review_status === "pending") return false;
+    // Waiting for the team leader's approval: off everyone's open workload — but the person who submitted it
+    // keeps it on their lane as FINISHED work (stage stays Design/Content until the leader approves, so no
+    // completion record exists yet). Shown on its due day, or on the day it was submitted if it has none.
+    if (!p.is_routine && p.leader_review_status === "pending") {
+      const sub = p.stage==="design" ? (p.design_assigned_to||p.assigned_to) : p.stage==="content_creation" ? (p.content_assigned_to||p.assigned_to) : p.assigned_to;
+      const subDay = p.leader_review_at ? new Date(parseSqlUtc(p.leader_review_at).getTime()+2*3600000).toISOString().slice(0,10) : null;
+      if (sub === userEmail && (p.due_date ? String(p.due_date).slice(0,10) === date : subDay === date)) { awaitingIds.add(p.id); return true; }
+      return false;
+    }
     // Shared task: whoever marked their part done is free — it leaves their lane (the others keep it).
     if (!p.is_routine && parseJ(p.assigned_to_extra||"[]").length && sfPartDone(p, userEmail) && ["planning","content_creation","design"].includes(p.stage)) return false;
     // Task flow: a task split into steps puts each person on their lane ONLY for their own step window, until they submit it.
@@ -970,7 +979,7 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     const openWithOwner = !!(ownedStage && post.stage === ownedStage); // sent back / still being worked on — must read as open, not done
     const finishedLater = !openWithOwner && !!(post.due_date && post.due_date===date && (legacyHist.some(h=>!h.by||h.by===userEmail) || completedAt));
     const historyEntry = openWithOwner ? null : (legacyHist.find(h=>h.date===date) || (finishedLater ? [...legacyHist].reverse().find(h=>!h.by||h.by===userEmail) : null));
-    const completedToday = !!historyEntry || finishedLater || (post.is_routine && post.routine_status==="done") || !!(completedAt && parseSqlUtc(completedAt).toISOString().split("T")[0] === date);
+    const completedToday = awaitingIds.has(post.id) || !!historyEntry || finishedLater || (post.is_routine && post.routine_status==="done") || !!(completedAt && parseSqlUtc(completedAt).toISOString().split("T")[0] === date);
     // The real-elapsed-time override only kicks in when the move actually
     // just happened (within the last 2 hours) — a fresh completion is
     // trustworthy live data worth showing honestly (e.g. a 1hr block
