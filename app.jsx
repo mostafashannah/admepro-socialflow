@@ -61048,6 +61048,25 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
         ).catch(()=>{});
       }
     }
+    // Instant acknowledgement: every AI agent mentioned answers right away ("Hi Mostafa, on it…"), then the real reply follows.
+    const _ackAgent = (who, email) => {
+      const first = String(user?.name||"").split(" ")[0] || "";
+      const ar = /[\u0600-\u06FF]/.test(content);
+      const wantsMedia = /\b(make|generate|create|design|reel|video|image|visual|images|designs|reels)\b|اعمل|صمم|فيديو|ريل|صورة|صور/i.test(content);
+      const en = {Sara:`Hi ${first}, on it — reading the task and the thread now, I'll reply here in a moment.`,
+        Yahia: wantsMedia?`Hi ${first}, I'll take this — reading the task and the brand files first, then I'll post the plan and start generating. You'll see my progress above the comment box.`:`Hi ${first}, on it — give me a moment to read the task, I'll reply here.`,
+        Ziad: wantsMedia?`Hi ${first}, I'll take this — checking the task and the latest visuals, then I'll post the reel plan and start the video. Videos take a few minutes.`:`Hi ${first}, on it — reading the task now, I'll reply here.`,
+        Pro:`Hi ${first}, got it — checking the task now.`};
+      const arT = {Sara:`أهلاً ${first}، تمام — بقرا التاسك والكومنتات وهرد عليك هنا حالاً.`, Yahia: wantsMedia?`أهلاً ${first}، أنا عليها — هقرا التاسك وملفات البراند الأول، وبعدها هنزل الخطة وأبدأ أعمل التصميمات.`:`أهلاً ${first}، تمام — ثانية أقرا التاسك وأرد عليك.`, Ziad: wantsMedia?`أهلاً ${first}، أنا عليها — هشوف التاسك وآخر الفيجوالز، وبعدها هنزل خطة الريل وأبدأ الفيديو. الفيديو بياخد كام دقيقة.`:`أهلاً ${first}، تمام — بقرا التاسك وهرد عليك.`, Pro:`أهلاً ${first}، تمام — ببص على التاسك دلوقتي.`};
+      const text = (ar?arT:en)[who] || `Hi ${first}, on it.`;
+      const payload = {post_id:postId, content:text, author_name:who, author_email:email, type:"ai_reply", audience:"internal"};
+      setData(d=>({...d,comments:[...d.comments,{...payload,id:uid(),created_date:new Date().toISOString()}]}));
+      ce("Comment",[payload]).catch(()=>{});
+    };
+    if(post && /@sara\b/i.test(content)) _ackAgent("Sara","sara@ai.socialflow");
+    if(post && /@yahia\b/i.test(content)) _ackAgent("Yahia","yahia@ai.socialflow");
+    if(post && /@(ziad|زياد)/i.test(content)) _ackAgent("Ziad","ziad@ai.socialflow");
+    if(post && /@pro\b/i.test(content)) _ackAgent("Pro","pro@ai.socialflow");
     // @Sara — she reads the full task + thread and replies in-comment.
     if(/@sara\b/i.test(content) && post) {
       replySaraInComment(post, project, content, user);
