@@ -48,6 +48,7 @@ function hf_submit(string $kind, array $in): array {
         $parts = preg_split('/(?<=[.;!?])\s+|\s*,\s*(?=(?:with |small |large |a |an |the )?(?:text|type|typography|serif|sans|font|headline|caption|price|logo|margin|frame|border|layout)\b)/i', $pr);
         $keep = array_filter($parts, fn($x) => !preg_match('/\b(text|typography|typeface|serif|sans[- ]serif|font|headline|caption|words?|letters?|lettering|price|prices|LE ?\d|EGP|\d+ ?%|discount|logo|wordmark|margin|white space|negative space|copy space|empty (?:space|area|band)|blank|lower third|upper third|panel|frame|border|layout|title|tagline|label reading|until \d)/i', $x));
         $pr = trim(implode(' ', $keep)) ?: $pr;
+        if (preg_match('/\b(hand|hands|finger|wrist|model|woman|man|person|neck|ear)\b/i', $pr)) $pr .= ' Anatomically correct, natural hand: exactly five fingers, correct joints and proportions, relaxed realistic pose, no extra or merged fingers.';
         $pr .= ' Full-bleed photograph filling the whole frame edge to edge. Absolutely no text, no letters, no numbers, no logo, no borders, no white margins.';
         $body = ['prompt' => $pr, 'resolution' => $res, 'aspect_ratio' => $ar];
     }

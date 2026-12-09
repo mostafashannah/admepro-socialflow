@@ -58,6 +58,33 @@ if ($mode === 'finalize') {
         $y = str_contains($pos, 'top') ? $pad : (str_contains($pos, 'bottom') ? $H - $lh - $pad : (int)(($H - $lh) / 2));
         imagecopyresampled($out, $lg, $x, $y, 0, 0, $lw, $lh, imagesx($lg), imagesy($lg));
     }
+    // Text on the visual, set by us in a real font (image models garble lettering). Latin only — GD can't join Arabic letters.
+    $lines = array_values(array_filter([trim((string)($in['headline'] ?? '')), trim((string)($in['subline'] ?? ''))], 'strlen'));
+    if ($lines && !preg_match('/[\x{0600}-\x{06FF}]/u', implode(' ', $lines))) {
+        $fdir = __DIR__ . '/fonts/'; $fs = is_file($fdir . 'Serif.ttf') ? $fdir . 'Serif.ttf' : null;
+        $fsans = is_file($fdir . 'Sans.otf') ? $fdir . 'Sans.otf' : (is_file($fdir . 'Sans.ttf') ? $fdir . 'Sans.ttf' : $fs);
+        if ($fs) {
+            $hex = ltrim((string)($in['text_color'] ?? ''), '#');
+            if (!preg_match('/^[0-9a-f]{6}$/i', $hex)) { // auto: dark text on bright photos, white on dark
+                $sum = 0; $n = 0; for ($x = 40; $x < $W; $x += 30) for ($y = 40; $y < (int)($H * 0.3); $y += 30) { $c = imagecolorat($out, $x, $y); $sum += (($c >> 16) & 255) * .299 + (($c >> 8) & 255) * .587 + ($c & 255) * .114; $n++; }
+                $hex = ($n && $sum / $n < 120) ? 'ffffff' : '2b2b2b'; }
+            $col = imagecolorallocate($out, hexdec(substr($hex, 0, 2)), hexdec(substr($hex, 2, 2)), hexdec(substr($hex, 4, 2)));
+            $tpos = strtolower((string)($in['text_position'] ?? 'top-left')); $pad = (int)round($W * 0.07);
+            $sizes = [(int)round($W * 0.062), (int)round($W * 0.03)]; $fonts = [$fs, $fsans];
+            $y = str_contains($tpos, 'bottom') ? $H - $pad - (int)($sizes[0] * 1.4) - (isset($lines[1]) ? (int)($sizes[1] * 1.8) : 0) : $pad + $sizes[0];
+            foreach ($lines as $i => $t) {
+                $sz = $sizes[min($i, 1)]; $f = $fonts[min($i, 1)];
+                // wrap to the image width
+                $words = preg_split('/\s+/', $t); $rows = []; $cur = '';
+                foreach ($words as $w) { $try = trim($cur . ' ' . $w); $bb = imagettfbbox($sz, 0, $f, $try); if ($bb[2] - $bb[0] > $W - 2 * $pad && $cur !== '') { $rows[] = $cur; $cur = $w; } else $cur = $try; }
+                $rows[] = $cur;
+                foreach ($rows as $r) { $bb = imagettfbbox($sz, 0, $f, $r); $tw = $bb[2] - $bb[0];
+                    $x = str_contains($tpos, 'right') ? $W - $pad - $tw : (str_contains($tpos, 'center') ? (int)(($W - $tw) / 2) : $pad);
+                    imagettftext($out, $sz, 0, $x, $y, $col, $f, $r); $y += (int)($sz * 1.35); }
+                $y += (int)($sizes[1] * 0.5);
+            }
+        }
+    }
     $rel = 'ai-designs/' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.jpg';
     $dir = STORAGE_ROOT . '/socialflow-media/ai-designs'; if (!is_dir($dir)) @mkdir($dir, 0755, true);
     imagejpeg($out, STORAGE_ROOT . '/socialflow-media/' . $rel, 92);
