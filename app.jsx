@@ -61428,7 +61428,11 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
       // also "images 3 and 4", "image 2, 3 and 4", "both", "the rest"
       const _cnt2=t=>{ const x=String(t||"").toLowerCase(); const m=x.match(/(?:designs?|images?|visuals?|options?|posts?|clips?|videos?|صور|تصميمات)\s+((?:\d\s*(?:,|and|&|و)\s*)+\d)/i); if(m) return Math.min(4,(m[1].match(/\d/g)||[]).length); if(/\bboth\b|الاتنين|الاثنين/.test(x)) return 2; return 0; };
       let _n=_cnt(triggerContent)||_cnt2(triggerContent);
-      if(!_n){ const mine=(data.comments||[]).filter(c=>c.post_id===post.id && c.author_email===user?.email).sort((a,b)=>new Date(b.created_date)-new Date(a.created_date)).slice(0,4); for(const c of mine){ _n=_cnt(c.content); if(_n) break; } }
+      // Number carried over ONLY for a short follow-up with no new attachment ("do it now", "make them with the products we have"),
+      // and only from this person's previous comment within the last 15 minutes — a new request never inherits an old number.
+      if(!_n && !_att && String(triggerContent||"").replace(/@\w+/g,"").trim().length<90 && /\b(it|them|now|go|do|those|same|again|yes|ok)\b|نفس|يلا|كمان/i.test(triggerContent||"")){
+        const prev=(data.comments||[]).filter(c=>c.post_id===post.id && c.author_email===user?.email && c.content!==triggerContent).sort((a,b)=>new Date(b.created_date)-new Date(a.created_date))[0];
+        if(prev && Date.now()-new Date(prev.created_date).getTime() < 15*60000) _n=_cnt(prev.content)||_cnt2(prev.content); }
       // Asked for N but wrote fewer prompts: ask once more for just the missing ones.
       if(_n>jobs.length && jobs.length){ try{
         const {d:d2}=await callProModel(m=>({model:m,max_tokens:3000,system:sysP,messages:[{role:"user",content},{role:"assistant",content:out||"(prompts above)"},{role:"user",content:`You wrote ${jobs.length} image block(s) but ${_n} were asked for. Output ONLY ${_n-jobs.length} more [GENERATE_IMAGE:{...}] block(s) now, each a different product/composition from the ones above, same rules.`}]}), getAIPrefs());
