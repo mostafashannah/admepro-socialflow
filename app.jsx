@@ -1795,6 +1795,16 @@ async function clientVisualRefs(posts, clientId, maxImg=6, products=null){
 const job_limit=(arr)=>arr.some(j=>j.kind==='video')?3:4;
 async function higgsConnected(){ if(window.__sfHiggsOn!==undefined) return window.__sfHiggsOn; try{ const r=await fetch(HIGGS_ENDPOINT+"?mode=ping"); const d=await r.json(); window.__sfHiggsOn=!!d.connected; }catch(_){ window.__sfHiggsOn=false; } return window.__sfHiggsOn; }
 // ── Client-ready AI images: real product photo as reference, exact post size, real logo (all done on our server) ──
+// Any image URL → a Claude image block. Big files (phone screenshots) are scaled down to 1600px JPEG instead of being skipped.
+async function sfImageBlock(url){
+  try{
+    const r=await fetch(url,{credentials:"include"}); if(!r.ok) return null; const b=await r.blob();
+    if(b.size<=3.5e6 && /^image\/(jpeg|png|webp|gif)$/.test(b.type)){ const d64=await new Promise(res=>{const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b);}); return {type:"image",source:{type:"base64",media_type:b.type,data:d64}}; }
+    const bmp=await createImageBitmap(b); const sc=Math.min(1,1600/Math.max(bmp.width,bmp.height));
+    const c=document.createElement("canvas"); c.width=Math.round(bmp.width*sc); c.height=Math.round(bmp.height*sc); c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);
+    return {type:"image",source:{type:"base64",media_type:"image/jpeg",data:c.toDataURL("image/jpeg",0.85).split(",")[1]}};
+  }catch(_){ return null; }
+}
 // Pop-up for AI agent work (Yahia / Ziad): shown wherever the user is in the app.
 function sfAiPopup(text){ try{ window.dispatchEvent(new CustomEvent("sf-ai-popup",{detail:text})); }catch(_){} }
 function sfClientKit(clientId){
@@ -61152,10 +61162,9 @@ ${post.description?`Brief: ${post.description}`:""}
 ${post.caption?`Current caption: ${post.caption}`:""}`;
       // Sara looks at the actual images: screenshots/designs attached in this thread + the task's design files.
       const _pj=v=>Array.isArray(v)?v:(()=>{try{return JSON.parse(v||"[]")}catch(_){return []}})();
-      const _imgUrls=[...(data.comments||[]).filter(c=>c.post_id===post.id && c.file_url && (/^image/.test(c.file_type||"")||/\.(jpe?g|png|webp)(\?|$)/i.test(c.file_url))).sort((a,b)=>new Date(b.created_date)-new Date(a.created_date)).map(c=>c.file_url).slice(0,6),
+      const _imgUrls=[...(data.comments||[]).filter(c=>c.post_id===post.id && c.file_url && (/^image/.test(c.file_type||"")||/\.(jpe?g|png|webp|heic|gif)(\?|$)/i.test(c.file_url))).sort((a,b)=>new Date(b.created_date)-new Date(a.created_date)).map(c=>c.file_url).slice(0,6),
         ..._pj(post.design_assets).filter(a=>a&&a.url&&!/video/.test(a.type||"")&&/\.(jpe?g|png|webp)(\?|$)/i.test(a.url)).map(a=>a.url).slice(-3)].filter((u,i,arr)=>arr.indexOf(u)===i).slice(0,8);
-      const _imgBlocks=[]; for(const u of _imgUrls){ try{ const r=await fetch(u,{credentials:"include"}); const b=await r.blob(); if(!r.ok||b.size>3.5e6||!/^image\/(jpeg|png|webp|gif)$/.test(b.type)) continue;
-        const d64=await new Promise(res=>{const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b);}); _imgBlocks.push({type:"image",source:{type:"base64",media_type:b.type,data:d64}}); }catch(_){} }
+      const _imgBlocks=(await Promise.all(_imgUrls.map(sfImageBlock))).filter(Boolean);
       const raw = await agentAI("content_creator", `Comment reply: ${post.title}`, `${SARA_PERSONA}
 ${clientBrainBlock(post.client_id, post.client_name, `${post.title||""} ${post.description||""}`)}
 ${taskBlock}
