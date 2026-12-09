@@ -781,6 +781,8 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     // check, e.g. the double-booking conflict check in the assign modal,
     // which cares who holds it right now.)
     if (p.is_plan_parent) return false;
+    // Account managers (no fixed stage): a task in review is not on their lane.
+    if (!ROLE_OWNED_STAGE[userRole] && !p.is_routine && ["internal_review","design_review","client_approval"].includes(p.stage)) return false;
     // Waiting the team leader's approval (e.g. Suha) = on hold: it doesn't take time on anyone's lane until it comes back or moves on.
     // Waiting for the team leader's approval: off everyone's open workload — but the person who submitted it
     // keeps it on their lane as FINISHED work (stage stays Design/Content until the leader approves, so no
@@ -1264,6 +1266,14 @@ function sfFindClash(posts, team, email, date, hhmm, dur) {
   for(const [a,b] of sorted){ if(t+(Number(dur)||60)<=a) break; if(b>t) t=b; }
   const free = t+(Number(dur)||60)<=dayEnd ? t : null;
   return {post:posts.find(p=>p.id===hit.post_id)||null, title:(posts.find(p=>p.id===hit.post_id)||{}).title||"another task", start:hit.start_mins, end:hit.end_mins, free};
+}
+function sfContentCredit(post, timeEntries, me, teamList) {
+  const by = {}; (timeEntries||[]).forEach(t=>{ if(t && t.post_id===post.id && t.user_email) by[t.user_email]=(by[t.user_email]||0)+(Number(t.total_seconds)||0); });
+  const isCC = e => ((teamList||[]).find(m=>m.email===e)||{}).role==="content_creator";
+  const top = Object.entries(by).filter(([e,v])=>v>60 && isCC(e)).sort((a,b)=>b[1]-a[1])[0];
+  if (top) return top[0];
+  if (me?.email && me.role==="content_creator") return me.email;
+  return post.content_assigned_to || post.assigned_to || "";
 }
 function sfDesignCredit(post, timeEntries, me, teamList) {
   const by = {}; (timeEntries||[]).forEach(t=>{ if(t && t.post_id===post.id && t.user_email) by[t.user_email]=(by[t.user_email]||0)+(Number(t.total_seconds)||0)+(t.status==="active"&&t.started_at?Math.max(0,(Date.now()-parseSqlUtc(t.started_at).getTime())/1000):0); });
@@ -60577,7 +60587,7 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       // again), this never gets cleared, so a task finished yesterday, sent
       // back, and finished again today shows as completed work on BOTH
       // days on the Timeline (see generateDailySchedule), not just today.
-      content_completed_dates: (priorStage==="content_creation" && newStage!=="content_creation") ? appendCompletedDate(post.content_completed_dates, post, post.assigned_to||post.content_assigned_to||"", overrides.completed_at) : post.content_completed_dates,
+      content_completed_dates: (priorStage==="content_creation" && newStage!=="content_creation") ? appendCompletedDate(post.content_completed_dates, post, sfContentCredit(post, data?.timeEntries, currentUser, data?.team), overrides.completed_at) : post.content_completed_dates,
       design_completed_dates: (priorStage==="design" && newStage!=="design") ? appendCompletedDate(post.design_completed_dates, post, sfDesignCredit(post, data?.timeEntries, currentUser, data?.team), overrides.completed_at) : post.design_completed_dates,
       // Remembers whatever stage this was ACTUALLY in right before landing
       // on Client Approval — used by trello-webhook.php's "comments only +
