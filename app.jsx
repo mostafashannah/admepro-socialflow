@@ -788,7 +788,7 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
       const sub = p.stage==="design" ? (p.design_assigned_to||p.assigned_to) : p.stage==="content_creation" ? (p.content_assigned_to||p.assigned_to) : p.assigned_to;
       const subDay = p.leader_review_at ? new Date(parseSqlUtc(p.leader_review_at).getTime()+2*3600000).toISOString().slice(0,10) : null;
       const inIt = sub === userEmail || parseJ(p.assigned_to_extra||"[]").includes(userEmail) || parseJ(p.task_steps||"[]").some(st=>st&&st.email===userEmail);
-      if (inIt && (p.due_date ? String(p.due_date).slice(0,10) === date : subDay === date)) { awaitingIds.add(p.id); return true; }
+      if (inIt && (subDay === date || (p.due_date && String(p.due_date).slice(0,10) === date))) { awaitingIds.add(p.id); return true; }   // the day they submitted it AND its due day
       return false;
     }
     // Shared task: whoever marked their part done is free — it leaves their lane (the others keep it).
