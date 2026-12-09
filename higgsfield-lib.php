@@ -34,7 +34,15 @@ function hf_submit(string $kind, array $in): array {
         if ($img !== '' && str_contains($model, 'image-to-video')) $body['image_url'] = $img;
     } else {
         $model = defined('HIGGSFIELD_IMAGE_MODEL') && HIGGSFIELD_IMAGE_MODEL ? HIGGSFIELD_IMAGE_MODEL : 'bytedance/seedream/v4/text-to-image';
-        $body = ['prompt' => (string)($in['prompt'] ?? ''), 'resolution' => $in['resolution'] ?? '2K', 'aspect_ratio' => $in['aspect_ratio'] ?? '1:1', 'camera_fixed' => false];
+        // Higgsfield image models take 720p/1080p and only these ratios — map anything else to the closest one (4:5 → 3:4, 5:4 → 4:3).
+        $ar = (string)($in['aspect_ratio'] ?? '1:1');
+        $ok = ['9:16', '16:9', '4:3', '3:4', '1:1', '2:3', '3:2'];
+        if (!in_array($ar, $ok, true)) {
+            $r = preg_match('/^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/', $ar, $mm) && (float)$mm[2] > 0 ? (float)$mm[1] / (float)$mm[2] : 1.0;
+            $best = '1:1'; $bd = 99; foreach ($ok as $o) { [$a, $b] = array_map('floatval', explode(':', $o)); $dd = abs($a / $b - $r); if ($dd < $bd) { $bd = $dd; $best = $o; } } $ar = $best;
+        }
+        $res = in_array(($in['resolution'] ?? ''), ['720p', '1080p'], true) ? $in['resolution'] : '1080p';
+        $body = ['prompt' => (string)($in['prompt'] ?? ''), 'resolution' => $res, 'aspect_ratio' => $ar];
     }
     [$code, $d, $err] = hf_call('POST', hf_base() . '/' . ltrim($model, '/'), $body);
     // Image model id not found → try the other known Higgsfield image models (a 404 costs nothing) and remember the one that works.
