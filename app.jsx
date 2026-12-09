@@ -15496,7 +15496,7 @@ function ClientDetailPage({client,projects,posts,assets,onBack,onPostClick,onAdd
   const cAssets = assets.filter(a=>cProjects.some(pr=>pr.id===a.project_id) || (a.tags||[]).includes(`client_${client.id}`));
   const cInvoices = invoices.filter(inv=>inv.client_id===client.id||inv.client_name===client.name);
   const cLeads = (leads||[]).filter(l=>l.client_id===client.id||(l.company&&l.company===client.name));
-  const knowledge = (clientKnowledge||[]).find(k=>k.client_id===client.id||k.client_name===client.name);
+  const knowledge = sfPickKnowledge(clientKnowledge, client);
   const documents = (clientDocuments||[]).filter(d=>d.client_id===client.id);
   const isPriv = ["admin","account_manager","account_director","account_executive"].includes(currentUser?.role);
   const isAdmin = currentUser?.role==="admin";
@@ -15749,7 +15749,7 @@ function ClientDetailPage({client,projects,posts,assets,onBack,onPostClick,onAdd
             <ClientIntelligenceTab client={client} intelligence={clientIntelligence} onSave={onSaveIntelligence} integrations={integrations} posts={cPosts}/>
           )}
           {brainSubTab==="brand_guidelines"&&(
-            <ClientBrandGuidelinesSubTab client={client} knowledge={knowledge} onSaveKnowledge={onSaveKnowledge}/>
+            <ClientBrandGuidelinesSubTab key={client.id+"|"+(knowledge?.id||"new")+"|"+(knowledge?.updated_at||knowledge?.updated_date||"")} client={client} knowledge={knowledge} onSaveKnowledge={onSaveKnowledge}/>
           )}
           {brainSubTab==="contact_reports"&&(
             <ContactReportsSubTab client={client} contactReports={contactReports} onSaveContactReport={onSaveContactReport} onDeleteContactReport={onDeleteContactReport} brandingAssets={brandingAssets} team={team} currentUser={currentUser} knowledge={knowledge} onSaveKnowledge={onSaveKnowledge} highlightReportId={deepLinkContactReportId} contactReportActivity={contactReportActivity} clientUsers={clientUsers}/>
@@ -20376,10 +20376,17 @@ function ClientAdsTab({client, integrations}) {
 // for roles (graphic_designer) that need brand references without full
 // access to the Clients section itself.
 // ════════════════════════════════════════════════════════════════
+// The client's knowledge/brand record — exact id match first, then name; with duplicates, the fullest one.
+function sfPickKnowledge(list, client){
+  if(!client) return null;
+  const score=k=>["brand_colors","logos","logo_url","visual_direction","content_language","tone_of_voice","brand_voice"].filter(f=>k[f]&&String(k[f]).length>2).length;
+  const byId=(list||[]).filter(k=>k.client_id===client.id); const pool=byId.length?byId:(list||[]).filter(k=>k.client_name===client.name);
+  return pool.length?[...pool].sort((a,b)=>score(b)-score(a))[0]:null;
+}
 function BrandGuidelinesToolPage({clients=[], clientKnowledge=[], onSaveKnowledge}) {
   const [clientId, setClientId] = usePersistentState("sf_bg_tool_client", "");
   const client = clients.find(c=>c.id===clientId) || null;
-  const knowledge = client ? clientKnowledge.find(k=>k.client_id===client.id || k.client_name===client.name) : null;
+  const knowledge = sfPickKnowledge(clientKnowledge, client);
 
   return (
     <div style={{display:"flex",flexDirection:"column",gap:20}} className="fade-in">
@@ -20396,7 +20403,7 @@ function BrandGuidelinesToolPage({clients=[], clientKnowledge=[], onSaveKnowledg
         </select>
       </Field>
       {client ? (
-        <ClientBrandGuidelinesSubTab client={client} knowledge={knowledge} onSaveKnowledge={onSaveKnowledge}/>
+        <ClientBrandGuidelinesSubTab key={client.id+"|"+(knowledge?.id||"new")+"|"+(knowledge?.updated_at||knowledge?.updated_date||"")} client={client} knowledge={knowledge} onSaveKnowledge={onSaveKnowledge}/>
       ) : (
         <div style={{padding:"60px 20px",textAlign:"center",color:"var(--text3)",background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)"}}>
           <Ico d={Icons.palette||Icons.sparkle} size={36} stroke="var(--text3)"/>
@@ -59302,10 +59309,12 @@ Return ONLY the JSON array, no markdown.`;
   };
 
   const saveClientKnowledge = async (kData) => {
-    const existing = data.clientKnowledge.find(k=>k.client_id===kData.client_id);
+    const cl = (data.clients||[]).find(c=>c.id===kData.client_id) || {id:kData.client_id, name:kData.client_name};
+    const existing = (kData.id && data.clientKnowledge.find(k=>k.id===kData.id)) || sfPickKnowledge(data.clientKnowledge, cl);
     if(existing) {
-      setData(d=>({...d,clientKnowledge:d.clientKnowledge.map(k=>k.client_id===kData.client_id?{...k,...kData}:k)}));
-      try { await ue("ClientKnowledge",existing.id,kData); } catch(e){}
+      setData(d=>({...d,clientKnowledge:d.clientKnowledge.map(k=>k.id===existing.id?{...k,...kData,id:existing.id}:k)}));
+      try { const r = await ue("ClientKnowledge",existing.id,{...kData,id:undefined}); if(!r){ setToast(" Couldn't save — please try again."); return; } }
+      catch(e){ setToast(" Couldn't save: "+(e?.message||"server error")); return; }
     } else {
       const local = {...kData,id:uid(),created_date:new Date().toISOString()};
       setData(d=>({...d,clientKnowledge:[...d.clientKnowledge,local]}));
