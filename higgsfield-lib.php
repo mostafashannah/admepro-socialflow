@@ -46,7 +46,7 @@ function hf_submit(string $kind, array $in): array {
         // and ask for a clean full-bleed photo. The real logo and exact post size are added afterwards on our server.
         $pr = (string)($in['prompt'] ?? '');
         $parts = preg_split('/(?<=[.;!?])\s+|\s*,\s*(?=(?:with |small |large |a |an |the )?(?:text|type|typography|serif|sans|font|headline|caption|price|logo|margin|frame|border|layout)\b)/i', $pr);
-        $keep = array_filter($parts, fn($x) => !preg_match('/\b(text|typography|typeface|serif|sans[- ]serif|font|headline|caption|words?|letters?|lettering|price|prices|LE ?\d|EGP|\d+ ?%|discount|logo|wordmark|margin|white space|frame|border|layout|title|tagline|label reading|until \d)/i', $x));
+        $keep = array_filter($parts, fn($x) => !preg_match('/\b(text|typography|typeface|serif|sans[- ]serif|font|headline|caption|words?|letters?|lettering|price|prices|LE ?\d|EGP|\d+ ?%|discount|logo|wordmark|margin|white space|negative space|copy space|empty (?:space|area|band)|blank|lower third|upper third|panel|frame|border|layout|title|tagline|label reading|until \d)/i', $x));
         $pr = trim(implode(' ', $keep)) ?: $pr;
         $pr .= ' Full-bleed photograph filling the whole frame edge to edge. Absolutely no text, no letters, no numbers, no logo, no borders, no white margins.';
         $body = ['prompt' => $pr, 'resolution' => $res, 'aspect_ratio' => $ar];

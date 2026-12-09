@@ -26,6 +26,19 @@ if ($mode === 'finalize') {
     };
     $raw = $src ? $fetch($src) : null; $im = $raw ? @imagecreatefromstring($raw) : false;
     if (!$im || !defined('STORAGE_ROOT')) { echo json_encode(['url' => $src, 'note' => 'kept original']); exit; }
+    // Cut off flat empty bands (white/solid margins the model drew for a "layout") so only the photo is kept.
+    $flat = function ($im, $y0, $horizontal) { $w = imagesx($im); $h = imagesy($im); $vals = [];
+        for ($i = 0; $i < 40; $i++) { [$x, $y] = $horizontal ? [(int)($w * $i / 40), $y0] : [$y0, (int)($h * $i / 40)]; $c = imagecolorat($im, min($w - 1, $x), min($h - 1, $y)); $vals[] = [($c >> 16) & 255, ($c >> 8) & 255, $c & 255]; }
+        $avg = [0, 0, 0]; foreach ($vals as $v) for ($k = 0; $k < 3; $k++) $avg[$k] += $v[$k] / 40;
+        foreach ($vals as $v) if (abs($v[0] - $avg[0]) + abs($v[1] - $avg[1]) + abs($v[2] - $avg[2]) > 24) return false; return true; };
+    $sw0 = imagesx($im); $sh0 = imagesy($im); $top = 0; $bot = $sh0 - 1; $lef = 0; $rig = $sw0 - 1; $st = max(2, (int)($sh0 / 300));
+    while ($top < $sh0 * 0.45 && $flat($im, $top, true)) $top += $st;
+    while ($bot > $sh0 * 0.55 && $flat($im, $bot, true)) $bot -= $st;
+    while ($lef < $sw0 * 0.45 && $flat($im, $lef, false)) $lef += $st;
+    while ($rig > $sw0 * 0.55 && $flat($im, $rig, false)) $rig -= $st;
+    if ($top > $sh0 * 0.04 || $bot < $sh0 * 0.96 || $lef > $sw0 * 0.04 || $rig < $sw0 * 0.96) {
+        $cut = imagecrop($im, ['x' => $lef, 'y' => $top, 'width' => max(50, $rig - $lef), 'height' => max(50, $bot - $top)]); if ($cut) $im = $cut;
+    }
     [$rw, $rh] = array_map('floatval', explode(':', preg_match('/^\d+:\d+$/', $ratio) ? $ratio : '4:5'));
     $W = 1080; $H = (int)round($W * $rh / $rw);
     $sw = imagesx($im); $sh = imagesy($im); $scale = max($W / $sw, $H / $sh);
