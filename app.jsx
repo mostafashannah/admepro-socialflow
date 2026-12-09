@@ -61060,8 +61060,8 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       const arT = {Sara:`أهلاً ${first}، تمام — بقرا التاسك والكومنتات وهرد عليك هنا حالاً.`, Yahia: wantsMedia?`أهلاً ${first}، أنا عليها — هقرا التاسك وملفات البراند الأول، وبعدها هنزل الخطة وأبدأ أعمل التصميمات.`:`أهلاً ${first}، تمام — ثانية أقرا التاسك وأرد عليك.`, Ziad: wantsMedia?`أهلاً ${first}، أنا عليها — هشوف التاسك وآخر الفيجوالز، وبعدها هنزل خطة الريل وأبدأ الفيديو. الفيديو بياخد كام دقيقة.`:`أهلاً ${first}، تمام — بقرا التاسك وهرد عليك.`, Pro:`أهلاً ${first}، تمام — ببص على التاسك دلوقتي.`};
       const text = (ar?arT:en)[who] || `Hi ${first}, on it.`;
       const payload = {post_id:postId, content:text, author_name:who, author_email:email, type:"ai_reply", audience:"internal"};
-      setData(d=>({...d,comments:[...d.comments,{...payload,id:uid(),created_date:new Date().toISOString()}]}));
-      ce("Comment",[payload]).catch(()=>{});
+      setTimeout(()=>{ setData(d=>({...d,comments:[...d.comments,{...payload,id:uid(),created_date:new Date(Date.now()+1000).toISOString()}]}));
+      ce("Comment",[payload]).catch(()=>{}); }, 1500);   // saved a moment later so it always sorts after the mention
     };
     if(post && /@sara\b/i.test(content)) _ackAgent("Sara","sara@ai.socialflow");
     if(post && /@yahia\b/i.test(content)) _ackAgent("Yahia","yahia@ai.socialflow");
