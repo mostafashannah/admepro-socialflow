@@ -39058,6 +39058,7 @@ function AITokensPanel({appSettings, onSaveSettings, activityLogs=[], onBackfill
         </div>
         {/* DETAIL */}
         <div style={{display:"flex",flexDirection:"column",gap:16,flex:"999 1 520px",minWidth:0}}>
+          <AgentMemoryPanel agentName={sel?.name}/>
           {sel.id==="pro"&&<>
             <div style={{...panel,display:"flex",alignItems:"center",gap:14}}>
               <label style={{width:56,height:56,borderRadius:"50%",background:"#d90b2c",flexShrink:0,cursor:"pointer",overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontWeight:700,position:"relative"}} title="Click to change the photo">
@@ -40065,6 +40066,31 @@ function NbFilterButton({filters, onClear}){
   </>);
 }
 // Pages put their filters into the top bar with this (new design only).
+// Settings → AI Agents: what this agent has learned from the team's corrections (agent-memory.php).
+function AgentMemoryPanel({agentName}){
+  const ag=String(agentName||"").toLowerCase().split(/\s+/)[0];
+  const ok=["pro","sara","yahia","ziad","mai","karim"].includes(ag);
+  const [list,setList]=useState(null); const [txt,setTxt]=useState(""); const [edit,setEdit]=useState(null);
+  const load=()=>{ if(!ok) return; fetch("/agent-memory.php?agent="+ag).then(r=>r.json()).then(d=>setList(d.lessons||[])).catch(()=>setList([])); };
+  useEffect(()=>{ setList(null); load(); },[ag]);
+  const post=b=>fetch("/agent-memory.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(load);
+  if(!ok) return null;
+  return <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:18,display:"flex",flexDirection:"column",gap:10}}>
+    <div><p style={{fontWeight:700,fontSize:15,margin:0}}>{agentName}'s memory</p>
+      <p style={{fontSize:12,color:"var(--text3)",margin:"3px 0 0"}}>Lessons {agentName} learned when the team corrected them. Used in every task, for every client. Edit or delete anything that's wrong.</p></div>
+    {list===null?<p style={{fontSize:12,color:"var(--text3)"}}>Loading…</p>:!list.length?<p style={{fontSize:12.5,color:"var(--text3)"}}>Nothing learned yet. When you correct {agentName} ("don't…", "always…", "next time…"), the lesson appears here.</p>:
+      list.map(l=><div key={l.id} style={{display:"flex",gap:10,alignItems:"flex-start",padding:"8px 10px",border:"1px solid var(--border)",borderRadius:8}}>
+        {edit===l.id?<textarea defaultValue={l.value} autoFocus rows={2} onBlur={e=>{ setEdit(null); if(e.target.value.trim()&&e.target.value!==l.value) post({id:l.id,value:e.target.value}); }} style={{...inputSt,flex:1,fontSize:13}}/>
+          :<p onClick={()=>setEdit(l.id)} title="Click to edit" style={{flex:1,fontSize:13,margin:0,cursor:"text",lineHeight:1.45}}>{l.value}</p>}
+        <span style={{fontSize:11,color:"var(--text3)",whiteSpace:"nowrap"}}>{String(l.created_at||"").slice(0,10)}</span>
+        <button onClick={()=>{ if(confirm("Delete this lesson?")) post({id:l.id,delete:true}); }} style={{background:"none",border:"none",color:"#E11900",fontSize:12,fontWeight:600,cursor:"pointer"}}>Delete</button>
+      </div>)}
+    <div style={{display:"flex",gap:8}}>
+      <input value={txt} onChange={e=>setTxt(e.target.value)} placeholder={`Teach ${agentName} something, e.g. "Never change anything I didn't ask for"`} style={{...inputSt,flex:1,fontSize:13}}/>
+      <Btn size="sm" disabled={!txt.trim()} onClick={()=>{ post({agent:ag,value:txt}); setTxt(""); }}>Add</Btn>
+    </div>
+  </div>;
+}
 function NbHeaderSlot({children}){
   const [el,setEl]=useState(null);
   useEffect(()=>{ let t; const find=()=>{ const e=document.getElementById("nb-hslot"); if(e) setEl(e); else t=setTimeout(find,50); }; find(); return ()=>clearTimeout(t); },[]);

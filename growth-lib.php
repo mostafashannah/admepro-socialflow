@@ -317,6 +317,8 @@ function gSendWaTemplate($to, $template, $lang, array $params, $headerImage = nu
 function gClaude(array $req, $timeout = 240) {
     $req += ['model' => 'claude-opus-5-5', 'max_tokens' => 16000];
     $req['fallbacks'] = 'default';
+    $__amAgent = null; $__p = null;
+    try { require_once __DIR__ . '/agent-memory-lib.php'; $__p = authPdo(); [$req, $__amAgent] = am_inject($__p, $req); } catch (Throwable $e) { $__amAgent = null; }
     $messages = $req['messages'];
     $sources = []; $text = '';
     for ($i = 0; $i < 5; $i++) {
@@ -337,7 +339,7 @@ function gClaude(array $req, $timeout = 240) {
         }
         $stop = $j['stop_reason'] ?? '';
         if ($stop === 'refusal') return [false, '', [], 'The request was declined.'];
-        if ($stop !== 'pause_turn') return [true, $text, $sources, null];
+        if ($stop !== 'pause_turn') { if ($__amAgent && $__p) $text = trim(preg_replace_callback('/\[LESSON:\s*"?([\s\S]*?)"?\]/', function ($m) use ($__p, $__amAgent) { am_save($__p, $__amAgent, $m[1]); return ''; }, $text)); return [true, $text, $sources, null]; }
         // Long server-tool turn paused: send the assistant content back to let it continue.
         $messages[] = ['role' => 'assistant', 'content' => $j['content']];
     }

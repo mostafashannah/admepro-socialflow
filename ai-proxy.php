@@ -74,6 +74,9 @@ curl_close($ch);
 
   return [$res, $status, $err];
 }
+// Personal agent memory: add this agent's lessons to the prompt (see agent-memory-lib.php).
+$__amAgent = null;
+try { require_once __DIR__ . '/agent-memory-lib.php'; [$body, $__amAgent] = am_inject(authPdo(), $body); } catch (Throwable $e) {}
 [$res, $status, $err] = sfAnthropicCall($body, $ANTHROPIC_KEY);
 // If the account rejects a newer model id, retry once on the previous
 // known-good Sonnet instead of failing every AI call in the app.
@@ -93,4 +96,5 @@ if($status < 200 || $status >= 300){
 }
 recordAiCallResult('Anthropic', $status, (string)$res);
 http_response_code($status >= 200 && $status < 300 ? 200 : $status);
+if ($__amAgent && $status >= 200 && $status < 300 && $res) { try { $__d = json_decode($res, true); if (is_array($__d)) $res = json_encode(am_capture(authPdo(), $__amAgent, $__d)); } catch (Throwable $e) {} }
 echo $res ?: json_encode(["error"=>"No response from Anthropic"]);

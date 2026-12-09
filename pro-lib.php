@@ -2367,6 +2367,10 @@ function clientVisualRefs(PDO $pdo, string $clientId, int $maxImg = 6): array {
 }
 
 function callClaude(array $payload) {
+    // Personal agent memory (lessons) for server-side agents too — Pro on WhatsApp, Karim, Mai…
+    $__amAgent = null; $__p = null;
+    if (empty($payload['_am_done'])) { try { require_once __DIR__ . '/agent-memory-lib.php'; $__p = authPdo(); [$payload, $__amAgent] = am_inject($__p, $payload); } catch (Throwable $e) { $__amAgent = null; } }
+    unset($payload['_am_done']);
     // Optional per-call timeout (seconds); not sent to the API. Default stays 30.
     $timeout = 30;
     if (isset($payload['_timeout'])) { $timeout = max(10, min(120, (int)$payload['_timeout'])); unset($payload['_timeout']); }
@@ -2392,10 +2396,12 @@ function callClaude(array $payload) {
        ) {
         error_log('[callClaude] claude-sonnet-5-5 rejected — falling back to claude-sonnet-4-6: ' . substr((string)$res, 0, 200));
         $payload['model'] = 'claude-sonnet-4-6';
-        return callClaude($payload);
+        $payload['_am_done'] = 1; return callClaude($payload);
     }
     recordAiCallResult('Anthropic', $status, (string)$res);
-    return [$status, json_decode($res, true), $res];
+    $__dec = json_decode($res, true);
+    if ($__amAgent && $__p && is_array($__dec) && $status >= 200 && $status < 300) { try { $__dec = am_capture($__p, $__amAgent, $__dec); $res = json_encode($__dec); } catch (Throwable $e) {} }
+    return [$status, $__dec, $res];
 }
 
 // Pro is otherwise stateless per incoming webhook call (each PHP-FPM request
