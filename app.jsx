@@ -6606,7 +6606,7 @@ function DesignAssetGrid({post, onStageChange, onView, onRemove, onForward, canF
           const isImage = (asset.url||asset.data||"").match(/\.(jpg|jpeg|png|gif|webp|svg)/i)||(asset.type||"").startsWith("image");
           const isVideo = (asset.url||asset.data||"").match(/\.(mp4|mov|webm|m4v)/i)||(asset.type||"").startsWith("video");
           return (
-          <div key={i} draggable={isCarousel} onDragStart={()=>setDragIdx(i)}
+          <div key={i} draggable onDragStart={e=>{ if(isCarousel) setDragIdx(i); try{ e.dataTransfer.setData("application/x-sf-asset", JSON.stringify({url:asset.url||asset.data, name:asset.name||"design", type:asset.type||""})); e.dataTransfer.effectAllowed="copyMove"; }catch(_){} }}
             onDragOver={e=>e.preventDefault()}
             onDrop={e=>{e.preventDefault(); if(dragIdx!==null) moveAsset(dragIdx,i); setDragIdx(null);}}
             style={{display:"flex",flexDirection:"column",gap:4,opacity:dragIdx===i?0.4:1,cursor:isCarousel?"grab":"default"}}>
@@ -9313,14 +9313,17 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
                   badly once this column is only ~1/3 of the modal's width. Also
                   accepts a drag-and-drop of any number of files anywhere onto it. */}
               <div style={{display:"flex",flexDirection:"column",gap:8,border:`1px dashed ${dragOverComment?"var(--accent)":"transparent"}`,borderRadius:8,padding:dragOverComment?6:0,transition:"border-color 0.15s"}}
-                onDragOver={e=>{ e.preventDefault(); if(e.dataTransfer.types.includes("Files")) setDragOverComment(true); }}
+                onDragOver={e=>{ e.preventDefault(); if(e.dataTransfer.types.includes("Files")||e.dataTransfer.types.includes("application/x-sf-asset")) setDragOverComment(true); }}
                 onDragLeave={e=>{ if(e.currentTarget===e.target || !e.currentTarget.contains(e.relatedTarget)) setDragOverComment(false); }}
                 onDrop={e=>{
                   e.preventDefault();
                   setDragOverComment(false);
+                  // A design asset dragged from this task: attach it directly (it's already stored — no re-upload).
+                  const sfA=e.dataTransfer.getData("application/x-sf-asset");
+                  if(sfA){ try{ const a=JSON.parse(sfA); if(a.url && !String(a.url).startsWith("data:")) setCommentAttachments(prev=>prev.some(x=>x.file_url===a.url)?prev:[...prev,{file_url:a.url, file_name:a.name, file_type:/video/.test(a.type)||/\.(mp4|mov|webm)(\?|$)/i.test(a.url)?"video":"image"}]); }catch(_){} return; }
                   if(e.dataTransfer.files?.length) handleCommentFile(e.dataTransfer.files);
                 }}>
-                <MentionInput value={comment} onChange={setComment} team={team} placeholder="Add a comment… (type @ to mention, or drop files here)" rows={2}/>
+                <MentionInput value={comment} onChange={setComment} team={team} placeholder="Add a comment… (type @ to mention, drop files or drag a design from above)" rows={2}/>
                 <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
                   <input ref={commentFileRef} type="file" multiple style={{display:"none"}} onChange={e=>{handleCommentFile(e.target.files); e.target.value="";}}/>
                   <button onClick={()=>commentFileRef.current?.click()} disabled={attaching} title="Attach any number of files" style={{width:34,height:34,borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text2)",display:"flex",alignItems:"center",justifyContent:"center",cursor:attaching?"default":"pointer",flexShrink:0}}>
