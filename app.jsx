@@ -61036,11 +61036,11 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
     }
     // @Yahia — design-focused reply, same pattern as Sara's.
     if(/@yahia\b/i.test(content) && post) {
-      replyCreativeInComment("yahia", post, project, content, user, attachment);
+      sfAiPopup("Yahia is reading the task…"); Promise.resolve().then(()=>replyCreativeInComment("yahia", post, project, content, user, attachment)).catch(e=>{ console.error("[Yahia]",e); sfAiPopup("Yahia hit an error: "+(e?.message||e)); });
     }
     // @Ziad — AI Video Specialist: plans and makes videos for this task.
     if(/@(ziad|زياد)/i.test(content) && post) {
-      replyCreativeInComment("ziad", post, project, content, user, attachment);
+      sfAiPopup("Ziad is reading the task…"); Promise.resolve().then(()=>replyCreativeInComment("ziad", post, project, content, user, attachment)).catch(e=>{ console.error("[Ziad]",e); sfAiPopup("Ziad hit an error: "+(e?.message||e)); });
     }
     // @Mai — analytical/account-strategy read, grounded in that client's
     // real knowledge/memory + recent post results.
