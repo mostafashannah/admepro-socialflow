@@ -20447,11 +20447,20 @@ function ClientBrandGuidelinesSubTab({client, knowledge, onSaveKnowledge}) {
 
   const handleSave = async () => {
     setSaving(true);
+    // any logo still kept as an embedded image is uploaded as a file first
+    const logos_ = {...logos};
+    for(const [k,v] of Object.entries(logos_)) {
+      if(typeof v==="string" && v.startsWith("data:")) {
+        try { const b=await (await fetch(v)).blob(); logos_[k]=await uploadToStorage(new File([b], `${client.name||"logo"}-${k}.${(b.type.split("/")[1]||"png").replace("svg+xml","svg")}`, {type:b.type}), "brand-logos"); }
+        catch(e) { setSaving(false); alert("Couldn't upload the "+k.replace(/_/g," ")+" — please upload it again."); return; }
+      }
+    }
+    setLogos(logos_);
     await onSaveKnowledge({
       ...(knowledge||{}), client_id:client.id, client_name:client.name,
       brand_colors: JSON.stringify(colors),
-      logos: JSON.stringify(logos),
-      logo_url: logos.primary_logo||"", // kept in sync for any older code still reading the single field
+      logos: JSON.stringify(logos_),
+      logo_url: logos_.primary_logo||"", // kept in sync for any older code still reading the single field
       visual_direction: visualDirection,
       content_language: contentLanguage,
     });
@@ -34492,11 +34501,11 @@ function LogoUploader({logoKey, label, desc, size, value, onChange, required}) {
     const file = e.target.files?.[0];
     e.target.value = ""; // let picking the exact same file again still fire onChange
     if(!file) return;
-    if(!checkInlineImageSize(file)) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => onChange(logoKey, ev.target.result);
-    reader.onerror = () => setError("Couldn't read that file — please try a different image.");
-    reader.readAsDataURL(file);
+    // Uploaded as a real file; only its link is saved on the client (a whole image inside the record
+    // overflowed the database field and made the entire Brand Guidelines save fail).
+    setError("Uploading…");
+    uploadToStorage(file, "brand-logos").then(url=>{ setError(""); onChange(logoKey, url); })
+      .catch(err=>setError("Upload failed: "+(err?.message||"try again")));
   };
   return (
     <div style={{display:"flex",flexDirection:"column",gap:8}}>
