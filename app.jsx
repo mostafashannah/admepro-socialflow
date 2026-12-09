@@ -60302,8 +60302,8 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       // again), this never gets cleared, so a task finished yesterday, sent
       // back, and finished again today shows as completed work on BOTH
       // days on the Timeline (see generateDailySchedule), not just today.
-      content_completed_dates: (priorStage==="content_creation" && newStage!=="content_creation") ? appendCompletedDate(post.content_completed_dates, post, post.content_assigned_to||post.assigned_to||"", overrides.completed_at) : post.content_completed_dates,
-      design_completed_dates: (priorStage==="design" && newStage!=="design") ? appendCompletedDate(post.design_completed_dates, post, post.design_assigned_to||post.assigned_to||"", overrides.completed_at) : post.design_completed_dates,
+      content_completed_dates: (priorStage==="content_creation" && newStage!=="content_creation") ? appendCompletedDate(post.content_completed_dates, post, post.assigned_to||post.content_assigned_to||"", overrides.completed_at) : post.content_completed_dates,
+      design_completed_dates: (priorStage==="design" && newStage!=="design") ? appendCompletedDate(post.design_completed_dates, post, post.assigned_to||post.design_assigned_to||"", overrides.completed_at) : post.design_completed_dates,
       // Remembers whatever stage this was ACTUALLY in right before landing
       // on Client Approval — used by trello-webhook.php's "comments only +
       // sync approval moves" mode to send a rejected/bounced-back card to
@@ -60639,12 +60639,15 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
     qe("TaskLog",{post_id:p.id},"-assigned_at",20).then(r=>{ const row=(r.entities||[]).find(l=>!l.completed_at && String(l.assignee_email||"").toLowerCase()===me && !l.opened_at);
       if(row) ue("TaskLog",row.id,{opened_at:new Date().toISOString()}).catch(()=>{}); }).catch(()=>{});
   },[selectedPost?.id]);
-  const handleEditPost = (updatedPost) => {
+  const handleEditPost = (updatedPost0) => { let updatedPost = updatedPost0;
     // Same stage but a different person in charge -> close their row, open the new person's.
     try {
       const before = data.posts.find(p=>p.id===updatedPost.id);
       if(before && before.stage===updatedPost.stage && before.assigned_to!==updatedPost.assigned_to && updatedPost.assigned_to) {
         logTaskPhase(before, before.stage, before.stage, updatedPost.assigned_to, "reassigned");
+        // The new person now owns this stage: they get the credit and the timeline block when they finish it.
+        if(updatedPost.stage==="design" && updatedPost.design_assigned_to===before.design_assigned_to) updatedPost={...updatedPost, design_assigned_to:updatedPost.assigned_to};
+        if(updatedPost.stage==="content_creation" && updatedPost.content_assigned_to===before.content_assigned_to) updatedPost={...updatedPost, content_assigned_to:updatedPost.assigned_to};
       }
     } catch(e) {}
     setData(d=>({...d, posts:d.posts.map(p=>p.id===updatedPost.id?updatedPost:p)}));
