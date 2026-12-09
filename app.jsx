@@ -768,7 +768,10 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
   const awaitingIds = new Set();   // finished by this person, waiting for the team leader → shown as done on their lane
   const coworkerIds = new Set();
   const stepIds = new Map();
-  const myPosts = posts.filter(p => {
+  // Any task this person ran a timer on that day is real work done that day — it always shows on their lane (as done if it's no longer in their hands).
+  const workedIds = new Set((window.__sfTE||[]).filter(t=>t && t.post_id && t.user_email===userEmail && String(t.date||"").slice(0,10)===date).map(t=>t.post_id));
+  const myPosts = posts.filter(p => _myPost(p) || (workedIds.has(p.id) && !p.is_plan_parent && (awaitingIds.add(p.id), true)));
+  function _myPost(p) {
     // wasOwnerOf (not just live assigned_to) so a content creator's/
     // designer's own work is still findable for them (My Tasks, etc.) even
     // after the stage moves on to a reviewer. This timeline specifically is
@@ -906,7 +909,7 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     }
     // Tasks without a due_date only appear on today's view
     return date === today;
-  });
+  }
   // A task reads as overdue on whatever day it's being viewed, the moment
   // its own due_date has passed relative to right now — not tied to
   // date===today anymore, since it no longer gets moved onto today's view;
@@ -46087,6 +46090,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
   // (moved out of Design/Content) to the top — filtering pending work out
   // entirely left the Timeline completely empty on any day nothing had
   // been marked done yet, which isn't useful for anyone.
+  window.__sfTE = timeEntries || window.__sfTE;
   const rawSlots = generateDailySchedule(posts, effectiveUser?.email, dateStr, effectiveUser?.role);
   // Apply schedule overrides
   const slots = rawSlots.map(slot => {
