@@ -70,7 +70,7 @@ if ($mode === 'finalize') {
                 $sum = 0; $n = 0; for ($x = 40; $x < $W; $x += 30) for ($y = (str_contains(strtolower((string)($in['text_position'] ?? '')), 'bottom') ? (int)($H * 0.65) : 40); $y < (str_contains(strtolower((string)($in['text_position'] ?? '')), 'bottom') ? $H - 20 : (int)($H * 0.35)); $y += 30) { $c = imagecolorat($out, $x, $y); $sum += (($c >> 16) & 255) * .299 + (($c >> 8) & 255) * .587 + ($c & 255) * .114; $n++; }
                 $hex = ($n && $sum / $n < 120) ? 'ffffff' : '2b2b2b'; }
             $col = imagecolorallocate($out, hexdec(substr($hex, 0, 2)), hexdec(substr($hex, 2, 2)), hexdec(substr($hex, 4, 2)));
-            $tpos = strtolower((string)($in['text_position'] ?? 'top-left')); $pad = (int)round($W * 0.07);
+            $tpos = strtolower((string)($in['text_position'] ?? 'auto')); $pad = (int)round($W * 0.07);
             // Typography style: font (serif | sans | light | thin), letter-spacing (em), uppercase, small label above or below
             $fmap = ['serif' => $fs, 'sans' => $fsans, 'light' => $fdir . 'SansLight.otf', 'thin' => $fdir . 'SansThin.otf'];
             $hf = $fmap[strtolower((string)($in['text_font'] ?? 'serif'))] ?? $fs; if (!is_file($hf)) $hf = $fs;
@@ -91,9 +91,30 @@ if ($mode === 'finalize') {
             $sRows = $sub !== '' ? array_map(fn($r) => [$r, $ss, $sf, $subTrack], $wrap($sub, $ss, $sf, $subTrack)) : [];
             $block = $subAbove ? array_merge($sRows, [null], $hRows) : array_merge($hRows, $sRows ? [null] : [], $sRows);
             $bh = 0; foreach ($block as $r) $bh += $r === null ? (int)($hs * 0.45) : (int)($r[1] * 1.15);
+            // "auto" (default): put the text where the photo is calmest — least detail, away from the product and the logo.
+            if ($tpos === '' || $tpos === 'auto') {
+                $maxW = 0; foreach ($block as $r) if ($r) $maxW = max($maxW, $tw($r[0], $r[1], $r[2], $r[3]));
+                $cands = []; foreach (['top', 'middle', 'bottom'] as $v) foreach (['left', 'center', 'right'] as $h) $cands[] = "$v-$h";
+                $best = 'top-center'; $bestScore = PHP_INT_MAX;
+                foreach ($cands as $cnd) {
+                    $cx = str_contains($cnd, 'right') ? $W - $pad - $maxW : (str_contains($cnd, 'center') ? ($W - $maxW) / 2 : $pad);
+                    $cy = str_starts_with($cnd, 'bottom') ? $H - $pad - $bh : (str_starts_with($cnd, 'middle') ? ($H - $bh) / 2 : $pad);
+                    if (isset($logoBox)) { [$lx0, $ly0, $lw0, $lh0] = $logoBox; if ($cx < $lx0 + $lw0 && $cx + $maxW > $lx0 && $cy < $ly0 + $lh0 + 20 && $cy + $bh > $ly0 - 20) continue; }
+                    $sum = 0; $sq = 0; $n = 0; $edge = 0; $prev = null;
+                    for ($yy = (int)$cy; $yy < $cy + $bh; $yy += 8) for ($xx = (int)$cx; $xx < $cx + $maxW; $xx += 8) {
+                        $c = imagecolorat($out, max(0, min($W - 1, $xx)), max(0, min($H - 1, $yy))); $l = (($c >> 16) & 255) * .299 + (($c >> 8) & 255) * .587 + ($c & 255) * .114;
+                        $sum += $l; $sq += $l * $l; $n++; if ($prev !== null) $edge += abs($l - $prev); $prev = $l; }
+                    if (!$n) continue; $var = $sq / $n - ($sum / $n) ** 2; $score = $var + 4 * $edge / $n + (str_starts_with($cnd, 'middle') ? 60 : 0);   // slight preference for top/bottom bands
+                    if ($score < $bestScore) { $bestScore = $score; $best = $cnd; }
+                }
+                $tpos = $best;
+            }
             $top = str_contains($tpos, 'bottom') ? $H - $pad - $bh : (str_contains($tpos, 'middle') ? (int)(($H - $bh) / 2) : $pad);
             if (isset($logoBox)) { [$lx0, $ly0, $lw0, $lh0] = $logoBox; $gap = (int)($W * 0.04);
                 if ($top < $ly0 + $lh0 + $gap && $top + $bh > $ly0 - $gap) $top = str_contains($tpos, 'bottom') ? $ly0 - $gap - $bh : $ly0 + $lh0 + $gap; }
+            if (!preg_match('/^#?[0-9a-f]{6}$/i', (string)($in['text_color'] ?? ''))) {   // colour from the area the text actually sits on
+                $sum = 0; $n = 0; for ($yy = $top; $yy < $top + $bh; $yy += 10) for ($xx = $pad; $xx < $W - $pad; $xx += 20) { $c = imagecolorat($out, $xx, max(0, min($H - 1, $yy))); $sum += (($c >> 16) & 255) * .299 + (($c >> 8) & 255) * .587 + ($c & 255) * .114; $n++; }
+                $hex = ($n && $sum / $n < 140) ? 'ffffff' : '2b2b2b'; $col = imagecolorallocate($out, hexdec(substr($hex, 0, 2)), hexdec(substr($hex, 2, 2)), hexdec(substr($hex, 4, 2))); }
             $shadow = imagecolorallocatealpha($out, 0, 0, 0, 112);
             $y = $top;
             foreach ($block as $r) {
