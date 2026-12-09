@@ -1824,6 +1824,7 @@ async function sfImageBlock(url, maxPx=1600, always=false){
 })();
 // Live status of AI agents per task (shown above the task's comment box).
 window.__sfAiStatus = window.__sfAiStatus || {};
+window.__sfAiCancel = window.__sfAiCancel || {};   // postId|Agent → true when the user pressed Stop
 function sfAiStatus(postId, who, text, state="working"){ try{ const k=postId+"|"+who; if(text==null) delete window.__sfAiStatus[k]; else window.__sfAiStatus[k]={who,text,state,at:Date.now()}; window.dispatchEvent(new Event("sf-ai-status")); }catch(_){} }
 function AiStatusBar({postId}){
   const [,tick]=useState(0);
@@ -1836,6 +1837,7 @@ function AiStatusBar({postId}){
       {v.state==="working"?<span style={{width:8,height:8,borderRadius:"50%",background:"var(--text)",animation:"pulse 1.2s ease-in-out infinite",flexShrink:0}}/>:<span style={{width:8,height:8,borderRadius:"50%",background:col,flexShrink:0}}/>}
       <span style={{flex:1,color:col,fontWeight:600}}>{v.who} — {v.text}</span>
       {v.state==="working"&&<span style={{color:"var(--text3)",fontVariantNumeric:"tabular-nums"}}>{Math.floor(secs/60)}:{String(secs%60).padStart(2,"0")}</span>}
+      {v.state==="working"&&<button onClick={()=>{ window.__sfAiCancel[postId+"|"+v.who]=true; sfAiStatus(postId, v.who, "stopping…"); }} title={`Stop ${v.who}`} style={{border:"1px solid var(--border2)",background:"transparent",color:"var(--text2)",borderRadius:99,padding:"1px 9px",fontSize:11,fontWeight:700,cursor:"pointer"}}>Stop</button>}
     </div>; })}</div>;
 }
 // Pop-up for AI agent work (Yahia / Ziad): shown wherever the user is in the app.
@@ -1881,14 +1883,15 @@ async function sfClientImage(prompt, clientId, post, spec={}, extraRefs=[], edit
   try{ if(!editBase){ const mem=(window.__sfData?.clientMemory||[]).filter(m=>m.client_id===clientId && m.type==="visual_style"); const st=mem.map(m=>(String(m.value).match(/style reference image: (\S+?)\]/)||[])[1]).filter(Boolean).slice(-1); /* saved style images are NOT sent to the image model (it would copy the photo) — the style rules below guide the look */ void st; if(mem.length) prompt+=" Follow the client's saved visual style: "+mem.map(m=>String(m.value).replace(/\s*\[style reference image:[^\]]*\]/,"")).join("; ")+"."; } }catch(_){}
   // Edit mode: the user's attached image is image 1 (the base to keep), product photos come after it.
   const urls=(editBase&&extraRefs.length ? [abs2(extraRefs[0]), ...refs.slice(0,2).map(p=>p.url)] : [...refs.slice(0,3).map(p=>p.url), ...extraRefs.map(abs2)]).slice(0,6);
-  const raw=await higgsGenerate("image",{prompt, aspect_ratio:ratio.gen, image_urls:urls, edit_base:editBase&&extraRefs.length>0});
+  const raw=await higgsGenerate("image",{prompt, aspect_ratio:ratio.gen, image_urls:urls, edit_base:editBase&&extraRefs.length>0},{cancelKey:spec._cancelKey||null});
   if(!refs.length && extraRefs.length) refs=[{name:"your reference image"}];
   try{ const r=await fetch(HIGGS_ENDPOINT+"?mode=finalize",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:raw,ratio:ratio.final,logo_url:(()=>{ const v=String(spec.logo_variant||"").toLowerCase(); const L=kit.logos||{}; return (/white|dark/.test(v)&&L.dark_logo)||(/olive|green|light/.test(v)&&L.light_logo)||(/cream|primary/.test(v)&&L.primary_logo)||(/secondary/.test(v)&&L.secondary_logo)||kit.logo; })(),logo_dark_url:spec.logo_variant?"":kit.logo_dark,logo_position:spec.logo_position||"bottom-right",logo_size:spec.logo_size||0.18,headline:spec.headline||"",subline:spec.subline||"",text_position:spec.text_position||"auto",text_color:spec.text_color||"",sub_color:spec.sub_color||"",text_font:spec.text_font,sub_font:spec.sub_font,text_uppercase:spec.text_uppercase,text_tracking:spec.text_tracking,sub_tracking:spec.sub_tracking,sub_position:spec.sub_position,headline_size:spec.headline_size,sub_size:spec.sub_size})}); const d=await r.json(); return {url:d.url||raw, logo:!!kit.logo, product:refs[0]?.name||null, model:window.__sfLastHiggsModel||""}; }catch(_){ return {url:raw, logo:false, product:refs[0]?.name||null}; }
 }
-async function higgsGenerate(kind, {prompt, aspect_ratio, image_url, duration, image_urls, edit_base}={}, {pollMs=4000, maxPolls=90}={}){
+async function higgsGenerate(kind, {prompt, aspect_ratio, image_url, duration, image_urls, edit_base}={}, {pollMs=4000, maxPolls=90, cancelKey=null}={}){
+  if(cancelKey && window.__sfAiCancel?.[cancelKey]) throw new Error("stopped by you");
   const r=await fetch(HIGGS_ENDPOINT+"?mode=create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,prompt,aspect_ratio,image_url,duration,image_urls,edit_base})});
   const d=await r.json(); if(!r.ok||!d.status_url) throw new Error(d.error||"Higgsfield didn't start the job"); window.__sfLastHiggsModel=d.model||""; window.__sfLastHiggsEditErr=d.edit_error||""; window.__sfLastHiggsRef=!!d.used_reference;
-  for(let i=0;i<maxPolls;i++){ await new Promise(z=>setTimeout(z,pollMs));
+  for(let i=0;i<maxPolls;i++){ await new Promise(z=>setTimeout(z,pollMs)); if(cancelKey && window.__sfAiCancel?.[cancelKey]) throw new Error("stopped by you");
     const s=await (await fetch(HIGGS_ENDPOINT+"?mode=status&status_url="+encodeURIComponent(d.status_url))).json();
     if(s.status==="completed"&&s.url) return s.url; if(s.status==="failed") throw new Error("Higgsfield: "+(s.error||"generation failed")); }
   throw new Error("Higgsfield timed out — try again");
@@ -61315,7 +61318,9 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
   window.__sfData = data;
   const replyCreativeInComment = async (who, post, project, triggerContent, user, attachment=null) => {
     const _nm = who==="ziad"?"Ziad":"Yahia"; let _step="starting", _done=false;
-    const _st = x => { _step=x; sfAiStatus(post.id, _nm, x+"…"); };
+    const _ck = post.id+"|"+_nm; delete window.__sfAiCancel[_ck];
+    const _chk = () => { if(window.__sfAiCancel[_ck]) throw new Error("stopped by you"); };
+    const _st = x => { _chk(); _step=x; sfAiStatus(post.id, _nm, x+"…"); };
     sfAiStatus(post.id, _nm, "reading the task…");
     setTimeout(()=>{ if(!_done) sfAiPopup(`${_nm} is still working — current step: ${_step}`); }, 90000);
     setTimeout(()=>{ if(!_done) sfAiPopup(`${_nm} seems stuck at: ${_step}. Send this to support.`); }, 240000);
@@ -61345,7 +61350,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
         ...(ref.vidText?[{type:"text",text:ref.vidText}]:[]),{type:"text",text:`RECENT THREAD:\n${thread||"(none)"}\n\n${user?.name||"A teammate"} just wrote: "${triggerContent}"${_att?"\n\nThey attached the image below to THIS message — when they say 'this/same/exact photo' they mean THIS image, not older ones.":""}`}, ...(_attBlock?[_attBlock]:[])];
       _st("waiting for the AI to write the reply");
       const {d}=await callProModel(m=>({model:m,max_tokens:6000,system:sysP,messages:[{role:"user",content}]}), getAIPrefs());
-      _st("posting the reply");
+      _st("posting the reply"); const _higgsOpts={};
       let out=(d.content||[]).map(b=>b.text||"").join("").trim();
       // Saved style → client memory (used in every future visual); an image attached to that comment is saved as the style reference.
       out=out.replace(/\[REMEMBER_STYLE:\s*"?([\s\S]*?)"?\]/g,(m0,rule)=>{ const r=String(rule).trim(); if(r && post.client_id){
@@ -61377,6 +61382,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
       if(lim.length) sfAiPopup(`${name} is making ${lim.length>1?lim.length+" ":"the "}${lim[0].kind==="video"?"video":"image"}${lim.length>1?"s":""} for "${post.title}"…`);
       let _made=0;
       for(const [ix,job] of lim.entries()){
+        _chk(); _higgsOpts.cancelKey=_ck;
         sfAiStatus(post.id, _nm, `making ${job.kind} ${ix+1} of ${lim.length} on Higgsfield…`);
         try{
           const url=job.kind==="video"
@@ -61388,7 +61394,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
                 const pj=v=>Array.isArray(v)?v:(()=>{try{return JSON.parse(v||"[]")}catch(_){return []}})();
                 const yah=pj(((data.posts||[]).find(p=>p.id===post.id)||post).design_assets).filter(a=>a&&a.by==="Yahia"&&!/video/.test(a.type||"")&&(!prod||String(a.ai_prompt||"").toLowerCase().includes(String(prod.name).toLowerCase().replace(/^the\s+/,"")))).slice(-1)[0];
                 const start=_att||job.spec.image_url||yah?.url||prod?.url||"";
-                const v=await higgsGenerate("video",{prompt:job.spec.prompt,aspect_ratio:job.spec.aspect_ratio||"9:16",duration:job.spec.duration||5,image_url:start?abs(start):undefined},{pollMs:6000,maxPolls:300});
+                const v=await higgsGenerate("video",{prompt:job.spec.prompt,aspect_ratio:job.spec.aspect_ratio||"9:16",duration:job.spec.duration||5,image_url:start?abs(start):undefined},{pollMs:6000,maxPolls:300,cancelKey:_ck});
                 say(window.__sfLastHiggsRef?`Clip ${ix+1} was animated from ${_att?"your attached image":yah?"Yahia's design":"the real product photo of "+prod.name}, so the product stays accurate.`:start?`Couldn't start the clip from the real image (${window.__sfLastHiggsEditErr||"no image-to-video model"}) — it's drawn from the description.`:`No product photo matched this clip, so it's drawn from the description.`);
                 return v; })()
             : await (async()=>{ const _thrRefs=(data.comments||[]).filter(c=>c.post_id===post.id && c.file_url && (/^image\//.test(c.file_type||"")||/\.(jpe?g|png|webp)(\?|$)/i.test(c.file_url)) && !/@ai\.socialflow$/.test(c.author_email||"")).sort((a,b)=>new Date(b.created_date)-new Date(a.created_date)).map(c=>c.file_url).filter(u=>u!==_att).slice(0,2);
@@ -61397,7 +61403,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
               // ("same type", "same style" or "same font" are NOT edit requests — they ask for new visuals in that style.)
               const _edit = _thrRefs.length>0 && ( !!_att || /\b(same|exact|this|that|attached)\s+(img|image|photo|picture|pic|visual|one)\b|\bedit (this|it|the (photo|image))\b|نفس الصورة|عدل الصورة/i.test(triggerContent||"") );
               const _wantsText=/\btext\b|headline|كلام|نص/i.test(triggerContent||"");
-              const _spec={...job.spec, headline: job.spec.headline || (_wantsText ? String(post.text_on_visual||post.title||"").split("\n")[0].slice(0,60) : "")};
+              const _spec={_cancelKey:_ck, ...job.spec, headline: job.spec.headline || (_wantsText ? String(post.text_on_visual||post.title||"").split("\n")[0].slice(0,60) : "")};
               const g=await sfClientImage(job.spec.prompt, post.client_id, post, _spec, _thrRefs, _edit, triggerContent);
               if(_edit) say(`Edit mode: I kept your attached photo and only changed what you asked${g.product?` (product: ${g.product})`:""}.`); if(g.product) say(window.__sfLastHiggsRef?`Used the real photo of "${g.product}" as the reference.`:`Couldn't use the product photo (Higgsfield refused the edit model${window.__sfLastHiggsEditErr?": "+window.__sfLastHiggsEditErr:""}) — the product is drawn from the description.`); if(!g.logo) say("Note: no logo saved in this client's Brand Guidelines, so none was added."); if(!g.product) say("Note: no matching product photo in Brand Guidelines, so the product is drawn from the description."); return g.url; })();
           const asset={name:`${name} ${job.kind} ${ix+1} (Higgsfield)`, type:job.kind, url, uploaded_at:new Date().toISOString(), ai_prompt:job.spec.prompt, by:name};
@@ -61409,7 +61415,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
           say(`${job.kind==="video"?"Video":"Image"} ${ix+1}/${lim.length} is ready and added to this task's design assets:\n${url}`);
           sfAiStatus(post.id, _nm, `${job.kind} ${ix+1} of ${lim.length} ready${ix+1<lim.length?` — making ${job.kind} ${ix+2}…`:""}`);
           _made++;
-        }catch(e){ say(`Couldn't make ${job.kind} ${ix+1}: ${e.message}`); }
+        }catch(e){ if(window.__sfAiCancel[_ck]) throw e; say(`Couldn't make ${job.kind} ${ix+1}: ${e.message}`); }
       }
       if(lim.length){
         const msg = _made ? `${name} finished: ${_made} ${lim[0].kind==="video"?"video":"image"}${_made>1?"s":""} ready on "${post.title}"` : `${name} couldn't finish the ${lim[0].kind} for "${post.title}" — see the task comments`;
@@ -61418,7 +61424,8 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
           setData(d=>({...d,notifications:[{...n,id:uid(),created_date:new Date().toISOString()},...(d.notifications||[])]})); ce("Notification",[n]).catch(()=>{});
           sendPushNotification(user.email, `${name} finished`, msg, window.location.origin+"/#tasks").catch(()=>{}); }
       }
-    }catch(e){ say(`Sorry, I couldn't finish that at step "${_step}" (${e.message||"error"}). Try again.`); sfAiStatus(post.id, _nm, `stopped at: ${_step}`, "error"); _done=true; setTimeout(()=>sfAiStatus(post.id,_nm,null),60000); return; }
+    }catch(e){ if(window.__sfAiCancel[_ck]){ delete window.__sfAiCancel[_ck]; say(`Stopped — ${user?.name?.split(" ")[0]||"you"} asked me to stop (I was ${_step}). Anything already finished above stays in the task.`); sfAiStatus(post.id, _nm, "stopped by you", "error"); _done=true; setTimeout(()=>sfAiStatus(post.id,_nm,null),20000); return; }
+      say(`Sorry, I couldn't finish that at step "${_step}" (${e.message||"error"}). Try again.`); sfAiStatus(post.id, _nm, `stopped at: ${_step}`, "error"); _done=true; setTimeout(()=>sfAiStatus(post.id,_nm,null),60000); return; }
     _done=true; sfAiStatus(post.id, _nm, "finished ✓", "done"); setTimeout(()=>sfAiStatus(post.id,_nm,null),30000);
   };
 
