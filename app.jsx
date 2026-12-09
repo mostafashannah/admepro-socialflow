@@ -1805,6 +1805,21 @@ async function sfImageBlock(url){
     return {type:"image",source:{type:"base64",media_type:"image/jpeg",data:c.toDataURL("image/jpeg",0.85).split(",")[1]}};
   }catch(_){ return null; }
 }
+// Auto-update: every 2 minutes check whether a newer app.js is live. If so, show a bar; reload by itself
+// the next time the tab is shown again or after 10 idle minutes, so nobody runs an old version for long.
+(function sfUpdateWatch(){
+  if(typeof window==="undefined" || window.__sfUpd) return; window.__sfUpd=true;
+  const cur=(document.querySelector('script[src*="app.js?v="]')?.getAttribute("src")||"").match(/v=(\d+)/)?.[1];
+  if(!cur) return; let pending=false, lastAct=Date.now();
+  ["keydown","pointerdown"].forEach(ev=>window.addEventListener(ev,()=>{ lastAct=Date.now(); },{passive:true}));
+  const reload=()=>{ try{ location.reload(); }catch(_){} };
+  const showBar=()=>{ if(document.getElementById("sf-upd")) return; const b=document.createElement("div"); b.id="sf-upd";
+    b.style.cssText="position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:99999;background:#000;color:#fff;padding:10px 16px;border-radius:99px;font:600 13px system-ui;box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:pointer";
+    b.textContent="SocialFlow was updated — tap to refresh"; b.onclick=reload; document.body.appendChild(b); };
+  setInterval(async()=>{ try{ const t=await (await fetch("/index.html?_="+Date.now(),{cache:"no-store"})).text(); const v=t.match(/app\.js\?v=(\d+)/)?.[1];
+    if(v && v!==cur){ pending=true; showBar(); if(Date.now()-lastAct>10*60000) reload(); } }catch(_){} }, 120000);
+  document.addEventListener("visibilitychange",()=>{ if(pending && document.visibilityState==="visible") reload(); });
+})();
 // Pop-up for AI agent work (Yahia / Ziad): shown wherever the user is in the app.
 function sfAiPopup(text){ try{ window.dispatchEvent(new CustomEvent("sf-ai-popup",{detail:text})); }catch(_){} }
 function sfClientKit(clientId){
@@ -61297,6 +61312,11 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
       const _cnt=t=>{ const m=String(t||"").toLowerCase().match(/\b([2-4]|two|three|four|اتنين|تلاتة|ثلاثة|اربعة|أربعة)\b(?:\s+\w+){0,3}?\s*(designs?|images?|options?|visuals?|videos?|posts?|versions?|variations?|ideas?|صور|تصميمات|اختيارات|بوستات)/i); if(!m) return 0; const w={two:2,three:3,four:4,"اتنين":2,"تلاتة":3,"ثلاثة":3,"اربعة":4,"أربعة":4}; return Number(m[1])||w[m[1]]||0; };
       let _n=_cnt(triggerContent);
       if(!_n){ const mine=(data.comments||[]).filter(c=>c.post_id===post.id && c.author_email===user?.email).sort((a,b)=>new Date(b.created_date)-new Date(a.created_date)).slice(0,4); for(const c of mine){ _n=_cnt(c.content); if(_n) break; } }
+      // Asked for N but wrote fewer prompts: ask once more for just the missing ones.
+      if(_n>jobs.length && jobs.length){ try{
+        const {d:d2}=await callProModel(m=>({model:m,max_tokens:3000,system:sysP,messages:[{role:"user",content},{role:"assistant",content:out||"(prompts above)"},{role:"user",content:`You wrote ${jobs.length} image block(s) but ${_n} were asked for. Output ONLY ${_n-jobs.length} more [GENERATE_IMAGE:{...}] block(s) now, each a different product/composition from the ones above, same rules.`}]}), getAIPrefs());
+        String((d2.content||[]).map(b=>b.text||"").join("")).replace(/\[GENERATE_(IMAGE|VIDEO):(\{[\s\S]*?\})\]/g,(m0,k,j)=>{ try{ jobs.push({kind:k.toLowerCase(),spec:JSON.parse(j)}); }catch(_){} return ""; });
+      }catch(_){} }
       const lim=jobs.slice(0,_n||1);   // one generation unless a number was asked for
       if(lim.length) sfAiPopup(`${name} is making ${lim.length>1?lim.length+" ":"the "}${lim[0].kind==="video"?"video":"image"}${lim.length>1?"s":""} for "${post.title}"…`);
       let _made=0;
