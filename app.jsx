@@ -1813,7 +1813,10 @@ async function sfClientImage(prompt, clientId, post, spec={}, extraRefs=[], edit
   // product named in the prompt, else in the user's comment, else in the task itself
   let refs=findIn(prompt); if(!refs.length) refs=findIn(userText); if(!refs.length) refs=findIn(`${post?.title||""} ${post?.description||""} ${post?.text_on_visual||""}`);
   // edit mode: keep the user's photo — the prompt is the user's own request, not a new scene
-  if(editBase && extraRefs.length) prompt = `${userText||"Replace the jewellery with the product from the reference photo"}. Keep everything else in the first image exactly the same.`; 
+  if(editBase && extraRefs.length) prompt = `${userText||"Replace the jewellery with the product from the reference photo"}. Keep everything else in the first image exactly the same.`;
+  // Product notes from Brand Guidelines (e.g. "band same thickness on both sides") go into every prompt — they fix the small details the model drifts on.
+  const _notes=refs.filter(p=>p.note).map(p=>`${p.name}: ${p.note}`).join(". ");
+  prompt += ` Copy the product's geometry exactly from its product photo: symmetric band with the same thickness on both sides unless the photo shows otherwise, same profile, same stone size relative to the band.${_notes?" Product details: "+_notes+".":""}`; 
   const abs2=u=>/^https?:/i.test(u)?u:window.location.origin+(u.startsWith("/")?"":"/")+u;
   // Edit mode: the user's attached image is image 1 (the base to keep), product photos come after it.
   const urls=(editBase&&extraRefs.length ? [abs2(extraRefs[0]), ...refs.slice(0,2).map(p=>p.url)] : [...refs.slice(0,3).map(p=>p.url), ...extraRefs.map(abs2)]).slice(0,6);
