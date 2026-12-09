@@ -1246,6 +1246,17 @@ const stageRoleMatches = (roleNeeded, role) => role === roleNeeded
 // actually did it; this
 // checks BOTH so current owners AND past doers each still see their own
 // posts/tasks.
+// Who gets credit for finished design work: the designer who actually ran the timer on it most (e.g. an account manager
+// creates the task on her own name and a designer does it), else the person holding it.
+function sfDesignCredit(post, timeEntries, me, teamList) {
+  const by = {}; (timeEntries||[]).forEach(t=>{ if(t && t.post_id===post.id && t.user_email) by[t.user_email]=(by[t.user_email]||0)+(Number(t.total_seconds)||0)+(t.status==="active"&&t.started_at?Math.max(0,(Date.now()-parseSqlUtc(t.started_at).getTime())/1000):0); });
+  const team = teamList || [];
+  const designer = e => { const m=team.find(x=>x.email===e); return m ? isDesignerRole(m.role) : false; };
+  const top = Object.entries(by).filter(([e,v])=>v>60 && designer(e)).sort((a,b)=>b[1]-a[1])[0];
+  if (top) return top[0];
+  if (me?.email && isDesignerRole(me.role)) return me.email;
+  return post.assigned_to || post.design_assigned_to || "";
+}
 function wasOwnerOf(post, email, role) {
   if (!email) return false;
   if (post.assigned_to === email) return true;
@@ -60364,7 +60375,7 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       // back, and finished again today shows as completed work on BOTH
       // days on the Timeline (see generateDailySchedule), not just today.
       content_completed_dates: (priorStage==="content_creation" && newStage!=="content_creation") ? appendCompletedDate(post.content_completed_dates, post, post.assigned_to||post.content_assigned_to||"", overrides.completed_at) : post.content_completed_dates,
-      design_completed_dates: (priorStage==="design" && newStage!=="design") ? appendCompletedDate(post.design_completed_dates, post, post.assigned_to||post.design_assigned_to||"", overrides.completed_at) : post.design_completed_dates,
+      design_completed_dates: (priorStage==="design" && newStage!=="design") ? appendCompletedDate(post.design_completed_dates, post, sfDesignCredit(post, data?.timeEntries, currentUser, data?.team), overrides.completed_at) : post.design_completed_dates,
       // Remembers whatever stage this was ACTUALLY in right before landing
       // on Client Approval — used by trello-webhook.php's "comments only +
       // sync approval moves" mode to send a rejected/bounced-back card to
