@@ -631,7 +631,7 @@ const POST_TYPE_DURATIONS = {
   campaign: 240, ad_creative: 120, blog: 240,
 };
 let WORKING_START = 11; // 11am — Settings → Working hours (timeline day)
-let WORKING_END = 23; // 11pm
+let WORKING_END = 21; // 9pm
 let OFFICE_START_MIN = 10*60, OFFICE_END_MIN = 19*60;   // paid office day (task speed, auto timers)
 const WORKING_MINS = (WORKING_END - WORKING_START) * 60; // 540 mins
 
@@ -38669,7 +38669,7 @@ function useSfSave(appSettings,onSaveSettings,key){ const [saved,setSaved]=useSt
 function WorkHoursPanel({appSettings,onSaveSettings}){
   const w0=sfFF(appSettings).work_hours||{};
   const ar=(()=>{ const r=appSettings?.attendance_rules; return typeof r==="string"?parseJ(r,{}):(r||{}); })();
-  const [w,setW]=useState({office_start:w0.office_start||"10:00",office_end:w0.office_end||"19:00",day_start:w0.day_start||"11:00",day_end:w0.day_end||"23:00"});
+  const [w,setW]=useState({office_start:w0.office_start||"10:00",office_end:w0.office_end||"19:00",day_start:w0.day_start||"11:00",day_end:w0.day_end||"21:00"});
   const [wk,setWk]=useState((Array.isArray(ar.weekendDays)?ar.weekendDays:[5,6]).map(Number));
   const [hol,setHol]=useState((ar.holidays||[]).map(h=>typeof h==="string"?{date:h,name:""}:h));
   const {saved,busy,save}=useSfSave(appSettings,onSaveSettings,"work_hours");
@@ -57542,7 +57542,7 @@ function App() {
     const raw=appSettings?.feature_flags; const ff=typeof raw==="string"?parseJ(raw,{}):(raw||{});
     const hm=(v,d)=>{ const m=String(v||"").match(/^(\d{1,2}):(\d{2})$/); return m?(+m[1])*60+(+m[2]):d; };
     const w=ff.work_hours||{};
-    WORKING_START=Math.floor(hm(w.day_start,11*60)/60); WORKING_END=Math.ceil(hm(w.day_end,23*60)/60);
+    WORKING_START=Math.floor(hm(w.day_start,11*60)/60); WORKING_END=Math.ceil(hm(w.day_end,21*60)/60);
     OFFICE_START_MIN=hm(w.office_start,10*60); OFFICE_END_MIN=hm(w.office_end,19*60);
     window.__SF_LEADS_CFG=ff.leads_cfg||{}; window.__SF_LEAD_MAIL_TPLS=Array.isArray(ff.lead_email_templates)?ff.lead_email_templates:null;
   },[typeof appSettings?.feature_flags==="string"?appSettings.feature_flags:JSON.stringify(appSettings?.feature_flags||{})]);
