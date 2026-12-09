@@ -1868,7 +1868,7 @@ async function sfClientImage(prompt, clientId, post, spec={}, extraRefs=[], edit
   let refs = (editBase && extraRefs.length) ? findIn(userText) : findIn(prompt);
   if(!(editBase && extraRefs.length)){ if(!refs.length) refs=findIn(userText); if(!refs.length) refs=findIn(`${post?.title||""} ${post?.description||""} ${post?.text_on_visual||""}`); }
   // edit mode: keep the user's photo — the prompt is the user's own request, not a new scene
-  if(editBase && extraRefs.length) prompt = `${userText||"Replace the jewellery with the product from the reference photo"}. Keep everything else in the first image exactly the same.`;
+  if(editBase && extraRefs.length) prompt = `${userText||"Replace the jewellery with the product from the reference photo"}. Edit ONLY the first image and keep everything else in it exactly the same.${extraRefs.length>1?` Images 2${extraRefs.length>2?"–"+extraRefs.length:""} are references for skin tone, light and style only — match their look, don't copy their content.`:""}${refs.length?" The last image(s) show the real product to use.":""}`;
   // Product notes from Brand Guidelines (e.g. "band same thickness on both sides") go into every prompt — they fix the small details the model drifts on.
   const _notes=refs.filter(p=>p.note).map(p=>`${p.name}: ${p.note}`).join(". ");
   prompt += ` Copy the product's geometry exactly from its product photo: symmetric band with the same thickness on both sides unless the photo shows otherwise, same profile, same stone size relative to the band.${_notes?" Product details: "+_notes+".":""}`; 
@@ -1890,7 +1890,7 @@ async function sfClientImage(prompt, clientId, post, spec={}, extraRefs=[], edit
   // Saved style references (client memory "visual_style") are added as extra references when not editing a given photo.
   try{ if(!editBase){ const mem=(window.__sfData?.clientMemory||[]).filter(m=>m.client_id===clientId && m.type==="visual_style"); const st=mem.map(m=>(String(m.value).match(/style reference image: (\S+?)\]/)||[])[1]).filter(Boolean).slice(-1); /* saved style images are NOT sent to the image model (it would copy the photo) — the style rules below guide the look */ void st; if(mem.length) prompt+=" Follow the client's saved visual style: "+mem.map(m=>String(m.value).replace(/\s*\[style reference image:[^\]]*\]/,"")).join("; ")+"."; } }catch(_){}
   // Edit mode: the user's attached image is image 1 (the base to keep), product photos come after it.
-  const urls=(editBase&&extraRefs.length ? [abs2(extraRefs[0]), ...refs.slice(0,2).map(p=>p.url)] : [...refs.slice(0,3).map(p=>p.url), ...extraRefs.map(abs2)]).slice(0,6);
+  const urls=(editBase&&extraRefs.length ? [abs2(extraRefs[0]), ...extraRefs.slice(1,4).map(abs2), ...refs.slice(0,2).map(p=>p.url)] : [...refs.slice(0,3).map(p=>p.url), ...extraRefs.map(abs2)]).slice(0,6);
   const raw=await higgsGenerate("image",{prompt, aspect_ratio:ratio.gen, image_urls:urls, edit_base:editBase&&extraRefs.length>0},{cancelKey:spec._cancelKey||null});
   if(!refs.length && extraRefs.length) refs=[{name:"your reference image"}];
   try{ const r=await fetch(HIGGS_ENDPOINT+"?mode=finalize",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:raw,ratio:ratio.final,logo_url:(()=>{ const v=String(spec.logo_variant||"").toLowerCase(); const L=kit.logos||{}; return (/white|dark/.test(v)&&L.dark_logo)||(/olive|green|light/.test(v)&&L.light_logo)||(/cream|primary/.test(v)&&L.primary_logo)||(/secondary/.test(v)&&L.secondary_logo)||kit.logo; })(),logo_dark_url:spec.logo_variant?"":kit.logo_dark,logo_position:spec.logo_position||"bottom-right",logo_size:spec.logo_size||0.18,headline:spec.headline||"",subline:spec.subline||"",text_position:spec.text_position||"auto",text_color:spec.text_color||"",sub_color:spec.sub_color||"",text_font:spec.text_font,sub_font:spec.sub_font,text_uppercase:spec.text_uppercase,text_tracking:spec.text_tracking,sub_tracking:spec.sub_tracking,sub_position:spec.sub_position,headline_size:spec.headline_size,sub_size:spec.sub_size})}); const d=await r.json(); return {url:d.url||raw, logo:!!kit.logo, product:refs[0]?.name||null, model:window.__sfLastHiggsModel||""}; }catch(_){ return {url:raw, logo:false, product:refs[0]?.name||null}; }
@@ -8068,7 +8068,7 @@ function PostDetail({post,project,projects=[],team,comments,onClose,onStageChang
     // attachment-only comments right after, same as attaching them one at a
     // time would have.
     const [first, ...rest] = commentAttachments;
-    await onAddComment(post.id, comment.trim()||(first?"📎 Attachment":""), currentUser, first||null, "internal");
+    await onAddComment(post.id, comment.trim()||(first?"📎 Attachment":""), currentUser, first||null, "internal", rest);
     for(const att of rest) {
       await onAddComment(post.id, "📎 Attachment", currentUser, att, "internal");
     }
@@ -60983,7 +60983,7 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
     setToast(" Task deleted");
   };
 
-  const handleAddComment = async (postId,content,user,attachment,audience="internal") => {
+  const handleAddComment = async (postId,content,user,attachment,audience="internal",moreAttachments=[]) => {
     const payload = {post_id:postId, content, author_name:user?.name||"User", author_email:user?.email, type:"comment", audience,
       ...(attachment?{file_url:attachment.file_url, file_name:attachment.file_name, file_type:attachment.file_type}:{})};
     const local = {...payload, id:uid(), created_date:new Date().toISOString()};
@@ -61091,11 +61091,11 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
     }
     // @Yahia — design-focused reply, same pattern as Sara's.
     if(/@yahia\b/i.test(content) && post) {
-      sfAiPopup("Yahia is reading the task…"); Promise.resolve().then(()=>replyCreativeInComment("yahia", post, project, content, user, attachment)).catch(e=>{ console.error("[Yahia]",e); sfAiPopup("Yahia hit an error: "+(e?.message||e)); });
+      sfAiPopup("Yahia is reading the task…"); Promise.resolve().then(()=>replyCreativeInComment("yahia", post, project, content, user, attachment, moreAttachments)).catch(e=>{ console.error("[Yahia]",e); sfAiPopup("Yahia hit an error: "+(e?.message||e)); });
     }
     // @Ziad — AI Video Specialist: plans and makes videos for this task.
     if(/@(ziad|زياد)/i.test(content) && post) {
-      sfAiPopup("Ziad is reading the task…"); Promise.resolve().then(()=>replyCreativeInComment("ziad", post, project, content, user, attachment)).catch(e=>{ console.error("[Ziad]",e); sfAiPopup("Ziad hit an error: "+(e?.message||e)); });
+      sfAiPopup("Ziad is reading the task…"); Promise.resolve().then(()=>replyCreativeInComment("ziad", post, project, content, user, attachment, moreAttachments)).catch(e=>{ console.error("[Ziad]",e); sfAiPopup("Ziad hit an error: "+(e?.message||e)); });
     }
     // @Mai — analytical/account-strategy read, grounded in that client's
     // real knowledge/memory + recent post results.
@@ -61326,7 +61326,10 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
     ue("Post", post.id, upd).catch(()=>{});
   };
   window.__sfData = data;
-  const replyCreativeInComment = async (who, post, project, triggerContent, user, attachment=null) => {
+  const replyCreativeInComment = async (who, post, project, triggerContent, user, attachment=null, moreAttachments=[]) => {
+    // Several images in one comment: the FIRST is the photo to edit, the others are references (skin tone, style, light).
+    const _isImg = a => a?.file_url && (/^image\//.test(a.file_type||"")||a.file_type==="image"||/\.(jpe?g|png|webp)(\?|$)/i.test(a.file_url));
+    const _moreRefs = (moreAttachments||[]).filter(_isImg).map(a=>a.file_url).slice(0,3);
     const _nm = who==="ziad"?"Ziad":"Yahia"; let _step="starting", _done=false;
     const _ck = post.id+"|"+_nm; delete window.__sfAiCancel[_ck];
     const _chk = () => { if(window.__sfAiCancel[_ck]) throw new Error("stopped by you"); };
@@ -61357,7 +61360,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
       const ref=post.client_id?await clientVisualRefs((data.posts||[]).filter(p=>p.id!==post.id), post.client_id, 5, sfPickKnowledge(data.clientKnowledge, (data.clients||[]).find(c=>c.id===post.client_id))?.products):{blocks:[],vidText:""};
       _st("reading the attached image"); const _attBlock=_att?await sfImageBlock(_att,1400,true):null;
       const content=[{type:"text",text:taskBlock},...ownBlocks,...(ref.blocks.length?[{type:"text",text:`${post.client_name||"The client"}'s latest visuals — match this look, palette, typography and theme. Any PRODUCT images are the client's real products: feature them exactly (shape, colour, material, label) and describe them precisely in generation prompts:`},...ref.blocks]:[]),
-        ...(ref.vidText?[{type:"text",text:ref.vidText}]:[]),{type:"text",text:`RECENT THREAD:\n${thread||"(none)"}\n\n${user?.name||"A teammate"} just wrote: "${triggerContent}"${_att?"\n\nThey attached the image below to THIS message — when they say 'this/same/exact photo' they mean THIS image, not older ones.":""}`}, ...(_attBlock?[_attBlock]:[])];
+        ...(ref.vidText?[{type:"text",text:ref.vidText}]:[]),...(await Promise.all(_moreRefs.map(u=>sfImageBlock(u,1024,true)))).filter(Boolean).flatMap(b=>[{type:"text",text:"REFERENCE image (guide only):"},b]),{type:"text",text:`RECENT THREAD:\n${thread||"(none)"}\n\n${user?.name||"A teammate"} just wrote: "${triggerContent}"${_att?"\n\nThey attached the image below to THIS message — when they say 'this/same/exact photo' they mean THIS image, not older ones.${_moreRefs.length?` They also attached ${_moreRefs.length} REFERENCE image(s) after it (shown last) — use them only as a guide (skin tone, light, style); don't copy them.`:""}":""}`}, ...(_attBlock?[_attBlock]:[])];
       _st("waiting for the AI to write the reply");
       const {d}=await callProModel(m=>({model:m,max_tokens:6000,system:sysP,messages:[{role:"user",content}]}), getAIPrefs());
       _st("posting the reply"); const _higgsOpts={};
@@ -61419,7 +61422,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
               const _edit = _thrRefs.length>0 && !_wantsNew && (!!_att || _editWords);
               const _wantsText=/\btext\b|headline|كلام|نص/i.test(triggerContent||"");
               const _spec={_cancelKey:_ck, ...job.spec, headline: job.spec.headline || (_wantsText ? String(post.text_on_visual||post.title||"").split("\n")[0].slice(0,60) : "")};
-              const g=await sfClientImage(job.spec.prompt, post.client_id, post, _spec, _edit ? _thrRefs : [], _edit, triggerContent);
+              const g=await sfClientImage(job.spec.prompt, post.client_id, post, _spec, _edit ? [..._thrRefs.slice(0,1), ..._moreRefs] : [], _edit, triggerContent);
               if(_edit) say(`Edit mode: I kept your attached photo and only changed what you asked${g.product?` (product: ${g.product})`:""}.`); if(g.product) say(window.__sfLastHiggsRef?`Used the real photo of "${g.product}" as the reference.`:`Couldn't use the product photo (Higgsfield refused the edit model${window.__sfLastHiggsEditErr?": "+window.__sfLastHiggsEditErr:""}) — the product is drawn from the description.`); if(!g.logo) say("Note: no logo saved in this client's Brand Guidelines, so none was added."); if(!g.product) say("Note: no matching product photo in Brand Guidelines, so the product is drawn from the description."); return g.url; })();
           const asset={name:`${name} ${job.kind} ${ix+1} (Higgsfield)`, type:job.kind, url, uploaded_at:new Date().toISOString(), ai_prompt:job.spec.prompt, by:name};
           // Save from the latest copy of the task (not a stale one), then update the screen.
