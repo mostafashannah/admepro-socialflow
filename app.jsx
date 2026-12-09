@@ -9674,7 +9674,7 @@ function AddGenericTaskModal({open,onClose,projects,team,onAdd,onCreateProject,p
   const [creatingProject,setCreatingProject] = useState(false);
   const s = (k,v) => setF(p=>({...p,[k]:v}));
   const isNewProject = f.project_id==="__new__";
-  const canSubmit = f.title.trim() && f.assigned_to && f.due_date && (isNewProject ? (newProjectName.trim() && activeClientId) : f.project_id);
+  const canSubmit = f.title.trim() && f.description.trim() && f.assigned_to && f.due_date && (isNewProject ? (newProjectName.trim() && activeClientId) : f.project_id);
   const submit = async () => {
     if(!canSubmit) return;
     setSaving(true);
@@ -9691,7 +9691,7 @@ function AddGenericTaskModal({open,onClose,projects,team,onAdd,onCreateProject,p
     }
     await onAdd({
       title:f.title, project_id:projectId, client_id:clientId, client_name:clientName,
-      description:f.description, assigned_to:f.assigned_to, due_date:f.due_date, priority:f.priority,
+      description:f.description, brief:f.description, assigned_to:f.assigned_to, due_date:f.due_date, priority:f.priority,
       stage:f.stage, platform:"", post_type:f.task_category==="other"?(f.other_category.trim()||"other"):f.task_category,
     }).then(r=>{ if(r===false) throw "blocked"; }).then(()=>{ setSaving(false); onClose(); }, ()=>setSaving(false));
     return;
@@ -9760,8 +9760,8 @@ function AddGenericTaskModal({open,onClose,projects,team,onAdd,onCreateProject,p
             <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
           </select>
         </Field>
-        <Field label="Description (optional)">
-          <textarea value={f.description} onChange={e=>s("description",e.target.value)} rows={3} style={{...inputSt,resize:"vertical"}}/>
+        <Field label="Brief" required>
+          <textarea value={f.description} onChange={e=>s("description",e.target.value)} rows={4} placeholder="What needs to be done, for which client/platform, key message, references, anything the person must know…" style={{...inputSt,resize:"vertical"}}/>
         </Field>
         <Btn onClick={submit} disabled={!canSubmit||saving}>{creatingProject?<><Spinner size={14}/> Creating project…</>:saving?<Spinner size={14}/>:"Create Task"}</Btn>
       </div>
@@ -9915,7 +9915,7 @@ Return ONLY valid JSON (no markdown):
   useEffect(()=>{ if(!f.platforms.includes("twitter") || xEditedRef.current) return; if(f.caption.trim().length<=280 || (f.x_caption||"").trim()) return; const t = setTimeout(()=>{ genX(); }, 1500); return ()=>clearTimeout(t); },[f.caption, f.platforms.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
   const canSubmit = f.content_mode==="ready"
     ? f.title.trim()&&f.project_id&&f.caption.trim()&&f.platforms.length&&(f.publish_mode!=="schedule"||(f.scheduled_date&&f.scheduled_time))&&!needsInstaCover&&xOk
-    : f.title.trim()&&f.project_id&&f.platforms.length&&(!f.scheduled_date||f.scheduled_time);
+    : f.title.trim()&&f.description.trim()&&f.project_id&&f.platforms.length&&(!f.scheduled_date||f.scheduled_time);
 
   const submit = async () => {
     if(!canSubmit) return;
@@ -9977,7 +9977,7 @@ Return ONLY valid JSON (no markdown):
       // any code that only reads the old singular field.
       const plts = f.platforms.length ? f.platforms : [f.platform];
       const r = await onAdd({
-        ...f, platform:plts[0], post_type:f.platform_types[plts[0]]||f.post_type,
+        ...f, brief:f.description, platform:plts[0], post_type:f.platform_types[plts[0]]||f.post_type,
         client_id:proj?.client_id||"", client_name:proj?.client_name||"",
       });
       if(r===false){ setSaving(false); return; }
@@ -10271,7 +10271,7 @@ Return ONLY valid JSON (no markdown):
                 </Field>
                 <Field label={
                   <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
-                    <span>Brief / Description</span>
+                    <span>Brief <span style={{color:"#E11900"}}>*</span></span>
                     <button type="button" disabled={!f.description.trim()||enhancingBrief} onClick={async()=>{
                       setEnhancingBrief(true);
                       try {
