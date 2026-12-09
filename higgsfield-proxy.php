@@ -71,31 +71,39 @@ if ($mode === 'finalize') {
                 $hex = ($n && $sum / $n < 120) ? 'ffffff' : '2b2b2b'; }
             $col = imagecolorallocate($out, hexdec(substr($hex, 0, 2)), hexdec(substr($hex, 2, 2)), hexdec(substr($hex, 4, 2)));
             $tpos = strtolower((string)($in['text_position'] ?? 'top-left')); $pad = (int)round($W * 0.07);
-            $sizes = [(int)round($W * 0.058), (int)round($W * 0.026)]; $fonts = [$fs, $fsans];
-            // lay out every line first (wrapped), so the whole block can be placed as one unit
-            $block = []; $bh = 0;
-            foreach ($lines as $i => $t) { $sz = $sizes[min($i, 1)]; $f = $fonts[min($i, 1)];
-                if ($i === 1) $t = mb_strtoupper($t);
-                $words = preg_split('/\s+/', $t); $cur = '';
-                foreach ($words as $w) { $try = trim($cur . ' ' . $w); $bb = imagettfbbox($sz, 0, $f, $try);
-                    if ($bb[2] - $bb[0] > $W - 2 * $pad && $cur !== '') { $block[] = [$cur, $sz, $f]; $bh += (int)($sz * 1.3); $cur = $w; } else $cur = $try; }
-                $block[] = [$cur, $sz, $f]; $bh += (int)($sz * 1.3);
-                if ($i === 0 && count($lines) > 1) $bh += (int)($sizes[1] * 0.6);
-            }
-            $top = str_contains($tpos, 'bottom') ? $H - $pad - $bh : $pad;
-            // never overlap the logo: if they share the same edge, move the text block past the logo
-            if (isset($logoBox)) { [$lx0, $ly0, $lw0, $lh0] = $logoBox; $gap = (int)($W * 0.03);
+            // Typography style: font (serif | sans | light | thin), letter-spacing (em), uppercase, small label above or below
+            $fmap = ['serif' => $fs, 'sans' => $fsans, 'light' => $fdir . 'SansLight.otf', 'thin' => $fdir . 'SansThin.otf'];
+            $hf = $fmap[strtolower((string)($in['text_font'] ?? 'serif'))] ?? $fs; if (!is_file($hf)) $hf = $fs;
+            $sf = $fmap[strtolower((string)($in['sub_font'] ?? ($in['text_font'] ?? 'sans')))] ?? $fsans; if (!is_file($sf)) $sf = $fsans;
+            $track = max(0, min(0.6, (float)($in['text_tracking'] ?? 0)));          // headline letter-spacing, share of font size
+            $subTrack = max(0, min(0.8, (float)($in['sub_tracking'] ?? ($track ? 0.35 : 0.04))));
+            $upper = !empty($in['text_uppercase']); $subAbove = strtolower((string)($in['sub_position'] ?? 'below')) === 'above';
+            $hs = (int)round($W * max(0.03, min(0.16, (float)($in['headline_size'] ?? 0.058)))); $ss = (int)round($W * max(0.012, min(0.05, (float)($in['sub_size'] ?? 0.026))));
+            $tw = function ($t, $sz, $f, $tr) { if ($tr <= 0) { $bb = imagettfbbox($sz, 0, $f, $t); return $bb[2] - $bb[0]; }   // measured exactly the way it is drawn
+                $w = 0; $chs = preg_split('//u', $t, -1, PREG_SPLIT_NO_EMPTY); foreach ($chs as $i => $ch) { $bb = imagettfbbox($sz, 0, $f, $ch); $w += ($bb[2] - $bb[0]) + ($i < count($chs) - 1 ? $sz * $tr + ($ch === ' ' ? $sz * 0.28 : 0) : 0); } return $w; };
+            $draw = function ($t, $x, $y, $sz, $f, $tr, $c) use ($out) { if ($tr <= 0) { imagettftext($out, $sz, 0, (int)$x, (int)$y, $c, $f, $t); return; }
+                foreach (preg_split('//u', $t, -1, PREG_SPLIT_NO_EMPTY) as $ch) { imagettftext($out, $sz, 0, (int)$x, (int)$y, $c, $f, $ch); $bb = imagettfbbox($sz, 0, $f, $ch); $x += ($bb[2] - $bb[0]) + $sz * $tr + ($ch === ' ' ? $sz * 0.28 : 0); } };
+            $head = $lines[0]; $sub = $lines[1] ?? '';
+            if ($upper) $head = mb_strtoupper($head); $sub = mb_strtoupper($sub);
+            $wrap = function ($t, $sz, $f, $tr) use ($tw, $W, $pad) { $rows = []; $cur = ''; foreach (preg_split('/\s+/', $t) as $w) { $try = trim($cur . ' ' . $w); if ($tw($try, $sz, $f, $tr) > $W - 2 * $pad && $cur !== '') { $rows[] = $cur; $cur = $w; } else $cur = $try; } $rows[] = $cur; return $rows; };
+            $block = [];
+            $hRows = array_map(fn($r) => [$r, $hs, $hf, $track], $wrap($head, $hs, $hf, $track));
+            $sRows = $sub !== '' ? array_map(fn($r) => [$r, $ss, $sf, $subTrack], $wrap($sub, $ss, $sf, $subTrack)) : [];
+            $block = $subAbove ? array_merge($sRows, [null], $hRows) : array_merge($hRows, $sRows ? [null] : [], $sRows);
+            $bh = 0; foreach ($block as $r) $bh += $r === null ? (int)($hs * 0.45) : (int)($r[1] * 1.15);
+            $top = str_contains($tpos, 'bottom') ? $H - $pad - $bh : (str_contains($tpos, 'middle') ? (int)(($H - $bh) / 2) : $pad);
+            if (isset($logoBox)) { [$lx0, $ly0, $lw0, $lh0] = $logoBox; $gap = (int)($W * 0.04);
                 if ($top < $ly0 + $lh0 + $gap && $top + $bh > $ly0 - $gap) $top = str_contains($tpos, 'bottom') ? $ly0 - $gap - $bh : $ly0 + $lh0 + $gap; }
-            $shadow = imagecolorallocatealpha($out, 0, 0, 0, 95);
-            $y = $top; $prevSz = null;
-            foreach ($block as [$r, $sz, $f]) {
-                if ($prevSz !== null && $sz !== $prevSz) $y += (int)($sizes[1] * 0.6);
-                $y += (int)($sz * 1.0);
-                $bb = imagettfbbox($sz, 0, $f, $r); $tw = $bb[2] - $bb[0];
-                $x = str_contains($tpos, 'right') ? $W - $pad - $tw : (str_contains($tpos, 'center') ? (int)(($W - $tw) / 2) : $pad);
-                if ($hex === 'ffffff') imagettftext($out, $sz, 0, $x + 2, $y + 2, $shadow, $f, $r);   // soft shadow keeps white text readable
-                imagettftext($out, $sz, 0, $x, $y, $col, $f, $r);
-                $y += (int)($sz * 0.3); $prevSz = $sz;
+            $shadow = imagecolorallocatealpha($out, 0, 0, 0, 112);
+            $y = $top;
+            foreach ($block as $r) {
+                if ($r === null) { $y += (int)($hs * 0.45); continue; }
+                [$t, $sz, $f, $tr] = $r; $y += (int)($sz * 1.0);
+                $w0 = $tw($t, $sz, $f, $tr);
+                $x = str_contains($tpos, 'right') ? $W - $pad - $w0 : (str_contains($tpos, 'center') ? (int)(($W - $w0) / 2) : $pad);
+                if ($hex === 'ffffff') $draw($t, $x + 1, $y + 1, $sz, $f, $tr, $shadow);
+                $draw($t, $x, $y, $sz, $f, $tr, $col);
+                $y += (int)($sz * 0.15);
             }
         }
     }
