@@ -889,6 +889,8 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     // Request hasn't even been turned into real, scheduled work yet either
     // (no brief, no plan) — it only starts occupying a real time slot once
     // an AM actually moves it forward to Brief (planning).
+    // Roles without a fixed stage (account managers, directors, team leaders…): their own task that moved on / got finished stays on its due day as done — never hidden.
+    if (!ownedStage && ["published","scheduled","approved","client_approval","design_review","internal_review"].includes(p.stage) && p.due_date && String(p.due_date).slice(0,10) === date) { awaitingIds.add(p.id); return true; }
     if (["published","scheduled","approved","rejected","client_request","on_hold"].includes(p.stage)) return false;
     if (p.due_date) {
       // Deliberately does NOT roll an unfinished past-due task onto TODAY's
