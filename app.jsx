@@ -61383,7 +61383,9 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
             ? await higgsGenerate("video",{prompt:job.spec.prompt,aspect_ratio:job.spec.aspect_ratio||"9:16",duration:job.spec.duration||5},{pollMs:6000,maxPolls:300})
             : await (async()=>{ const _thrRefs=(data.comments||[]).filter(c=>c.post_id===post.id && c.file_url && (/^image\//.test(c.file_type||"")||/\.(jpe?g|png|webp)(\?|$)/i.test(c.file_url)) && !/@ai\.socialflow$/.test(c.author_email||"")).sort((a,b)=>new Date(b.created_date)-new Date(a.created_date)).map(c=>c.file_url).filter(u=>u!==_att).slice(0,2);
               if(_att) _thrRefs.unshift(_att);   // the image attached to THIS comment is always the base
-              const _edit=/\b(same|exact|edit|this (img|image|photo)|attached|fix|correct (the|this)|only (change|correct|fix|replace))\b|نفس|عدل|صحح/i.test(triggerContent||"") && _thrRefs.length>0;
+              // Edit mode only when the user clearly means a PHOTO: they attached one to this comment, or wrote "same/this/exact photo|image|picture".
+              // ("same type", "same style" or "same font" are NOT edit requests — they ask for new visuals in that style.)
+              const _edit = _thrRefs.length>0 && ( !!_att || /\b(same|exact|this|that|attached)\s+(img|image|photo|picture|pic|visual|one)\b|\bedit (this|it|the (photo|image))\b|نفس الصورة|عدل الصورة/i.test(triggerContent||"") );
               const _wantsText=/\btext\b|headline|كلام|نص/i.test(triggerContent||"");
               const _spec={...job.spec, headline: job.spec.headline || (_wantsText ? String(post.text_on_visual||post.title||"").split("\n")[0].slice(0,60) : "")};
               const g=await sfClientImage(job.spec.prompt, post.client_id, post, _spec, _thrRefs, _edit, triggerContent);
