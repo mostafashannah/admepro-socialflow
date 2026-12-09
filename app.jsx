@@ -834,6 +834,8 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
       if (!_hasSnap && p.due_date && p.due_date===date && _hOld.some(h=>h.by && h.by===userEmail)) return true;
     }
     if (!wasOwnerOf(p, userEmail, userRole)) return false;
+    // Account managers etc.: a task whose design/content work is assigned to someone else belongs on that person's lane, not theirs.
+    if (!ownedStage && !p.is_routine && ((p.design_assigned_to && p.design_assigned_to!==userEmail) || (p.content_assigned_to && p.content_assigned_to!==userEmail))) return false;
     // A Calendar Plan parent card isn't a single time-boxed piece of work —
     // it's a container the team edits sub-items inside of (see plan_items),
     // each of which only becomes a real, schedulable Post once it splits
