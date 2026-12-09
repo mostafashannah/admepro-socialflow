@@ -59,7 +59,8 @@ function hf_submit(string $kind, array $in): array {
         [$c2, $d2, $e2] = hf_call('POST', hf_base() . '/' . $em, $eb);
         if ($c2 === 422 && is_array($d2)) { unset($eb['resolution']); [$c2, $d2, $e2] = hf_call('POST', hf_base() . '/' . $em, $eb); }
         if ($c2 < 300 && ($d2['request_id'] ?? $d2['id'] ?? null)) { $code = $c2; $d = $d2; $err = $e2; $model = $em; goto submitted; }
-        error_log('[higgsfield] edit model refused: ' . $c2 . ' ' . json_encode($d2));
+        $editErr = 'HTTP ' . $c2 . ' ' . mb_substr(is_array($d2) ? json_encode($d2) : (string)$e2, 0, 300);
+        error_log('[higgsfield] edit model refused: ' . $editErr);
     }
     [$code, $d, $err] = hf_call('POST', hf_base() . '/' . ltrim($model, '/'), $body);
     submitted:
@@ -76,7 +77,7 @@ function hf_submit(string $kind, array $in): array {
     $rid = $d['request_id'] ?? ($d['id'] ?? null);
     if ($code >= 300 || !$rid) return ['error' => 'Higgsfield refused (HTTP ' . $code . '): ' . (is_array($d) ? json_encode($d) : $err)];
     try { require_once __DIR__ . '/usage-lib.php'; usage_record_higgs($kind, $model); } catch (Throwable $e) {}
-    return ['request_id' => $rid, 'status_url' => $d['status_url'] ?? (hf_base() . '/requests/' . $rid . '/status'), 'model' => $model];
+    return ['request_id' => $rid, 'status_url' => $d['status_url'] ?? (hf_base() . '/requests/' . $rid . '/status'), 'model' => $model, 'edit_error' => $editErr ?? null];
 }
 // Check a job. Returns ['status'=>queued|in_progress|completed|failed, 'url'=>media url when done].
 function hf_status(string $statusUrl): array {
