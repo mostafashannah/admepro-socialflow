@@ -74,6 +74,9 @@ if (!in_array($table, $ALLOWED_TABLES, true)) {
 }
 
 $pdo = authPdo(); // same connection settings as before (auth-lib.php)
+// The app reads every saved timestamp as UTC; the server clock is Cairo time, so new rows' automatic created times
+// (comments, logs…) were 2 hours ahead in the app. Keep this connection on UTC.
+if (!defined('DB_DSN')) { try { $pdo->exec("SET time_zone = '+00:00'"); } catch (Throwable $e) {} }
 
 // Quote a SQL identifier (table/column name) safely.
 function ident($name) {
