@@ -1111,33 +1111,23 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     if (jDay === date) { const jm = jd.getHours()*60+jd.getMinutes(); if (jm > sl.start_mins && jm < sl.end_mins) { sl.start_mins = jm; sl.start_time = minsToAmPm(jm); sl.duration_mins = sl.end_mins-jm; } }
     sl.coworker = true;
   }
-  // No two blocks on one person's lane overlap: fixed blocks (routine, finished, delayed history) stay; each other block
-  // moves to the first free gap at or after its planned start, keeping its length.
+  // Every task stays exactly in its own slot (nothing is pushed to another time). Overlapping blocks are shown
+  // stacked in separate rows by the timeline. Only exact repeats are removed:
+  //  · one block per task per lane (keep the finished / snapshot one),
+  //  · the same routine twice at the same time is shown once,
+  //  · nothing is drawn after the day's end.
   {
-    const fixed = slots.filter(sl => sl.ghost || sl.coworker || (posts.find(pp=>pp.id===sl.post_id)||{}).is_routine);   // coworker time was checked free when they joined   // finished blocks also move so they never overlap
-    const movable = slots.filter(sl => !fixed.includes(sl)).sort((x,y)=>x.start_mins-y.start_mins);
-    // Routine blocks keep their time, but never sit on each other: the same routine twice at the same time is shown once,
-    // and two different routines at the same time go one after the other.
-    const placed = [];
+    const keep = new Map(); const rank = x => (x.snapshot?3:0) + (x.completed_today?2:0);
+    for (const sl of slots) { if (sl.ghost) continue; const prev = keep.get(sl.post_id); if (!prev || rank(sl) > rank(prev)) keep.set(sl.post_id, sl); }
     const seenRoutine = new Set();
-    for (const sl of fixed.filter(x=>!x.ghost).sort((x,y)=>x.start_mins-y.start_mins)) {
-      const t = String((posts.find(pp=>pp.id===sl.post_id)||{}).title||"").trim().toLowerCase();
-      const key = t + "|" + sl.start_mins;
-      if (seenRoutine.has(key)) { sl._dupe = true; continue; } seenRoutine.add(key);
-      const dur = Math.max(1, sl.end_mins - sl.start_mins); let st = sl.start_mins; let g = 0;
-      let hit = placed.find(r => r.a < st+dur && r.b > st);
-      while (hit && g++ < 100) { st = hit.b; hit = placed.find(r => r.a < st+dur && r.b > st); }
-      if (st !== sl.start_mins) { sl.start_mins = st; sl.end_mins = st+dur; sl.start_time = minsToAmPm(st); sl.end_time = minsToAmPm(st+dur); sl.shifted = true; }
-      placed.push({a:sl.start_mins, b:sl.end_mins});
+    for (let i = slots.length-1; i >= 0; i--) {
+      const sl = slots[i];
+      if (!sl.ghost && keep.get(sl.post_id) !== sl) { slots.splice(i,1); continue; }
+      if (sl.start_mins >= WORKING_END*60) { slots.splice(i,1); continue; }
+      if (sl.end_mins > WORKING_END*60) { sl.end_mins = WORKING_END*60; sl.end_time = minsToAmPm(sl.end_mins); sl.duration_mins = sl.end_mins - sl.start_mins; }
     }
-    for (let i = slots.length-1; i >= 0; i--) if (slots[i]._dupe) slots.splice(i,1);
-    for (const sl of movable) {
-      const dur = Math.max(1, sl.end_mins - sl.start_mins); let st = sl.start_mins; let guard = 0;
-      let hit = placed.find(r => r.a < st+dur && r.b > st);
-      while (hit && guard++ < 100) { st = hit.b; hit = placed.find(r => r.a < st+dur && r.b > st); }
-      if (st !== sl.start_mins) { sl.start_mins = st; sl.end_mins = st+dur; sl.start_time = minsToAmPm(st); sl.end_time = minsToAmPm(st+dur); sl.shifted = true; }
-      placed.push({a:sl.start_mins, b:sl.end_mins});
-    }
+    for (let i = 0; i < slots.length; i++) { const sl = slots[i]; const pp = posts.find(x=>x.id===sl.post_id)||{}; if (!pp.is_routine) continue;
+      const key = String(pp.title||"").trim().toLowerCase()+"|"+sl.start_mins; if (seenRoutine.has(key)) { slots.splice(i--,1); } else seenRoutine.add(key); }
   }
   return slots;
 }
