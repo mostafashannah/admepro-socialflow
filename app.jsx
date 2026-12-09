@@ -60920,12 +60920,10 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
     }
     // @Yahia — design-focused reply, same pattern as Sara's.
     if(/@yahia\b/i.test(content) && post) {
-      sfHandToAi(post, "yahia");
       replyCreativeInComment("yahia", post, project, content, user);
     }
     // @Ziad — AI Video Specialist: plans and makes videos for this task.
     if(/@(ziad|زياد)/i.test(content) && post) {
-      sfHandToAi(post, "ziad");
       replyCreativeInComment("ziad", post, project, content, user);
     }
     // @Mai — analytical/account-strategy read, grounded in that client's
