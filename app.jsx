@@ -51815,7 +51815,7 @@ function NbTypingMark({size=28}){
         @keyframes nbtW{0%{transform:scaleX(.25);opacity:.35}40%{transform:scaleX(1);opacity:1}80%,100%{transform:scaleX(.25);opacity:.35}}
         @keyframes nbtD{0%,100%{transform:scale(.4);opacity:.35}40%{transform:scale(1.15);opacity:1}60%{transform:scale(1)}}
       `}</style>
-      <g fill="#000">
+      <g fill="currentColor" style={{color:"var(--text)"}}>
         <rect className="nbt-b" x="8" y="16" width="50" height="17" rx="8.5"/>
         <rect className="nbt-b nbt-b2" x="8" y="41.5" width="66" height="17" rx="8.5"/>
         <rect className="nbt-b nbt-b3" x="8" y="67" width="36" height="17" rx="8.5"/>
