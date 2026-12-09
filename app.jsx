@@ -22462,142 +22462,102 @@ function ProjectDetailPage({project, posts, comments, assets, team, clients, cli
 // her own activity log (no separate storage needed: every run she does is
 // already logged there, tagged [agent:<id>], so this doubles as her "file").
 function AgentProfilePage({agent, avatarUrl, activityLogs=[], onBack}) {
-  const allAgentLogs = (activityLogs||[]).filter(a=>(a.details||"").includes(`[agent:${agent.id}]`))
-    .sort((a,b)=>new Date(b.performed_at)-new Date(a.performed_at));
-  // Pro runs as two separate implementations (in-app vs WhatsApp, see
-  // pro-lib.php) with no shared session — merging their history into one
-  // feed made it look like one agent when it's really two independent
-  // conversation threads. WhatsApp-originated log rows are tagged
-  // [channel:whatsapp]; anything without that tag is the in-app agent.
+  // Everything this agent did, from every source: logged actions, its replies on tasks, and the images/videos it made.
+  const D = window.__sfData||{};
+  const nm = String(agent.name||"").split(/[\s—-]/)[0];
+  const aiEmail = nm.toLowerCase()+"@ai.socialflow";
+  const toDay = v => { const dt = typeof v==="string" && !/[zZ]|[+-]\d\d:?\d\d$/.test(v) && v.includes(" ") ? parseSqlUtc(v) : new Date(v); return dt && !isNaN(dt) ? `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,"0")}-${String(dt.getDate()).padStart(2,"0")}` : null; };
   const isMultiChannel = agent.id === "pro";
   const [channel, setChannel] = useState("app");
-  const logs = !isMultiChannel ? allAgentLogs
-    : channel === "whatsapp" ? allAgentLogs.filter(a=>(a.details||"").includes("[channel:whatsapp]"))
-    : allAgentLogs.filter(a=>!(a.details||"").includes("[channel:whatsapp]"));
-  const byDay = {};
-  // performed_at is a naive "Y-m-d H:i:s" UTC string from MySQL — must go
-  // through parseSqlUtc (not a raw slice/new Date) or every timestamp here
-  // is off by the server/viewer UTC offset, same bug class fixed via
-  // fmtDateTime elsewhere in the app.
-  logs.forEach(l=>{ const dt=parseSqlUtc(l.performed_at); if(dt) { const d=`${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,"0")}-${String(dt.getDate()).padStart(2,"0")}`; byDay[d]=(byDay[d]||0)+1; } });
-  const days = Object.entries(byDay).sort((a,b)=>a[0]<b[0]?1:-1); // newest first
-  const peakDay = Object.entries(byDay).sort((a,b)=>b[1]-a[1])[0];
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;
-  const todayCount = byDay[today]||0;
-  const activeDaysCount = days.length;
-  const avgPerActiveDay = activeDaysCount ? (logs.length/activeDaysCount).toFixed(1) : "0";
-  const errorCount = logs.filter(l=>l.status==="error").length;
+  const allLogs = (activityLogs||[]).filter(a=>(a.details||"").includes(`[agent:${agent.id}]`));
+  const logs = !isMultiChannel ? allLogs : channel==="whatsapp" ? allLogs.filter(a=>(a.details||"").includes("[channel:whatsapp]")) : allLogs.filter(a=>!(a.details||"").includes("[channel:whatsapp]"));
+  const replies = (D.comments||[]).filter(c=>String(c.author_email||"").toLowerCase()===aiEmail || (c.type==="ai_reply" && c.author_name===nm));
+  const postsById = Object.fromEntries((D.posts||[]).map(p=>[p.id,p]));
+  const pj = v => Array.isArray(v)?v:(()=>{ try{ return JSON.parse(v||"[]"); }catch(_){ return []; } })();
+  const media = []; (D.posts||[]).forEach(p=>pj(p.design_assets).forEach(a=>{ if(a && (a.by===nm || new RegExp("^"+nm+"\\b","i").test(String(a.name||"")))) media.push({...a, post:p}); }));
+  media.sort((a,b)=>String(b.uploaded_at||"").localeCompare(String(a.uploaded_at||"")));
+  const images = media.filter(m=>!/video/.test(m.type||"")), videos = media.filter(m=>/video/.test(m.type||""));
+  const taskIds = new Set([...replies.map(r=>r.post_id), ...media.map(m=>m.post.id)].filter(Boolean));
+  const clientNames = new Set([...taskIds].map(id=>postsById[id]?.client_name).filter(Boolean));
+  // one timeline of events
+  const events = [
+    ...logs.map(l=>({at:l.performed_at, day:toDay(l.performed_at), kind:l.status==="error"?"Error":"Action", text:l.action+(l.details?": "+String(l.details).replace(/\[(agent|channel):[^\]]*\]/g,"").trim():""), err:l.status==="error"})),
+    ...replies.map(r=>({at:r.created_date||r.created_at, day:toDay(r.created_date||r.created_at), kind:"Reply", text:String(r.content||"").slice(0,220), post:postsById[r.post_id]})),
+    ...media.map(m=>({at:m.uploaded_at, day:toDay(m.uploaded_at), kind:/video/.test(m.type||"")?"Video":"Image", text:m.name||"", post:m.post, url:m.url})),
+  ].filter(e=>e.day).sort((a,b)=>String(b.day+b.at).localeCompare(String(a.day+a.at)));
+  const byDay = {}; events.forEach(e=>{ byDay[e.day]=(byDay[e.day]||0)+1; });
+  const days = Object.entries(byDay).sort((a,b)=>a[0]<b[0]?1:-1);
+  const now = new Date(); const today = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;
+  const [chartPeriod, setChartPeriod] = useState("month");
+  const [tab, setTab] = useState("all");
   const [showPhoto, setShowPhoto] = useState(false);
-  const [chartPeriod, setChartPeriod] = useState("week"); // week | month | 90d | custom
-  const [customFrom, setCustomFrom] = useState("");
-  const [customTo, setCustomTo] = useState("");
-  const periodDaysCount = {week:7, month:30, "90d":90}[chartPeriod];
-  const chartDays = chartPeriod==="custom"
-    ? (customFrom||customTo ? days.filter(([d])=>(!customFrom||d>=customFrom)&&(!customTo||d<=customTo)) : days.slice(0,30))
-    : days.slice(0,periodDaysCount);
-  const maxDayCount = Math.max(1, ...chartDays.map(([,c])=>c));
-
+  const [viewUrl, setViewUrl] = useState(null);
+  const nDays = {week:7, month:30, "90d":90}[chartPeriod];
+  const chartDays = []; for(let i=nDays-1;i>=0;i--){ const d=new Date(now); d.setDate(d.getDate()-i); const k=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; chartDays.push([k, byDay[k]||0]); }
+  const maxDay = Math.max(1, ...chartDays.map(([,c])=>c));
+  const card = {background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:18};
+  const kpi = (label, val, sub) => <div style={{...card,padding:"14px 16px",flex:"1 1 130px",minWidth:120}}><p style={{fontSize:11,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.05em",margin:0}}>{label}</p><p style={{fontSize:26,fontWeight:800,margin:"6px 0 0",letterSpacing:"-0.02em"}}>{val}</p>{sub&&<p style={{fontSize:11,color:"var(--text3)",margin:"2px 0 0"}}>{sub}</p>}</div>;
+  const pill = (on, label, click) => <button key={label} onClick={click} style={{height:30,padding:"0 12px",borderRadius:99,border:"1px solid "+(on?"var(--text)":"var(--border)"),background:on?"var(--text)":"transparent",color:on?"var(--bg)":"var(--text2)",fontSize:12,fontWeight:600,cursor:"pointer"}}>{label}</button>;
+  const shown = tab==="all" ? events : events.filter(e=>tab==="replies"?e.kind==="Reply":tab==="media"?(e.kind==="Image"||e.kind==="Video"):e.kind==="Action"||e.kind==="Error");
   return (
-    <div style={{display:"flex",flexDirection:"column",gap:20,maxWidth:900}} className="fade-in">
-      <button onClick={onBack} style={{display:"flex",alignItems:"center",gap:6,fontSize:13,fontWeight:700,color:"var(--text2)",alignSelf:"flex-start"}}>
-        <Ico d={Icons.chevL} size={15} stroke="var(--text2)"/> Team
-      </button>
-
-      <div style={{display:"flex",alignItems:"center",gap:14}}>
-        <div onClick={()=>avatarUrl&&setShowPhoto(true)} style={{width:56,height:56,borderRadius:"50%",background:agent.color,display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontWeight:700,fontSize:20,flexShrink:0,overflow:"hidden",cursor:avatarUrl?"zoom-in":"default"}}>
-          {avatarUrl?<img src={avatarUrl} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:agent.name[0]}
+    <div style={{display:"flex",flexDirection:"column",gap:18,width:"100%"}} className="fade-in">
+      <button onClick={onBack} style={{display:"flex",alignItems:"center",gap:6,fontSize:13,fontWeight:700,color:"var(--text2)",alignSelf:"flex-start"}}><Ico d={Icons.chevL} size={15} stroke="var(--text2)"/> Team</button>
+      <div style={{...card,display:"flex",alignItems:"center",gap:18,flexWrap:"wrap",padding:22}}>
+        <div onClick={()=>avatarUrl&&setShowPhoto(true)} style={{width:76,height:76,borderRadius:"50%",background:"var(--surface2)",overflow:"hidden",flexShrink:0,cursor:avatarUrl?"zoom-in":"default",display:"flex",alignItems:"center",justifyContent:"center",fontSize:28,fontWeight:800}}>
+          {avatarUrl?<img src={avatarUrl} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:nm[0]}
         </div>
-        {showPhoto&&<ImageLightbox url={avatarUrl} alt={agent.name} onClose={()=>setShowPhoto(false)}/>}
-        <div>
-          <p style={{fontWeight:800,fontSize:20,fontFamily:"'Montserrat',sans-serif"}}>{agent.name}</p>
-          <p style={{fontSize:13,color:"var(--text3)"}}>{agent.description}</p>
+        <div style={{flex:1,minWidth:240}}>
+          <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}><p className="nb-keep" style={{fontWeight:800,fontSize:24,margin:0,letterSpacing:"-0.02em"}}>{agent.name}</p><span style={{fontSize:11,fontWeight:700,padding:"3px 10px",borderRadius:99,border:"1px solid var(--border2)",color:"var(--text2)"}}>AI team member</span></div>
+          <p style={{fontSize:13.5,color:"var(--text2)",margin:"6px 0 0",lineHeight:1.55}}>{agent.description||agent.desc||""}</p>
+          {clientNames.size>0&&<p style={{fontSize:12,color:"var(--text3)",margin:"8px 0 0"}}>Worked on: {[...clientNames].slice(0,8).join(" · ")}{clientNames.size>8?` +${clientNames.size-8}`:""}</p>}
         </div>
-        <span style={{marginLeft:"auto",background:agent.color+"22",color:agent.color,borderRadius:6,padding:"4px 12px",fontSize:11,fontWeight:700,flexShrink:0}}>AI Team Member</span>
       </div>
-
-      {isMultiChannel&&(
-        <div style={{display:"flex",gap:3,background:"var(--surface2)",padding:4,borderRadius:"var(--rs)",border:"1px solid var(--border2)",alignSelf:"flex-start"}}>
-          {[["app","App"],["whatsapp","WhatsApp"]].map(([k,l])=>(
-            <button key={k} onClick={()=>setChannel(k)} style={{padding:"7px 18px",borderRadius:"var(--rxs)",fontSize:12,fontWeight:700,background:channel===k?agent.color:"none",color:channel===k?"#fff":"var(--text2)"}}>
-              {l} ({allAgentLogs.filter(a=>k==="whatsapp"?(a.details||"").includes("[channel:whatsapp]"):!(a.details||"").includes("[channel:whatsapp]")).length})
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(120px,1fr))",gap:10}}>
-        {[
-          {label:"Total Actions",value:logs.length,color:agent.color},
-          {label:"Today",value:todayCount,color:"#10b981"},
-          {label:"Active Days",value:activeDaysCount,color:"#3b82f6"},
-          {label:"Avg / Active Day",value:avgPerActiveDay,color:"#f59e0b"},
-          {label:"Peak Day",value:peakDay?`${peakDay[1]} on ${fmtDate(peakDay[0])}`:"—",color:"#8b5cf6",wide:true},
-          {label:"Errors",value:errorCount,color:errorCount?"#ef4444":"var(--text3)"},
-        ].map(s=>(
-          <div key={s.label} style={{padding:14,background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",gridColumn:s.wide?"span 2":undefined}}>
-            <p style={{fontSize:10,color:"var(--text3)",fontWeight:700,textTransform:"uppercase",letterSpacing:"0.05em"}}>{s.label}</p>
-            <p style={{fontSize:s.wide?16:20,fontWeight:800,color:s.color,marginTop:2}}>{s.value}</p>
-          </div>
-        ))}
+      {isMultiChannel&&<div style={{display:"flex",gap:8}}>{pill(channel==="app","In app",()=>setChannel("app"))}{pill(channel==="whatsapp","WhatsApp",()=>setChannel("whatsapp"))}</div>}
+      <div style={{display:"flex",gap:12,flexWrap:"wrap"}}>
+        {kpi("Today", byDay[today]||0, "things done")}
+        {kpi("Tasks helped", taskIds.size, `${clientNames.size} client${clientNames.size===1?"":"s"}`)}
+        {kpi("Replies", replies.length, "on tasks")}
+        {kpi("Images", images.length)}
+        {kpi("Videos", videos.length)}
+        {kpi("Actions", logs.length, logs.filter(l=>l.status==="error").length?`${logs.filter(l=>l.status==="error").length} errors`:"no errors")}
       </div>
-
-      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:16}}>
-        <div style={{display:"flex",alignItems:"center",flexWrap:"wrap",gap:8,marginBottom:10}}>
-          <p style={{fontSize:12,fontWeight:700,color:"var(--text3)",marginRight:"auto"}}>Actions per day ({chartDays.length} shown)</p>
-          {[["week","Week"],["month","Month"],["90d","90 Days"],["custom","Custom"]].map(([key,label])=>(
-            <button key={key} onClick={()=>setChartPeriod(key)} style={{
-              padding:"4px 11px",borderRadius:99,fontSize:11,fontWeight:700,cursor:"pointer",
-              border:`1px solid ${chartPeriod===key?agent.color:"var(--border2)"}`,
-              background:chartPeriod===key?agent.color+"22":"transparent",
-              color:chartPeriod===key?agent.color:"var(--text3)",
-            }}>{label}</button>
-          ))}
-          {chartPeriod==="custom" && (
-            <>
-              <input type="date" value={customFrom} onChange={e=>setCustomFrom(e.target.value)} style={{...inputSt,padding:"4px 8px",fontSize:11,width:130}}/>
-              <span style={{fontSize:11,color:"var(--text3)"}}>to</span>
-              <input type="date" value={customTo} onChange={e=>setCustomTo(e.target.value)} style={{...inputSt,padding:"4px 8px",fontSize:11,width:130}}/>
-            </>
-          )}
+      <div style={card}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap",marginBottom:14}}>
+          <p style={{fontWeight:700,fontSize:15,margin:0}}>Activity</p>
+          <div style={{display:"flex",gap:6}}>{pill(chartPeriod==="week","Week",()=>setChartPeriod("week"))}{pill(chartPeriod==="month","Month",()=>setChartPeriod("month"))}{pill(chartPeriod==="90d","90 days",()=>setChartPeriod("90d"))}</div>
         </div>
-        {chartDays.length===0 ? (
-          <p style={{fontSize:12,color:"var(--text3)",textAlign:"center",padding:16}}>No activity in this period.</p>
-        ) : (
-          <div style={{display:"flex",flexDirection:"column",gap:6,maxHeight:360,overflowY:"auto"}}>
-            {[...chartDays].reverse().map(([day,count])=>(
-              <div key={day} style={{display:"flex",alignItems:"center",gap:8}}>
-                <span style={{fontSize:11,color:"var(--text3)",width:70,flexShrink:0}}>{fmtDate(day)}</span>
-                <div style={{flex:1,height:16,background:"var(--surface2)",borderRadius:4,overflow:"hidden"}}>
-                  <div style={{width:`${(count/maxDayCount)*100}%`,height:"100%",background:day===peakDay?.[0]?agent.color:agent.color+"88",borderRadius:4}}/>
-                </div>
-                <span style={{fontSize:12,fontWeight:700,width:20,textAlign:"right",flexShrink:0}}>{count}</span>
-              </div>
-            ))}
-          </div>
-        )}
+        <div style={{display:"flex",alignItems:"flex-end",gap:chartPeriod==="90d"?1:3,height:110}}>
+          {chartDays.map(([d,c])=><div key={d} title={`${d}: ${c}`} style={{flex:1,height:`${Math.max(c?8:2,(c/maxDay)*100)}%`,background:c?"var(--text)":"var(--surface2)",borderRadius:3,opacity:d===today?1:0.75}}/>)}
+        </div>
+        <div style={{display:"flex",justifyContent:"space-between",fontSize:11,color:"var(--text3)",marginTop:6}}><span>{chartDays[0]?.[0]}</span><span>Today</span></div>
       </div>
-
-      <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:16}}>
-        <p style={{fontSize:12,fontWeight:700,color:"var(--text3)",marginBottom:10}}>Full History ({logs.length} logged actions)</p>
-        <div style={{display:"flex",flexDirection:"column",gap:6,maxHeight:480,overflowY:"auto"}}>
-          {logs.length===0&&<p style={{fontSize:13,color:"var(--text3)",textAlign:"center",padding:20}}>No activity logged yet.</p>}
-          {logs.map((a,i)=>{
-            const timing = parseAgentRunTiming(a.details);
-            const durMins = timing ? (timing.end-timing.start)/60000 : null;
-            const durLabel = durMins==null ? "" : durMins<1 ? ` · ${Math.round(durMins*60)}s` : ` · ${durMins.toFixed(1)}m`;
-            return (
-            <div key={a.id||i} style={{display:"flex",gap:8,alignItems:"flex-start",padding:"8px 10px",background:"var(--surface2)",borderRadius:8,border:"1px solid var(--border)"}}>
-              <div style={{width:7,height:7,borderRadius:"50%",background:a.status==="error"?"#ef4444":"#10b981",marginTop:4,flexShrink:0}}/>
-              <div style={{minWidth:0,flex:1}}>
-                <p style={{fontSize:12,fontWeight:600}}>{a.action}</p>
-                <p style={{fontSize:10.5,color:"var(--text3)",marginTop:1}}>{parseSqlUtc(a.performed_at)?.toLocaleString()}{durLabel}{a.error_message?` — ${a.error_message.slice(0,150)}`:""}</p>
-              </div>
+      {media.length>0&&<div style={card}>
+        <p style={{fontWeight:700,fontSize:15,margin:"0 0 12px"}}>What {nm} made ({media.length})</p>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,150px),1fr))",gap:10}}>
+          {media.slice(0,24).map((m,i)=><div key={i} onClick={()=>setViewUrl(m.url)} style={{cursor:"zoom-in",borderRadius:10,overflow:"hidden",border:"1px solid var(--border)",background:"var(--surface2)"}}>
+            {/video/.test(m.type||"")?<video src={m.url+"#t=0.1"} muted playsInline preload="metadata" style={{width:"100%",aspectRatio:"4/5",objectFit:"cover",display:"block"}}/>:<img src={m.url} alt="" loading="lazy" style={{width:"100%",aspectRatio:"4/5",objectFit:"cover",display:"block"}}/>}
+            <p style={{fontSize:11,color:"var(--text3)",margin:0,padding:"6px 8px",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{m.post?.title||""}</p>
+          </div>)}
+        </div>
+      </div>}
+      <AgentMemoryPanel agentName={nm}/>
+      <div style={card}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap",marginBottom:12}}>
+          <p style={{fontWeight:700,fontSize:15,margin:0}}>Full history ({events.length})</p>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{pill(tab==="all","All",()=>setTab("all"))}{pill(tab==="replies","Replies",()=>setTab("replies"))}{pill(tab==="media","Images & videos",()=>setTab("media"))}{pill(tab==="actions","Actions",()=>setTab("actions"))}</div>
+        </div>
+        {!shown.length?<p style={{fontSize:13,color:"var(--text3)",textAlign:"center",padding:24}}>Nothing yet. Mention @{nm} on a task{agent.id==="pro"?"":" or ask Pro to bring them in"} and everything they do shows up here.</p>:
+          <div style={{display:"flex",flexDirection:"column"}}>{shown.slice(0,150).map((e,i)=><div key={i} style={{display:"flex",gap:12,padding:"10px 0",borderTop:i?"1px solid var(--border)":"none",alignItems:"flex-start"}}>
+            <span style={{fontSize:10.5,fontWeight:700,padding:"2px 8px",borderRadius:99,background:e.err?"#E1190018":"var(--surface2)",color:e.err?"#E11900":"var(--text2)",flexShrink:0,minWidth:52,textAlign:"center"}}>{e.kind}</span>
+            <div style={{flex:1,minWidth:0}}>
+              {e.post&&<p onClick={()=>{ window.location.href=sfLink("task", e.post.id); }} style={{fontSize:12.5,fontWeight:700,margin:"0 0 2px",cursor:"pointer"}}>{e.post.title}{e.post.client_name?<span style={{fontWeight:500,color:"var(--text3)"}}> · {e.post.client_name}</span>:null}</p>}
+              <p style={{fontSize:12.5,color:"var(--text2)",margin:0,lineHeight:1.5,overflow:"hidden",display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical"}}>{e.text}</p>
             </div>
-            );
-          })}
-        </div>
+            <span style={{fontSize:11,color:"var(--text3)",whiteSpace:"nowrap"}}>{e.day}</span>
+          </div>)}</div>}
       </div>
+      {showPhoto&&avatarUrl&&<ImageLightbox url={avatarUrl} onClose={()=>setShowPhoto(false)}/>}
+      {viewUrl&&<ImageLightbox url={viewUrl} onClose={()=>setViewUrl(null)}/>}
     </div>
   );
 }
