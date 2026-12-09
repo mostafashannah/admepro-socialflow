@@ -61380,7 +61380,17 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
         sfAiStatus(post.id, _nm, `making ${job.kind} ${ix+1} of ${lim.length} on Higgsfield…`);
         try{
           const url=job.kind==="video"
-            ? await higgsGenerate("video",{prompt:job.spec.prompt,aspect_ratio:job.spec.aspect_ratio||"9:16",duration:job.spec.duration||5},{pollMs:6000,maxPolls:300})
+            ? await (async()=>{
+                // Start the clip from a REAL image so the product is right: attached photo > Yahia's latest design on this task naming the product > the product photo.
+                const abs=u=>!u?"":/^https?:/i.test(u)?u:window.location.origin+(u.startsWith("/")?"":"/")+u;
+                const kit=sfClientKit(post.client_id); const low=String(job.spec.prompt+" "+triggerContent).toLowerCase();
+                const prod=kit.products.find(p=>p.name && low.includes(String(p.name).toLowerCase().replace(/^the\s+/,"")));
+                const pj=v=>Array.isArray(v)?v:(()=>{try{return JSON.parse(v||"[]")}catch(_){return []}})();
+                const yah=pj(((data.posts||[]).find(p=>p.id===post.id)||post).design_assets).filter(a=>a&&a.by==="Yahia"&&!/video/.test(a.type||"")&&(!prod||String(a.ai_prompt||"").toLowerCase().includes(String(prod.name).toLowerCase().replace(/^the\s+/,"")))).slice(-1)[0];
+                const start=_att||job.spec.image_url||yah?.url||prod?.url||"";
+                const v=await higgsGenerate("video",{prompt:job.spec.prompt,aspect_ratio:job.spec.aspect_ratio||"9:16",duration:job.spec.duration||5,image_url:start?abs(start):undefined},{pollMs:6000,maxPolls:300});
+                say(window.__sfLastHiggsRef?`Clip ${ix+1} was animated from ${_att?"your attached image":yah?"Yahia's design":"the real product photo of "+prod.name}, so the product stays accurate.`:start?`Couldn't start the clip from the real image (${window.__sfLastHiggsEditErr||"no image-to-video model"}) — it's drawn from the description.`:`No product photo matched this clip, so it's drawn from the description.`);
+                return v; })()
             : await (async()=>{ const _thrRefs=(data.comments||[]).filter(c=>c.post_id===post.id && c.file_url && (/^image\//.test(c.file_type||"")||/\.(jpe?g|png|webp)(\?|$)/i.test(c.file_url)) && !/@ai\.socialflow$/.test(c.author_email||"")).sort((a,b)=>new Date(b.created_date)-new Date(a.created_date)).map(c=>c.file_url).filter(u=>u!==_att).slice(0,2);
               if(_att) _thrRefs.unshift(_att);   // the image attached to THIS comment is always the base
               // Edit mode only when the user clearly means a PHOTO: they attached one to this comment, or wrote "same/this/exact photo|image|picture".

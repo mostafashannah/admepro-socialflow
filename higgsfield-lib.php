@@ -75,6 +75,24 @@ function hf_submit(string $kind, array $in): array {
         $editErr = ($em ?? '') . ' → HTTP ' . $c2 . ' ' . mb_substr(is_array($d2) ? json_encode($d2) : (string)$e2, 0, 300);
         error_log('[higgsfield] edit model refused: ' . $editErr);
     }
+    // Video from a real image (product photo / approved design): try the known image-to-video models (404s cost nothing),
+    // remember the one that works; if none does, fall back to text-to-video below.
+    if ($kind === 'video' && $img !== '' && !(defined('HIGGSFIELD_I2V_MODEL') && HIGGSFIELD_I2V_MODEL)) {
+        $memo = sys_get_temp_dir() . '/sf_hf_i2v_model.txt';
+        $cands = array_values(array_unique(array_filter([trim((string)@file_get_contents($memo)),
+            'bytedance/seedance-2.5/image-to-video', 'bytedance/seedance/v2.5/image-to-video', 'bytedance/seedance/v2/image-to-video', 'bytedance/seedance-2.0/image-to-video',
+            'bytedance/seedance/v1/pro/image-to-video', 'kling-video/v2.1/pro/image-to-video', 'higgsfield-ai/dop/standard'])));
+        $vb = $body; unset($vb['image_url']);
+        $vb['prompt'] = 'Animate this exact image: keep the product exactly as shown (shape, stones, metal), only add natural camera and subject motion. ' . $vb['prompt'];
+        foreach ($cands as $vm) {
+            [$c2, $d2, $e2] = hf_call('POST', hf_base() . '/' . $vm, $vb + ['image_url' => $img]);
+            if ($c2 === 422) [$c2, $d2, $e2] = hf_call('POST', hf_base() . '/' . $vm, $vb + ['input_image' => $img]);
+            if ($c2 < 300 && ($d2['request_id'] ?? $d2['id'] ?? null)) { @file_put_contents($memo, $vm); $code = $c2; $d = $d2; $err = $e2; $model = $vm; $usedRef = true; goto submitted; }
+            if ($c2 !== 404) { $editErr = "$vm → HTTP $c2 " . mb_substr(is_array($d2) ? json_encode($d2) : (string)$e2, 0, 300); break; }
+            $editErr = "$vm → HTTP 404 (no image-to-video model found)";
+        }
+        unset($body['image_url']);
+    }
     [$code, $d, $err] = hf_call('POST', hf_base() . '/' . ltrim($model, '/'), $body);
     submitted:
     // Image model id not found → try the other known Higgsfield image models (a 404 costs nothing) and remember the one that works.
