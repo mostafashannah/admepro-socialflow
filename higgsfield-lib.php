@@ -55,14 +55,14 @@ function hf_submit(string $kind, array $in): array {
     $refs = array_values(array_filter(array_map('strval', (array)($in['image_urls'] ?? [])), fn($u) => preg_match('#^https://#i', $u)));
     if ($kind !== 'video' && $refs) {
         $memo = sys_get_temp_dir() . '/sf_hf_edit_model.txt';
-        $cands = array_values(array_unique(array_filter([defined('HIGGSFIELD_IMAGE_EDIT_MODEL') ? HIGGSFIELD_IMAGE_EDIT_MODEL : '', trim((string)@file_get_contents($memo)),
+        $cands = array_values(array_unique(array_filter([defined('HIGGSFIELD_IMAGE_EDIT_MODEL') ? HIGGSFIELD_IMAGE_EDIT_MODEL : '', 'bytedance/seedream/v5.0/pro/edit', trim((string)@file_get_contents($memo)),
             'bytedance/seedream/v5.0/pro/edit', 'bytedance/seedream/v5.0/pro/image-to-image', 'bytedance/seedream/v5.0/edit', 'bytedance/seedream/v4.5/pro/edit', 'xai/grok-imagine/v2.0/edit', 'xai/grok-imagine/v2.0/image-to-image',
             'bytedance/seedream/v4.5/edit', 'bytedance/seedream/v4/edit', 'bytedance/seedream/v4.5/image-to-image', 'google/nano-banana-pro/edit', 'google/nano-banana/edit',
             'flux-pro/kontext/max/image-to-image', 'flux-pro/kontext/image-to-image', 'black-forest-labs/flux-kontext/edit', 'openai/gpt-image/edit'])));
-        $ptxt = 'Use the exact product from the reference photo, unchanged (same shape, stones, metal colour, proportions). ' . $body['prompt'];
+        $ptxt = 'Keep the jewellery/product from the reference image exactly as it is — same shape, stone cut and colour, metal colour, proportions and details; do not redesign it. Place it in this scene: ' . $body['prompt'];
         $c2 = 0; $d2 = null; $e2 = '';
         foreach ($cands as $em) {
-            $eb = ['prompt' => $ptxt, 'image_urls' => array_slice($refs, 0, 3), 'aspect_ratio' => $body['aspect_ratio']];
+            $eb = ['prompt' => $ptxt, 'image_urls' => array_slice($refs, 0, 3), 'aspect_ratio' => $body['aspect_ratio'], 'resolution' => '2k'];   // Seedream 5.0 Pro Edit (Higgsfield docs)
             [$c2, $d2, $e2] = hf_call('POST', hf_base() . '/' . $em, $eb);
             if ($c2 === 422) { $eb2 = ['prompt' => $ptxt, 'input_images' => array_slice($refs, 0, 3), 'aspect_ratio' => $body['aspect_ratio']]; [$c3, $d3, $e3] = hf_call('POST', hf_base() . '/' . $em, $eb2); if ($c3 < 300) [$c2, $d2, $e2] = [$c3, $d3, $e3]; }
             if ($c2 < 300 && ($d2['request_id'] ?? $d2['id'] ?? null)) { @file_put_contents($memo, $em); $usedRef = true; $code = $c2; $d = $d2; $err = $e2; $model = $em; goto submitted; }
