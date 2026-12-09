@@ -39405,8 +39405,14 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
   const [reason, setReason] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
 
+  // A day with a clock-in is never an absence (old imports sometimes stored it that way).
+  const attStatus = a => (String(a.status||"").toLowerCase()==="absent" && a.check_in) ? "present" : String(a.status||"").toLowerCase();
   const myAttendance = (attendanceRecords||[]).filter(a=>a.team_member_id===member.id || a.member_name===member.name)
-    .sort((a,b)=>new Date(b.work_date)-new Date(a.work_date)).slice(0,30);
+    .sort((a,b)=>new Date(b.work_date)-new Date(a.work_date));
+  const attMonths = (()=>{ const m=new Map(); myAttendance.forEach(a=>{ const k=String(a.work_date).slice(0,7); if(!m.has(k)) m.set(k,[]); m.get(k).push(a); }); return [...m.entries()].slice(0,12); })();
+  const [openMonth, setOpenMonth] = React.useState(null);
+  const toMin = t => { const x=String(t||"").match(/^(\d{1,2}):(\d{2})/); return x?(+x[1])*60+(+x[2]):null; };
+  const hhmm = n => n==null?"—":`${String(Math.floor(n/60)).padStart(2,"0")}:${String(Math.round(n%60)).padStart(2,"0")}`;
   const myRequests = (leaveRequests||[]).filter(r=>r.team_member_id===member.id)
     .sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
 
@@ -39501,35 +39507,46 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
         )}
       </div>
 
-      {/* Attendance history */}
+      {/* Attendance — one block per month, newest first, each with its own summary */}
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:24,display:"flex",flexDirection:"column",gap:12}}>
         <p style={{fontSize:11,fontWeight:800,color:"var(--accent)",letterSpacing:"0.08em",textTransform:"uppercase"}}>Attendance</p>
-        {myAttendance.length===0?(
-          <p style={{fontSize:13,color:"var(--text2)"}}>No attendance records yet.</p>
-        ):(
-          <div style={{overflowX:"auto"}}>
-            <table style={{width:"100%",borderCollapse:"collapse",minWidth:420}}>
-              <thead>
-                <tr>
-                  <th style={{textAlign:"left",padding:"6px 10px",fontSize:11,color:"var(--text3)",borderBottom:"1px solid var(--border)"}}>Date</th>
-                  <th style={{textAlign:"left",padding:"6px 10px",fontSize:11,color:"var(--text3)",borderBottom:"1px solid var(--border)"}}>Check In</th>
-                  <th style={{textAlign:"left",padding:"6px 10px",fontSize:11,color:"var(--text3)",borderBottom:"1px solid var(--border)"}}>Check Out</th>
-                  <th style={{textAlign:"left",padding:"6px 10px",fontSize:11,color:"var(--text3)",borderBottom:"1px solid var(--border)"}}>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {myAttendance.map(a=>(
-                  <tr key={a.id}>
-                    <td style={{padding:"6px 10px",fontSize:12,borderBottom:"1px solid var(--border)"}}>{a.work_date}</td>
-                    <td style={{padding:"6px 10px",fontSize:12,borderBottom:"1px solid var(--border)"}}>{a.check_in||"—"}</td>
-                    <td style={{padding:"6px 10px",fontSize:12,borderBottom:"1px solid var(--border)"}}>{a.check_out||"—"}</td>
-                    <td style={{padding:"6px 10px",fontSize:12,borderBottom:"1px solid var(--border)",textTransform:"capitalize"}}>{a.status||"—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        {!attMonths.length&&<p style={{fontSize:13,color:"var(--text2)"}}>No attendance records yet.</p>}
+        {attMonths.map(([mk,rows],mi)=>{
+          const st=rows.map(attStatus); const c=k=>st.filter(x=>x===k).length;
+          const ins=rows.map(r=>toMin(r.check_in)).filter(x=>x!=null);
+          const worked=rows.map(r=>{ const i=toMin(r.check_in), o=toMin(r.check_out); return i!=null&&o!=null&&o>i?o-i:null; }).filter(x=>x!=null);
+          const avgIn=ins.length?ins.reduce((x,y)=>x+y,0)/ins.length:null, avgH=worked.length?worked.reduce((x,y)=>x+y,0)/worked.length/60:null;
+          const missingOut=rows.filter(r=>r.check_in&&!r.check_out).length;
+          const isOpen=openMonth===null?mi===0:openMonth===mk;
+          const label=new Date(mk+"-15").toLocaleDateString("en-GB",{month:"long",year:"numeric"});
+          const stat=(l,v,col)=><div style={{padding:"8px 12px",borderRadius:"var(--rs)",background:"var(--surface2)",minWidth:92}}><div style={{fontSize:11,color:"var(--text3)"}}>{l}</div><div style={{fontSize:16,fontWeight:700,color:col||"var(--text)"}}>{v}</div></div>;
+          return <div key={mk} style={{border:"1px solid var(--border)",borderRadius:"var(--r)",overflow:"hidden"}}>
+            <button onClick={()=>setOpenMonth(isOpen?"__none":mk)} style={{width:"100%",display:"flex",alignItems:"center",gap:12,padding:"14px 16px",background:"var(--surface)",border:"none",cursor:"pointer",color:"var(--text)",textAlign:"left",flexWrap:"wrap"}}>
+              <span style={{fontSize:15,fontWeight:700,flex:"1 1 160px"}}>{label}</span>
+              <span style={{fontSize:12.5,color:"var(--text2)"}}>{c("present")+c("late")} present · {c("absent")} absent{c("wfh")?` · ${c("wfh")} WFH`:""}{c("leave")?` · ${c("leave")} leave`:""}</span>
+              <span style={{fontSize:12,color:"var(--text3)"}}>{isOpen?"Hide":"Show"}</span>
+            </button>
+            {isOpen&&<div style={{padding:"0 16px 16px",display:"flex",flexDirection:"column",gap:12}}>
+              <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+                {stat("Present",c("present")+c("late"),"#05944F")}{stat("Absent",c("absent"),c("absent")?"#E11900":undefined)}{stat("WFH",c("wfh"))}{stat("Leave",c("leave"))}
+                {stat("Avg check-in",hhmm(avgIn))}{stat("Avg hours/day",avgH==null?"—":avgH.toFixed(1))}{missingOut?stat("No check-out",missingOut,"#B7791F"):null}
+              </div>
+              <div style={{overflowX:"auto"}}>
+                <table style={{width:"100%",borderCollapse:"collapse",minWidth:420}}>
+                  <thead><tr>{["Date","Check in","Check out","Hours","Status"].map(h=><th key={h} style={{textAlign:"left",padding:"6px 10px",fontSize:11,color:"var(--text3)",borderBottom:"1px solid var(--border)"}}>{h}</th>)}</tr></thead>
+                  <tbody>{rows.map(a=>{ const s2=attStatus(a); const i=toMin(a.check_in), o=toMin(a.check_out);
+                    const col=s2==="absent"?"#E11900":s2==="present"||s2==="late"?"#05944F":"var(--text2)";
+                    return <tr key={a.id}>
+                      <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}}>{new Date(a.work_date+"T12:00").toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"})}</td>
+                      <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}}>{a.check_in?String(a.check_in).slice(0,5):"—"}</td>
+                      <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}}>{a.check_out?String(a.check_out).slice(0,5):"—"}</td>
+                      <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}}>{i!=null&&o!=null&&o>i?((o-i)/60).toFixed(1):"—"}</td>
+                      <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)",fontWeight:600,color:col,textTransform:s2==="wfh"?"uppercase":"capitalize"}}>{s2||"—"}</td>
+                    </tr>; })}</tbody>
+                </table>
+              </div>
+            </div>}
+          </div>; })}
       </div>
 
       <Modal open={showRequest} onClose={()=>{setShowRequest(false);resetForm();}} title="Request Time Off" width={460}
