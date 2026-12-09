@@ -20521,6 +20521,25 @@ function ClientBrandGuidelinesSubTab({client, knowledge, onSaveKnowledge}) {
   const addProducts = async (files) => { setProdBusy(true); const added=[];
     for(const f of [...files].slice(0,20)){ try{ const url=await uploadToStorage(f,"brand-products"); added.push({id:"p"+Date.now()+Math.random().toString(36).slice(2,6), name:f.name.replace(/\.[a-z0-9]+$/i,"").replace(/[-_]+/g," "), url, note:""}); }catch(e){ alert("Couldn't upload "+f.name); } }
     setProducts(p=>[...p,...added]); setProdBusy(false); };
+  // Yahia writes each product's note from its photo (shape, metal, stone, proportions) — the details image generation must keep.
+  const [describing, setDescribing] = useState("");
+  const describeProducts = async (onlyEmpty=true) => {
+    const list = products.filter(p=>p.url && (!onlyEmpty || !String(p.note||"").trim()));
+    if(!list.length){ alert("Every product already has a note. Use \"Rewrite all\" to redo them."); return; }
+    for(const [i,pr] of list.entries()){
+      setDescribing(`Yahia is describing ${i+1}/${list.length}: ${pr.name}…`);
+      try{
+        const r=await fetch(pr.url,{credentials:"include"}); const b=await r.blob();
+        const data64=await new Promise(res=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b); });
+        const mt=/^image\/(jpeg|png|webp|gif)$/.test(b.type)?b.type:"image/png";
+        const {d}=await callProModel(m=>({model:m,max_tokens:300,system:"You are Yahia, a senior product designer. Describe the product in the photo for an image-generation model that must reproduce it EXACTLY. One or two sentences, English, no marketing words. Cover: type, shape/silhouette, band or body thickness and whether it is even or tapered, metal colour and finish, stone cut, size, colour and setting, any pattern or engraving, proportions. Output only the description.",
+          messages:[{role:"user",content:[{type:"image",source:{type:"base64",media_type:mt,data:data64}},{type:"text",text:`Product name: ${pr.name}`}]}]}), getAIPrefs());
+        const note=(d.content||[]).map(x=>x.text||"").join("").trim();
+        if(note) setProducts(ps=>ps.map(x=>x.id===pr.id?{...x,note}:x));
+      }catch(e){ console.warn("describe failed", pr.name, e); }
+    }
+    setDescribing(""); alert("Done — check the notes, edit anything, then press Save Brand Guidelines.");
+  };
   const [contentLanguage, setContentLanguage] = useState(knowledge?.content_language||"");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -20599,6 +20618,11 @@ function ClientBrandGuidelinesSubTab({client, knowledge, onSaveKnowledge}) {
       <div style={{display:"flex",flexDirection:"column",gap:10}}>
         <div>
           <label style={{fontSize:12,fontWeight:600,color:"var(--text2)",display:"block"}}>Products</label>
+          {products.length>0 && <div style={{display:"flex",gap:8,margin:"6px 0 2px",flexWrap:"wrap",alignItems:"center"}}>
+            <button type="button" disabled={!!describing} onClick={()=>describeProducts(true)} style={{padding:"6px 12px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--text)",color:"var(--bg)",fontSize:12,fontWeight:700,cursor:"pointer"}}>Let Yahia describe products</button>
+            <button type="button" disabled={!!describing} onClick={()=>describeProducts(false)} style={{padding:"6px 12px",borderRadius:8,border:"1px solid var(--border2)",background:"none",color:"var(--text2)",fontSize:12,fontWeight:600,cursor:"pointer"}}>Rewrite all</button>
+            {describing && <span style={{fontSize:12,color:"var(--text3)"}}>{describing}</span>}
+          </div>}
           <p style={{fontSize:11.5,color:"var(--text3)",margin:"3px 0 0"}}>Clean photos of the client's real products (plain background is best). Yahia and Ziad study them and build visuals around the actual products. Add a name and a short note (material, colour, size, what makes it special).</p>
         </div>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,200px),1fr))",gap:12}}>
