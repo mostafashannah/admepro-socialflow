@@ -16993,7 +16993,8 @@ function TasksPage({posts,projects,team,onPostClick,onAdd,clientTasks=[],onUpdat
   const _todayStr = new Date().toISOString().slice(0,10);
   const isOverduePost = p => !["published","scheduled"].includes(p.stage) && !!p.due_date && String(p.due_date).slice(0,10) < _todayStr;
   const overdueN = filtered.filter(isOverduePost).length;
-  if(quickF==="mine") filtered = filtered.filter(p=>p.assigned_to===currentUser?.email);
+  // "Mine" = everything I'm on: owner, coworker, designer/content assignee, task-flow step — and for account managers, every task of the clients they manage (so reviews reach them).
+  if(quickF==="mine") { const me=currentUser?.email; filtered = filtered.filter(p=>p.assigned_to===me || p.design_assigned_to===me || p.content_assigned_to===me || parseJ(p.assigned_to_extra||"[]").includes(me) || parseJ(p.task_steps||"[]").some(st=>st&&st.email===me) || (myClientNames && myClientNames.has(p.client_name))); }
   if(quickF==="overdue") filtered = filtered.filter(isOverduePost);
   return (
     <div style={{display:"flex",flexDirection:"column",gap:20}} className="fade-in">
