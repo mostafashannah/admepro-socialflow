@@ -26,12 +26,19 @@ function am_lessons(PDO $pdo, string $agent, int $limit = 40): array {
 // Adds the agent's lessons + the rule for writing new ones to the system prompt.
 function am_inject(PDO $pdo, array $body): array {
     $agent = am_detect_agent($body['system'] ?? '');
+    $inUser = false;
+    if (!$agent && !empty($body['messages'][0]['content'])) {   // some agents (Sara's task replies) put their persona in the first user message
+        $c = $body['messages'][0]['content'];
+        $agent = am_detect_agent(is_array($c) ? array_values(array_filter($c, fn($b) => ($b['type'] ?? '') === 'text')) : (string)$c);
+        $inUser = (bool)$agent;
+    }
     if (!$agent) return [$body, null];
     $lessons = am_lessons($pdo, $agent);
     $block = "\n\n=== YOUR PERSONAL MEMORY (lessons you learned from the team — always follow them) ===\n"
         . ($lessons ? '- ' . implode("\n- ", $lessons) : '(none yet)')
         . "\n\nLEARNING RULE: if in this conversation someone corrects you, says you got something wrong, or states a lasting preference (\"always…\", \"never…\", \"don't…\", \"next time…\"), add ONE line at the very end of your reply: [LESSON:\"the lesson in one short sentence, general enough to reuse; name the client only if it is client-specific\"]. Don't repeat a lesson that is already in your memory. Never add a lesson for one-off task instructions.";
-    if (is_array($body['system'] ?? null)) $body['system'][] = ['type' => 'text', 'text' => $block];
+    if ($inUser && empty($body['system'])) $body['system'] = ltrim($block);
+    elseif (is_array($body['system'] ?? null)) $body['system'][] = ['type' => 'text', 'text' => $block];
     else $body['system'] = (string)($body['system'] ?? '') . $block;
     return [$body, $agent];
 }

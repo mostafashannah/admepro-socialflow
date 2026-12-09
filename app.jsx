@@ -61150,6 +61150,12 @@ Assigned to: ${post.assigned_to||"unassigned"} | Due: ${post.due_date||post.sche
 Priority: ${post.priority||"-"}
 ${post.description?`Brief: ${post.description}`:""}
 ${post.caption?`Current caption: ${post.caption}`:""}`;
+      // Sara looks at the actual images: screenshots/designs attached in this thread + the task's design files.
+      const _pj=v=>Array.isArray(v)?v:(()=>{try{return JSON.parse(v||"[]")}catch(_){return []}})();
+      const _imgUrls=[...(data.comments||[]).filter(c=>c.post_id===post.id && c.file_url && (/^image/.test(c.file_type||"")||/\.(jpe?g|png|webp)(\?|$)/i.test(c.file_url))).sort((a,b)=>new Date(b.created_date)-new Date(a.created_date)).map(c=>c.file_url).slice(0,6),
+        ..._pj(post.design_assets).filter(a=>a&&a.url&&!/video/.test(a.type||"")&&/\.(jpe?g|png|webp)(\?|$)/i.test(a.url)).map(a=>a.url).slice(-3)].filter((u,i,arr)=>arr.indexOf(u)===i).slice(0,8);
+      const _imgBlocks=[]; for(const u of _imgUrls){ try{ const r=await fetch(u,{credentials:"include"}); const b=await r.blob(); if(!r.ok||b.size>3.5e6||!/^image\/(jpeg|png|webp|gif)$/.test(b.type)) continue;
+        const d64=await new Promise(res=>{const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b);}); _imgBlocks.push({type:"image",source:{type:"base64",media_type:b.type,data:d64}}); }catch(_){} }
       const raw = await agentAI("content_creator", `Comment reply: ${post.title}`, `${SARA_PERSONA}
 ${clientBrainBlock(post.client_id, post.client_name, `${post.title||""} ${post.description||""}`)}
 ${taskBlock}
@@ -61161,7 +61167,9 @@ ${user?.name||"A teammate"} just wrote: "${triggerContent}"
 
 Reply now, addressed to them. You write/plan content — you can't assign tasks, change a task's stage, or set due dates/priority yourself. If that's genuinely what's being asked, say so plainly and hand it to Pro instead of guessing or faking it.
 
-Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown formatting is fine)","action":{"type":"ask_pro"|"none","request":"one-line summary of what Pro needs to do, if ask_pro"}}`, 6000);
+${_imgBlocks.length?`\nYou can SEE the ${_imgBlocks.length} image(s) above — the screenshots/designs from this task (newest first). Read the text on them and write copy/TOV that fits each design exactly (its layout, space, mood and what's shown). Refer to them by what they show or their order.`:""}
+
+Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown formatting is fine)","action":{"type":"ask_pro"|"none","request":"one-line summary of what Pro needs to do, if ask_pro"}}`, 6000, null, _imgBlocks.length?_imgBlocks:null);
       const match = raw.match(/\{[\s\S]*\}/);
       let reply, action = {type:"none"};
       try { const parsed = JSON.parse(match ? match[0] : raw); reply = parsed.reply; action = parsed.action||action; }
