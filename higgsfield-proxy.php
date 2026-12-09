@@ -123,7 +123,8 @@ if ($mode === 'finalize') {
                 $w0 = $tw($t, $sz, $f, $tr);
                 $x = str_contains($tpos, 'right') ? $W - $pad - $w0 : (str_contains($tpos, 'center') ? (int)(($W - $w0) / 2) : $pad);
                 if ($hex === 'ffffff') $draw($t, $x + 1, $y + 1, $sz, $f, $tr, $shadow);
-                $draw($t, $x, $y, $sz, $f, $tr, $col);
+                $c2 = $col; if ($sz === $ss && preg_match('/^#?([0-9a-f]{6})$/i', (string)($in['sub_color'] ?? ''), $sm)) $c2 = imagecolorallocate($out, hexdec(substr($sm[1], 0, 2)), hexdec(substr($sm[1], 2, 2)), hexdec(substr($sm[1], 4, 2)));
+                $draw($t, $x, $y, $sz, $f, $tr, $c2);
                 $y += (int)($sz * 0.15);
             }
         }
