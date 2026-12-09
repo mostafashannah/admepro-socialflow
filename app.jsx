@@ -57756,8 +57756,16 @@ function App() {
       const clash = sfFindClash(data.posts, data.team, postData.assigned_to, String(postData.due_date).slice(0,10), postData.due_time, estimateDuration(postData));
       if(clash) {
         const who = (data.team.find(m=>m.email===postData.assigned_to)||{}).name || postData.assigned_to;
-        alert(`${who} already has "${clash.title}" at ${minsToAmPm(clash.start)}–${minsToAmPm(clash.end)}.\n\n`+(clash.free!=null?`First free time that day: ${minsToAmPm(clash.free)}. Change the time and try again.`:`No free slot left that day for ${estimateDuration(postData)} min. Pick another day or person.`));
-        return false;
+        const hold = window.confirm(`${who} already has "${clash.title}" at ${minsToAmPm(clash.start)}–${minsToAmPm(clash.end)}.\n\n`+(clash.free!=null?`First free time that day: ${minsToAmPm(clash.free)}.`:`No free slot left that day for ${estimateDuration(postData)} min.`)
+          +`\n\nOK = keep this time and ask ${who} to put "${clash.title}" on hold for this task.\nCancel = go back and change the time${clash.free!=null?"":" / day / person"}.`);
+        if(!hold) return false;
+        postData = {...postData, notes: [postData.notes, `Booked over "${clash.title}" — ${who} asked to hold it by ${currentUser?.name||"a teammate"}.`].filter(Boolean).join("\n")};
+        try {
+          const msg = `${currentUser?.name||"A teammate"} needs "${postData.title}" at ${minsToAmPm(timeToMins(postData.due_time))}. Please put "${clash.title}" on hold and start this one first.`;
+          sendPushNotification(postData.assigned_to, "Hold your running task", msg, window.location.origin+"/#my_timeline").catch(()=>{});
+          const am = data.team.find(m=>m.email===postData.assigned_to);
+          if(am) withLink(sfLink("my_timeline"))("task_assigned", am.email, `[SocialFlow] Hold "${clash.title}" — new task first: ${postData.title}`, `<p>Hi ${am.name},</p><p>${msg}</p>`, getNotifPrefs(am.email), am.whatsapp_number||null).catch(()=>{});
+        } catch(_){}
       }
     }
     const local = {...postData, id:uid(), created_date:new Date().toISOString()};
