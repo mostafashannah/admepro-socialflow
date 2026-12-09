@@ -32,6 +32,10 @@ if ($mode === 'finalize') {
     $cw = (int)round($W / $scale); $ch2 = (int)round($H / $scale);
     $out = imagecreatetruecolor($W, $H);
     imagecopyresampled($out, $im, 0, 0, (int)(($sw - $cw) / 2), (int)(($sh - $ch2) / 2), $W, $H, $cw, $ch2);
+    // Pick the logo version that shows on this corner: light/olive logo on bright photos, white logo on dark ones.
+    $logoDark = (string)($in['logo_dark_url'] ?? '');
+    if ($logoDark) { $sum = 0; $n = 0; for ($x = (int)($W * 0.7); $x < $W; $x += 12) for ($y = (int)($H * 0.8); $y < $H; $y += 12) { $c = imagecolorat($out, $x, $y); $sum += 0.299 * (($c >> 16) & 255) + 0.587 * (($c >> 8) & 255) + 0.114 * ($c & 255); $n++; }
+        if ($n && $sum / $n < 110) $logo = $logoDark; }
     if ($logo && ($lr = $fetch($logo)) && ($lg = @imagecreatefromstring($lr))) {
         imagealphablending($out, true); imagesavealpha($lg, true);
         $lw = (int)round($W * 0.2); $lh = (int)round(imagesy($lg) * $lw / max(1, imagesx($lg)));

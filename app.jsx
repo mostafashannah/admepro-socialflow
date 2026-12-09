@@ -1800,15 +1800,15 @@ function sfClientKit(clientId){
   let logos=parseMaybeJson(k.logos,null)||{}; if(Array.isArray(logos)){ const o={}; logos.forEach(l=>{ const sl=CLIENT_LOGO_SLOTS.find(x=>x.label===l.label); if(sl) o[sl.key]=l.url; }); logos=o; }
   const abs=u=>!u?"":/^https?:/i.test(u)?u:window.location.origin+(u.startsWith("/")?"":"/")+u;
   const prods=(parseMaybeJson(k.products,[])||[]).filter(p=>p&&p.url).map(p=>({...p,url:abs(p.url)}));
-  return {logo:abs(logos.primary_logo||logos.light_logo||k.logo_url||""), products:prods};
+  return {logo:abs(logos.light_logo||logos.primary_logo||k.logo_url||""), logo_dark:abs(logos.dark_logo||""), products:prods};
 }
 function sfPostRatio(post){ const t=String(post?.post_type||post?.task_type||"").toLowerCase(); return /story|reel|tiktok/.test(t)?{gen:"9:16",final:"9:16"}:/cover|youtube|banner/.test(t)?{gen:"16:9",final:"16:9"}:{gen:"3:4",final:"4:5"}; }
 async function sfClientImage(prompt, clientId, post){
   const kit=sfClientKit(clientId); const ratio=sfPostRatio(post);
   // the product(s) this image is about: names mentioned in the prompt, else the first product
-  const low=String(prompt).toLowerCase(); let refs=kit.products.filter(p=>p.name && low.includes(String(p.name).toLowerCase())); if(!refs.length && kit.products.length && /ring|earring|necklace|bracelet|cuff|product|piece/i.test(prompt)) refs=kit.products.slice(0,1);
+  const low=String(prompt).toLowerCase(); let refs=kit.products.filter(p=>p.name && low.includes(String(p.name).toLowerCase())); 
   const raw=await higgsGenerate("image",{prompt, aspect_ratio:ratio.gen, image_urls:refs.slice(0,3).map(p=>p.url)});
-  try{ const r=await fetch(HIGGS_ENDPOINT+"?mode=finalize",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:raw,ratio:ratio.final,logo_url:kit.logo})}); const d=await r.json(); return {url:d.url||raw, logo:!!kit.logo, product:refs[0]?.name||null}; }catch(_){ return {url:raw, logo:false, product:refs[0]?.name||null}; }
+  try{ const r=await fetch(HIGGS_ENDPOINT+"?mode=finalize",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:raw,ratio:ratio.final,logo_url:kit.logo,logo_dark_url:kit.logo_dark})}); const d=await r.json(); return {url:d.url||raw, logo:!!kit.logo, product:refs[0]?.name||null}; }catch(_){ return {url:raw, logo:false, product:refs[0]?.name||null}; }
 }
 async function higgsGenerate(kind, {prompt, aspect_ratio, image_url, duration, image_urls}={}, {pollMs=4000, maxPolls=90}={}){
   const r=await fetch(HIGGS_ENDPOINT+"?mode=create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,prompt,aspect_ratio,image_url,duration,image_urls})});
@@ -54210,7 +54210,7 @@ const ZIAD_PERSONA = `You are Ziad, the agency's AI Video Specialist — a serio
 When the user wants an actual video, end your reply with one block per clip to generate (max 3):
 [GENERATE_VIDEO:{"prompt":"…precise visual prompt…","aspect_ratio":"9:16","duration":5,"image_url":"(optional: a reference image link)"}]
 Only emit these blocks when a real video should be made; for planning only, just write the plan.`;
-const YAHIA_IMAGE_RULE = `\n\nWhen the user wants actual images (not just a brief), end your reply with ONE image block (the single best option) — only add more (max 4) if the user explicitly asks for a number of images:\n[GENERATE_IMAGE:{"prompt":"…precise visual prompt…","aspect_ratio":"1:1|3:4|9:16|16:9"}]\nThe images are made through Higgsfield and shown here.\nIMAGE RULES (strict): the generated image is a clean PHOTO/VISUAL ONLY — NO text, NO words, NO prices, NO numbers, NO logo, NO frames/margins/layout in the prompt (say \"no text, no typography, no logo\"). The real client logo and the exact post size are added automatically afterwards. Never mention or invent prices anywhere unless the task gives them. Follow the client\x27s brand guidelines (colours, visual direction) exactly and reproduce the real products from their photos.`;
+const YAHIA_IMAGE_RULE = `\n\nWhen the user wants actual images (not just a brief), end your reply with ONE image block (the single best option) — only add more (max 4) if the user explicitly asks for a number of images:\n[GENERATE_IMAGE:{"prompt":"…precise visual prompt…","aspect_ratio":"1:1|3:4|9:16|16:9"}]\nThe images are made through Higgsfield and shown here.\nIMAGE RULES (strict): the generated image is a clean PHOTO/VISUAL ONLY — NO text, NO words, NO prices, NO numbers, NO logo, NO frames/margins/layout in the prompt (say \"no text, no typography, no logo\"). The real client logo and the exact post size are added automatically afterwards. Never mention or invent prices anywhere unless the task gives them. Only feature products that exist in the client\x27s PRODUCT photos and write the product\x27s exact name from that list in the prompt; if the task asks for a product with no photo, say so instead of inventing it. Follow the client\x27s brand guidelines (colours, visual direction) exactly and reproduce the real products from their photos.`;
 function ProVoiceMode({messages, typing, onSend, onClose}){
   const [phase,setPhase]=useState("listening"); // listening | thinking | speaking | idle
   const [heard,setHeard]=useState("");
