@@ -39468,6 +39468,11 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
           <div>
             <p style={{fontSize:11,color:"var(--text3)"}}>Vacation Days</p>
             <p style={{fontSize:14,fontWeight:700}}>{Number(member.vacation_days_used||0)} / {Number(member.vacation_days_total??21)}</p>
+            {(()=>{ // vacation year runs from the joining anniversary; shows when the current year ends
+              const sd=String(member.start_date||member.created_date||member.created_at||"").slice(0,10); if(!/^\d{4}-\d{2}-\d{2}$/.test(sd)) return null;
+              const now=new Date(); let end=new Date(now.getFullYear()+"-"+sd.slice(5)+"T12:00"); if(end<=now) end.setFullYear(end.getFullYear()+1);
+              const days=Math.ceil((end-now)/86400000);
+              return <p style={{fontSize:11.5,color:"var(--text3)",marginTop:2}}>Ends on {end.toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})} · {days} day{days===1?"":"s"} left · {Math.max(0,Number(member.vacation_days_total??21)-Number(member.vacation_days_used||0))} remaining</p>; })()}
           </div>
           <div>
             <p style={{fontSize:11,color:"var(--text3)"}}>WFH Days (this month)</p>
@@ -58800,6 +58805,12 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
     loadProfile();
   },[currentUser?.email]);
 
+  // The photo a person sets on My Account also shows everywhere else (Team Management, timelines…): copied once to their team record.
+  useEffect(()=>{
+    const ph=userProfile?.photo_url; if(!ph||!currentUser?.email) return;
+    const me=(data.team||[]).find(m=>m.email===currentUser.email);
+    if(me && me.avatar_url!==ph) updateTeamMember(me.id,{avatar_url:ph});
+  },[userProfile?.photo_url, (data.team||[]).length]); // eslint-disable-line react-hooks/exhaustive-deps
   const saveUserProfile = async (profileData) => {
     const prevWaNumber = userProfile?.whatsapp_number || "";
     const payload = {...profileData, user_email:currentUser.email, wallpaper};
@@ -58828,6 +58839,7 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
         ok = !!(real && !real._saveError);
         if(real?.id) setUserProfile(prev=>({...prev,...real}));
       }
+      if(ok && profileData.photo_url){ const member=data.team.find(m=>m.email===currentUser.email); if(member && member.avatar_url!==profileData.photo_url) updateTeamMember(member.id,{avatar_url:profileData.photo_url}); }
       // Mirror into team_members.whatsapp_number too — task-assignment
       // notifications read from `data.team`, not the user_profiles row.
       if(ok && "whatsapp_number" in profileData) {
