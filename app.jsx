@@ -747,8 +747,8 @@ function minsToHHMM(mins) {
   return `${String(Math.floor(mins/60)).padStart(2,'0')}:${String(mins%60).padStart(2,'0')}`;
 }
 function minsToAmPm(mins) {
-  const h24 = Math.floor(mins / 60);
-  const m = mins % 60;
+  const h24 = Math.floor(((mins % 1440) + 1440) % 1440 / 60);   // past midnight wraps (25:26 → 1:26 AM), never "13:26 PM"
+  const m = ((mins % 60) + 60) % 60;
   const ampm = h24 < 12 ? "AM" : "PM";
   const h12 = h24 === 0 ? 12 : h24 > 12 ? h24 - 12 : h24;
   return `${h12}:${String(m).padStart(2,'0')} ${ampm}`;
@@ -1117,6 +1117,15 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     const jd = new Date(js); const jDay = jd.toISOString().split("T")[0];
     if (jDay === date) { const jm = jd.getHours()*60+jd.getMinutes(); if (jm > sl.start_mins && jm < sl.end_mins) { sl.start_mins = jm; sl.start_time = minsToAmPm(jm); sl.duration_mins = sl.end_mins-jm; } }
     sl.coworker = true;
+  }
+  // One block per task per lane: if a task is drawn twice (finished-work record + live block, or added twice by
+  // different rules), keep the finished/snapshot one, else the first.
+  {
+    const keep = new Map();
+    for (const sl of slots) { if (sl.ghost) continue; const prev = keep.get(sl.post_id);
+      const rank = x => (x.snapshot?3:0) + (x.completed_today?2:0);
+      if (!prev || rank(sl) > rank(prev)) keep.set(sl.post_id, sl); }
+    for (let i = slots.length-1; i >= 0; i--) { const sl = slots[i]; if (!sl.ghost && keep.get(sl.post_id) !== sl) slots.splice(i,1); }
   }
   // No two blocks on one person's lane overlap: fixed blocks (routine, finished, delayed history) stay; each other block
   // moves to the first free gap at or after its planned start, keeping its length.
