@@ -1808,21 +1808,23 @@ async function sfImageBlock(url){
 // Auto-update: every 2 minutes check whether a newer app.js is live. If so, show a bar; reload by itself
 // the next time the tab is shown again or after 10 idle minutes, so nobody runs an old version for long.
 (function sfUpdateWatch(){
-  // Baseline = the version the SERVER reports when this page starts (not the script tag, which can come from the
-  // browser's cache). Only a version that appears AFTER that counts as an update, and we reload at most once per
-  // 10 minutes per tab, so a cached page can never cause a reload loop.
+  // Shows the bar only when the server has a HIGHER version than the code actually running in this tab.
+  // Refresh loads the page with a fresh URL (?v=…) so the browser can't hand back its cached copy.
   if(typeof window==="undefined" || window.__sfUpd) return; window.__sfUpd=true;
-  const ver=async()=>{ const t=await (await fetch("/index.html?_="+Date.now(),{cache:"no-store"})).text(); return t.match(/app\.js\?v=(\d+)/)?.[1]||null; };
-  let base=null, pending=false, lastAct=Date.now();
+  const running=Number((document.querySelector('script[src*="app.js?v="]')?.getAttribute("src")||"").match(/v=(\d+)/)?.[1]||0);
+  if(!running) return;
+  const ver=async()=>{ const t=await (await fetch("/index.html?_="+Date.now(),{cache:"no-store"})).text(); return Number(t.match(/app\.js\?v=(\d+)/)?.[1]||0); };
+  let newer=0, lastAct=Date.now();
   ["keydown","pointerdown"].forEach(ev=>window.addEventListener(ev,()=>{ lastAct=Date.now(); },{passive:true}));
-  const canReload=()=>{ try{ const t=Number(sessionStorage.getItem("sf_upd_reload")||0); return Date.now()-t>10*60000; }catch(_){ return false; } };
-  const reload=()=>{ if(!canReload()) return; try{ sessionStorage.setItem("sf_upd_reload",String(Date.now())); }catch(_){} location.reload(); };
+  const go=(force)=>{ try{ const t=Number(sessionStorage.getItem("sf_upd_reload")||0); if(!force && Date.now()-t<10*60000) return; sessionStorage.setItem("sf_upd_reload",String(Date.now())); }catch(_){}
+    const u=new URL(location.href); u.searchParams.set("v",String(newer||Date.now())); location.replace(u.toString()); };
   const showBar=()=>{ if(document.getElementById("sf-upd")) return; const b=document.createElement("div"); b.id="sf-upd";
     b.style.cssText="position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:99999;background:#000;color:#fff;padding:10px 16px;border-radius:99px;font:600 13px system-ui;box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:pointer";
-    b.textContent="SocialFlow was updated — tap to refresh"; b.onclick=()=>{ try{ sessionStorage.removeItem("sf_upd_reload"); }catch(_){} location.reload(); }; document.body.appendChild(b); };
-  setTimeout(async()=>{ try{ base=await ver(); }catch(_){} }, 15000);
-  setInterval(async()=>{ try{ if(!base){ base=await ver(); return; } const v=await ver(); if(v && v!==base){ pending=true; showBar(); if(Date.now()-lastAct>10*60000) reload(); } }catch(_){} }, 120000);
-  document.addEventListener("visibilitychange",()=>{ if(pending && document.visibilityState==="visible") reload(); });
+    b.textContent="SocialFlow was updated — tap to refresh"; b.onclick=()=>go(true); document.body.appendChild(b); };
+  // clean the ?v= from the address bar after a refresh
+  try{ const u=new URL(location.href); if(u.searchParams.has("v")){ u.searchParams.delete("v"); history.replaceState(null,"",u.toString()); } }catch(_){}
+  setInterval(async()=>{ try{ const v=await ver(); if(v>running){ newer=v; showBar(); if(Date.now()-lastAct>10*60000) go(false); } }catch(_){} }, 120000);
+  document.addEventListener("visibilitychange",()=>{ if(newer>running && document.visibilityState==="visible") go(false); });
 })();
 // Pop-up for AI agent work (Yahia / Ziad): shown wherever the user is in the app.
 function sfAiPopup(text){ try{ window.dispatchEvent(new CustomEvent("sf-ai-popup",{detail:text})); }catch(_){} }
