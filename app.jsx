@@ -14702,9 +14702,9 @@ function ClientMemoryTab({client, clientMemory=[], onUpsert, onDelete, currentUs
         const latest = reports[0];
         if(!latest) return null;
         return (
-          <div style={{background:"#a855f711",border:"1px solid #a855f733",borderRadius:"var(--r)",padding:16}}>
+          <div style={{background:"var(--surface2)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:16}}>
             <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
-              <span style={{fontSize:11,fontWeight:800,color:"#a855f7",textTransform:"uppercase",letterSpacing:"0.06em"}}>Mai — Daily Report</span>
+              <span style={{fontSize:11,fontWeight:800,color:"var(--text2)",textTransform:"uppercase",letterSpacing:"0.06em"}}>Mai — Daily Report</span>
               <span style={{fontSize:11,color:"var(--text3)"}}>{fmtDate(latest.updated_at||latest.created_at)}</span>
             </div>
             <p style={{fontSize:13,color:"var(--text)",lineHeight:1.6,whiteSpace:"pre-wrap"}}>{latest.value}</p>
@@ -14739,7 +14739,7 @@ function ClientMemoryTab({client, clientMemory=[], onUpsert, onDelete, currentUs
       )}
 
       {/* Priority notice */}
-      <div style={{background:"#eff6ff",border:"1px solid #bfdbfe",borderRadius:8,padding:"8px 12px",fontSize:11,color:"#1e40af",display:"flex",gap:6,alignItems:"center"}}>
+      <div style={{background:"var(--surface2)",border:"1px solid var(--border)",borderRadius:8,padding:"8px 12px",fontSize:11,color:"var(--text2)",display:"flex",gap:6,alignItems:"center"}}>
         <span></span>
         <span><strong>Priority order:</strong> Manual &gt; AI Learned &gt; Auto — manual entries always override AI or auto patterns in content generation.</span>
       </div>
