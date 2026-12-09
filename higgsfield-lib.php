@@ -60,7 +60,10 @@ function hf_submit(string $kind, array $in): array {
             'bytedance/seedream/v5.0/pro/edit', 'bytedance/seedream/v5.0/pro/image-to-image', 'bytedance/seedream/v5.0/edit', 'bytedance/seedream/v4.5/pro/edit', 'xai/grok-imagine/v2.0/edit', 'xai/grok-imagine/v2.0/image-to-image',
             'bytedance/seedream/v4.5/edit', 'bytedance/seedream/v4/edit', 'bytedance/seedream/v4.5/image-to-image', 'google/nano-banana-pro/edit', 'google/nano-banana/edit',
             'flux-pro/kontext/max/image-to-image', 'flux-pro/kontext/image-to-image', 'black-forest-labs/flux-kontext/edit', 'openai/gpt-image/edit'])));
-        $ptxt = 'Keep the jewellery/product from the reference image exactly as it is — same shape, stone cut and colour, metal colour, proportions and details; do not redesign it. Place it in this scene: ' . $body['prompt'];
+        $ptxt = !empty($in['edit_base'])
+            ? 'Edit the FIRST image. Keep its composition, model, pose, hand, skin, lighting, colours and background exactly the same. Replace only the jewellery with the exact product shown in the other reference image(s) — same shape, stone cut and colour, metal colour and proportions, at a realistic scale on the hand. Remove any empty white band or margin so the photo fills the frame. ' . $body['prompt']
+            : null;
+        if ($ptxt === null) $ptxt = 'Keep the jewellery/product from the reference image exactly as it is — same shape, stone cut and colour, metal colour, proportions and details; do not redesign it. Place it in this scene: ' . $body['prompt'];
         $c2 = 0; $d2 = null; $e2 = '';
         foreach ($cands as $em) {
             $eb = ['prompt' => $ptxt, 'image_urls' => array_slice($refs, 0, 3), 'aspect_ratio' => $body['aspect_ratio'], 'resolution' => '2k'];   // Seedream 5.0 Pro Edit (Higgsfield docs)
