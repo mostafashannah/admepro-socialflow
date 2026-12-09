@@ -25827,13 +25827,6 @@ function TaskFlowPanel({post, team=[], allPosts=[], currentUser, onEdit, canEdit
     onEdit&&onEdit({...post, coworker_since:JSON.stringify(ns), leader_review_status:"pending", leader_review_at:new Date().toISOString(), leader_review_to:post.stage==="content_creation"?"internal_review":"design_review", leader_reviewer:lead.email, leader_review_note:null});
     ce("Notification",[{recipient_email:lead.email, title:"Shared task done — your approval", message:`Everyone finished their part of "${post.title}". Approve it to move it on.`, type:"info", is_read:false, link_type:"post", link_id:post.id}]).catch(()=>{});
   };
-  if(sfAiOwned(post)) {
-    const ai = /^ziad@/i.test(post.design_assigned_to)?"Ziad":"Yahia";
-    return <div style={{padding:12,background:"var(--surface2)",borderRadius:"var(--rs)",border:"1px solid var(--border)",display:"flex",flexDirection:"column",gap:4}}>
-      <p style={{fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em"}}>Handled by {ai} (AI)</p>
-      <p style={{fontSize:13,color:"var(--text2)"}}>{ai} is redoing this in Design. The team is free and no delay counts on anyone. Move it to Design Review when the result is approved.</p>
-    </div>;
-  }
   if(!steps.length && crew.length>1 && working && crew.includes(me)) {
     return <div style={{padding:12,background:"var(--surface2)",borderRadius:"var(--rs)",border:"1px solid var(--border)",display:"flex",flexDirection:"column",gap:6}}>
       <p style={{fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em"}}>Shared task · {crew.filter(e=>doneMap[e]).length}/{crew.length} done</p>
@@ -61179,8 +61172,11 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
             ? await higgsGenerate("video",{prompt:job.spec.prompt,aspect_ratio:job.spec.aspect_ratio||"9:16",duration:job.spec.duration||5},{pollMs:6000,maxPolls:300})
             : await (async()=>{ const g=await sfClientImage(job.spec.prompt, post.client_id, post, job.spec); if(g.product) say(/edit/.test(g.model)?`Used the real photo of "${g.product}" as the reference.`:`Couldn't use the product photo (Higgsfield refused the edit model${window.__sfLastHiggsEditErr?": "+window.__sfLastHiggsEditErr:""}) — the product is drawn from the description.`); if(!g.logo) say("Note: no logo saved in this client's Brand Guidelines, so none was added."); if(!g.product) say("Note: no matching product photo in Brand Guidelines, so the product is drawn from the description."); return g.url; })();
           const asset={name:`${name} ${job.kind} ${ix+1} (Higgsfield)`, type:job.kind, url, uploaded_at:new Date().toISOString(), ai_prompt:job.spec.prompt, by:name};
-          let next=null; setData(dd=>({...dd,posts:dd.posts.map(p=>{ if(p.id!==post.id) return p; next=[...parse(p.design_assets),asset]; return {...p,design_assets:next}; })}));
-          setTimeout(()=>{ if(next) ue("Post", post.id, {design_assets:next}).catch(()=>{}); },0);
+          // Save from the latest copy of the task (not a stale one), then update the screen.
+          const curP=((window.__sfData?.posts)||data.posts||[]).find(p=>p.id===post.id)||post;
+          const next=[...parse(curP.design_assets),asset];
+          setData(dd=>({...dd,posts:dd.posts.map(p=>p.id===post.id?{...p,design_assets:[...parse(p.design_assets).filter(a=>a&&a.url!==url),asset]}:p)}));
+          await ue("Post", post.id, {design_assets:next}).catch(()=>say("Couldn't save the image to the task's assets — download it from the link above."));
           say(`${job.kind==="video"?"Video":"Image"} ${ix+1}/${lim.length} is ready and added to this task's design assets:\n${url}`);
         }catch(e){ say(`Couldn't make ${job.kind} ${ix+1}: ${e.message}`); }
       }
