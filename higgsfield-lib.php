@@ -56,6 +56,7 @@ function hf_submit(string $kind, array $in): array {
     if ($kind !== 'video' && $refs) {
         $memo = sys_get_temp_dir() . '/sf_hf_edit_model.txt';
         $cands = array_values(array_unique(array_filter([defined('HIGGSFIELD_IMAGE_EDIT_MODEL') ? HIGGSFIELD_IMAGE_EDIT_MODEL : '', trim((string)@file_get_contents($memo)),
+            'bytedance/seedream/v5.0/pro/edit', 'bytedance/seedream/v5.0/pro/image-to-image', 'bytedance/seedream/v5.0/edit', 'bytedance/seedream/v4.5/pro/edit', 'xai/grok-imagine/v2.0/edit', 'xai/grok-imagine/v2.0/image-to-image',
             'bytedance/seedream/v4.5/edit', 'bytedance/seedream/v4/edit', 'bytedance/seedream/v4.5/image-to-image', 'google/nano-banana-pro/edit', 'google/nano-banana/edit',
             'flux-pro/kontext/max/image-to-image', 'flux-pro/kontext/image-to-image', 'black-forest-labs/flux-kontext/edit', 'openai/gpt-image/edit'])));
         $ptxt = 'Use the exact product from the reference photo, unchanged (same shape, stones, metal colour, proportions). ' . $body['prompt'];
