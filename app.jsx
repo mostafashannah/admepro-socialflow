@@ -61274,6 +61274,10 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
   };
   window.__sfData = data;
   const replyCreativeInComment = async (who, post, project, triggerContent, user, attachment=null) => {
+    const _nm = who==="ziad"?"Ziad":"Yahia"; let _step="starting", _done=false;
+    const _st = x => { _step=x; };
+    setTimeout(()=>{ if(!_done) sfAiPopup(`${_nm} is still working — current step: ${_step}`); }, 90000);
+    setTimeout(()=>{ if(!_done) sfAiPopup(`${_nm} seems stuck at: ${_step}. Send this to support.`); }, 240000);
     const _att = attachment?.file_url && (/^image\//.test(attachment.file_type||"")||/\.(jpe?g|png|webp)(\?|$)/i.test(attachment.file_url)) ? attachment.file_url : "";
     const isZ = who==="ziad", name = isZ?"Ziad":"Yahia", email = who+"@ai.socialflow";
     const say = (text)=>{ const payload={post_id:post.id, content:text, author_name:name, author_email:email, type:"ai_reply", audience:"internal"};
@@ -61294,11 +61298,14 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
       const own=[]; for(const a of [...parse(post.design_assets), ...parse(post.design_urls).map(u=>typeof u==="string"?{url:u}:u)]){ const u=a?.url||a?.file_url; if(u && ((a.type||"").startsWith("image")||/\.(jpe?g|png|webp)(\?|$)/i.test(u)) && own.length<3) own.push(u); }
       const ownBlocks=[]; for(const u of own){ try{ const r=await fetch(u,{credentials:"include"}); const b=await r.blob(); if(!r.ok||b.size>3.5e6||!/^image\/(jpeg|png|webp|gif)$/.test(b.type)) continue;
         const d64=await new Promise(res=>{const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b);}); ownBlocks.push({type:"text",text:"Image attached to THIS task:"},{type:"image",source:{type:"base64",media_type:b.type,data:d64}}); }catch(_){} }
+      _st("loading the client's products and recent designs");
       const ref=post.client_id?await clientVisualRefs((data.posts||[]).filter(p=>p.id!==post.id), post.client_id, 5, sfPickKnowledge(data.clientKnowledge, (data.clients||[]).find(c=>c.id===post.client_id))?.products):{blocks:[],vidText:""};
-      let _attBlock=null; if(_att){ try{ const r=await fetch(_att,{credentials:"include"}); const b=await r.blob(); if(r.ok&&b.size<3.5e6&&/^image\/(jpeg|png|webp|gif)$/.test(b.type)){ const d64=await new Promise(res=>{const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b);}); _attBlock={type:"image",source:{type:"base64",media_type:b.type,data:d64}}; } }catch(_){} }
+      _st("reading the attached image"); let _attBlock=null; if(_att){ try{ const r=await fetch(_att,{credentials:"include"}); const b=await r.blob(); if(r.ok&&b.size<3.5e6&&/^image\/(jpeg|png|webp|gif)$/.test(b.type)){ const d64=await new Promise(res=>{const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b);}); _attBlock={type:"image",source:{type:"base64",media_type:b.type,data:d64}}; } }catch(_){} }
       const content=[{type:"text",text:taskBlock},...ownBlocks,...(ref.blocks.length?[{type:"text",text:`${post.client_name||"The client"}'s latest visuals — match this look, palette, typography and theme. Any PRODUCT images are the client's real products: feature them exactly (shape, colour, material, label) and describe them precisely in generation prompts:`},...ref.blocks]:[]),
         ...(ref.vidText?[{type:"text",text:ref.vidText}]:[]),{type:"text",text:`RECENT THREAD:\n${thread||"(none)"}\n\n${user?.name||"A teammate"} just wrote: "${triggerContent}"${_att?"\n\nThey attached the image below to THIS message — when they say 'this/same/exact photo' they mean THIS image, not older ones.":""}`}, ...(_attBlock?[_attBlock]:[])];
+      _st("waiting for the AI to write the reply");
       const {d}=await callProModel(m=>({model:m,max_tokens:6000,system:sysP,messages:[{role:"user",content}]}), getAIPrefs());
+      _st("posting the reply");
       let out=(d.content||[]).map(b=>b.text||"").join("").trim();
       // Saved style → client memory (used in every future visual); an image attached to that comment is saved as the style reference.
       out=out.replace(/\[REMEMBER_STYLE:\s*"?([\s\S]*?)"?\]/g,(m0,rule)=>{ const r=String(rule).trim(); if(r && post.client_id){
@@ -61352,7 +61359,8 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
           setData(d=>({...d,notifications:[{...n,id:uid(),created_date:new Date().toISOString()},...(d.notifications||[])]})); ce("Notification",[n]).catch(()=>{});
           sendPushNotification(user.email, `${name} finished`, msg, window.location.origin+"/#tasks").catch(()=>{}); }
       }
-    }catch(e){ say(`Sorry, I couldn't finish that (${e.message||"error"}). Try again.`); }
+    }catch(e){ say(`Sorry, I couldn't finish that at step "${_step}" (${e.message||"error"}). Try again.`); }
+    _done=true;
   };
 
   const replyYahiaInComment = async (post, project, triggerContent, user, isHandoff=false) => {
