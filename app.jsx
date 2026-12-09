@@ -1795,6 +1795,8 @@ async function clientVisualRefs(posts, clientId, maxImg=6, products=null){
 const job_limit=(arr)=>arr.some(j=>j.kind==='video')?3:4;
 async function higgsConnected(){ if(window.__sfHiggsOn!==undefined) return window.__sfHiggsOn; try{ const r=await fetch(HIGGS_ENDPOINT+"?mode=ping"); const d=await r.json(); window.__sfHiggsOn=!!d.connected; }catch(_){ window.__sfHiggsOn=false; } return window.__sfHiggsOn; }
 // ── Client-ready AI images: real product photo as reference, exact post size, real logo (all done on our server) ──
+// Pop-up for AI agent work (Yahia / Ziad): shown wherever the user is in the app.
+function sfAiPopup(text){ try{ window.dispatchEvent(new CustomEvent("sf-ai-popup",{detail:text})); }catch(_){} }
 function sfClientKit(clientId){
   const d=window.__sfData||{}; const cl=(d.clients||[]).find(c=>c.id===clientId); const k=(cl&&sfPickKnowledge(d.clientKnowledge, cl))||{};
   let logos=parseMaybeJson(k.logos,null)||{}; if(Array.isArray(logos)){ const o={}; logos.forEach(l=>{ const sl=CLIENT_LOGO_SLOTS.find(x=>x.label===l.label); if(sl) o[sl.key]=l.url; }); logos=o; }
@@ -55118,11 +55120,13 @@ RULES:
           if(mediaJobs.length&&!_higgsOk){ addBotMsg(`${name}'s Higgsfield access is switched off (Settings → AI Agents), so nothing was generated — the prompts are above.`,"error"); mediaJobs.length=0; }
           for(const [ix,job] of mediaJobs.slice(0,job_limit(mediaJobs)).entries()){
             addBotMsg(`${name} is making ${job.kind==="video"?"video":"image"} ${ix+1}/${Math.min(mediaJobs.length,job_limit(mediaJobs))} on Higgsfield…`);
+            sfAiPopup(`${name} is making ${job.kind==="video"?"a video":"an image"}…`);
             try{
               const url = job.kind==="video"
                 ? await higgsGenerate("video",{prompt:job.spec.prompt, aspect_ratio:job.spec.aspect_ratio||"9:16", duration:job.spec.duration||5, image_url:job.spec.image_url||undefined},{pollMs:6000,maxPolls:300})
                 : (cl ? (await sfClientImage(job.spec.prompt, cl.id, {post_type:/9:16/.test(job.spec.aspect_ratio||"")?"story":"post"})).url : await higgsGenerate("image",{prompt:job.spec.prompt, aspect_ratio:job.spec.aspect_ratio||"1:1"}));
               setMessages(m=>[...m,{role:"bot",agent:who,content:`**${name}:** ${job.kind==="video"?"Video":"Image"} ${ix+1} is ready.`,media:{type:job.kind,url},id:uid(),type:"success",ts:new Date().toISOString()}]);
+              sfAiPopup(`${name} finished: ${job.kind==="video"?"video":"image"} ${ix+1} is ready in Pro chat`);
               if(payload.save_to_task) await runOneAction({action:"add_comment",as_agent:who,post_title:payload.save_to_task,comment_text:`${job.kind==="video"?"Video":"Image"} ${ix+1} (Higgsfield): ${url}\nPrompt: ${job.spec.prompt}`},{projects:[],clients:[]});
             }catch(e){ addBotMsg(` ${name} couldn't make ${job.kind} ${ix+1}: ${e.message}`,"error"); }
           }
@@ -57293,6 +57297,7 @@ function App() {
   const [showFABProject,setShowFABProject] = useState(false);
   const [calendarPreselectedClient,setCalendarPreselectedClient] = useState(null);
   const [toast,setToast] = useState(null);
+  useEffect(()=>{ const h=e=>setToast(e.detail); window.addEventListener("sf-ai-popup",h); return ()=>window.removeEventListener("sf-ai-popup",h); },[]);
   // User profile & wallpaper
   const [userProfile, setUserProfile] = useState(null);
   const [wallpaper, setWallpaper] = useState("light");
@@ -61170,6 +61175,8 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
       if(jobs.length&&!agentHiggsAllowed(who)){ say("My Higgsfield access is switched off (Settings → AI Agents), so I didn't generate anything — the prompts are above."); return; }
       const _n=(String(triggerContent).match(/\b([2-4])\s*(images?|options?|visuals?|videos?|صور|اختيارات)/i)||[])[1];
       const lim=jobs.slice(0,_n?Number(_n):1);   // one generation unless a number was asked for
+      if(lim.length) sfAiPopup(`${name} is making ${lim.length>1?lim.length+" ":"the "}${lim[0].kind==="video"?"video":"image"}${lim.length>1?"s":""} for "${post.title}"…`);
+      let _made=0;
       for(const [ix,job] of lim.entries()){
         try{
           const url=job.kind==="video"
@@ -61186,7 +61193,15 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
           setData(dd=>({...dd,posts:dd.posts.map(p=>p.id===post.id?{...p,design_assets:[...parse(p.design_assets).filter(a=>a&&a.url!==url),asset]}:p)}));
           await ue("Post", post.id, {design_assets:next}).catch(()=>say("Couldn't save the image to the task's assets — download it from the link above."));
           say(`${job.kind==="video"?"Video":"Image"} ${ix+1}/${lim.length} is ready and added to this task's design assets:\n${url}`);
+          _made++;
         }catch(e){ say(`Couldn't make ${job.kind} ${ix+1}: ${e.message}`); }
+      }
+      if(lim.length){
+        const msg = _made ? `${name} finished: ${_made} ${lim[0].kind==="video"?"video":"image"}${_made>1?"s":""} ready on "${post.title}"` : `${name} couldn't finish the ${lim[0].kind} for "${post.title}" — see the task comments`;
+        sfAiPopup(msg);
+        if(user?.email){ const n={recipient_email:user.email, title:`${name} finished`, message:msg, type:"comment", is_read:false, link_type:"post", link_id:post.id};
+          setData(d=>({...d,notifications:[{...n,id:uid(),created_date:new Date().toISOString()},...(d.notifications||[])]})); ce("Notification",[n]).catch(()=>{});
+          sendPushNotification(user.email, `${name} finished`, msg, window.location.origin+"/#tasks").catch(()=>{}); }
       }
     }catch(e){ say(`Sorry, I couldn't finish that (${e.message||"error"}). Try again.`); }
   };
