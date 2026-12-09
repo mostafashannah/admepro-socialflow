@@ -60956,11 +60956,11 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
     }
     // @Yahia — design-focused reply, same pattern as Sara's.
     if(/@yahia\b/i.test(content) && post) {
-      replyCreativeInComment("yahia", post, project, content, user);
+      replyCreativeInComment("yahia", post, project, content, user, attachment);
     }
     // @Ziad — AI Video Specialist: plans and makes videos for this task.
     if(/@(ziad|زياد)/i.test(content) && post) {
-      replyCreativeInComment("ziad", post, project, content, user);
+      replyCreativeInComment("ziad", post, project, content, user, attachment);
     }
     // @Mai — analytical/account-strategy read, grounded in that client's
     // real knowledge/memory + recent post results.
@@ -61179,7 +61179,8 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
     ue("Post", post.id, upd).catch(()=>{});
   };
   window.__sfData = data;
-  const replyCreativeInComment = async (who, post, project, triggerContent, user) => {
+  const replyCreativeInComment = async (who, post, project, triggerContent, user, attachment=null) => {
+    const _att = attachment?.file_url && (/^image\//.test(attachment.file_type||"")||/\.(jpe?g|png|webp)(\?|$)/i.test(attachment.file_url)) ? attachment.file_url : "";
     const isZ = who==="ziad", name = isZ?"Ziad":"Yahia", email = who+"@ai.socialflow";
     const say = (text)=>{ const payload={post_id:post.id, content:text, author_name:name, author_email:email, type:"ai_reply", audience:"internal"};
       const local={...payload,id:uid(),created_date:new Date().toISOString()}; setData(d=>({...d,comments:[...d.comments,local]}));
@@ -61200,8 +61201,9 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
       const ownBlocks=[]; for(const u of own){ try{ const r=await fetch(u,{credentials:"include"}); const b=await r.blob(); if(!r.ok||b.size>3.5e6||!/^image\/(jpeg|png|webp|gif)$/.test(b.type)) continue;
         const d64=await new Promise(res=>{const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b);}); ownBlocks.push({type:"text",text:"Image attached to THIS task:"},{type:"image",source:{type:"base64",media_type:b.type,data:d64}}); }catch(_){} }
       const ref=post.client_id?await clientVisualRefs((data.posts||[]).filter(p=>p.id!==post.id), post.client_id, 5, sfPickKnowledge(data.clientKnowledge, (data.clients||[]).find(c=>c.id===post.client_id))?.products):{blocks:[],vidText:""};
+      let _attBlock=null; if(_att){ try{ const r=await fetch(_att,{credentials:"include"}); const b=await r.blob(); if(r.ok&&b.size<3.5e6&&/^image\/(jpeg|png|webp|gif)$/.test(b.type)){ const d64=await new Promise(res=>{const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b);}); _attBlock={type:"image",source:{type:"base64",media_type:b.type,data:d64}}; } }catch(_){} }
       const content=[{type:"text",text:taskBlock},...ownBlocks,...(ref.blocks.length?[{type:"text",text:`${post.client_name||"The client"}'s latest visuals — match this look, palette, typography and theme. Any PRODUCT images are the client's real products: feature them exactly (shape, colour, material, label) and describe them precisely in generation prompts:`},...ref.blocks]:[]),
-        ...(ref.vidText?[{type:"text",text:ref.vidText}]:[]),{type:"text",text:`RECENT THREAD:\n${thread||"(none)"}\n\n${user?.name||"A teammate"} just wrote: "${triggerContent}"`}];
+        ...(ref.vidText?[{type:"text",text:ref.vidText}]:[]),{type:"text",text:`RECENT THREAD:\n${thread||"(none)"}\n\n${user?.name||"A teammate"} just wrote: "${triggerContent}"${_att?"\n\nThey attached the image below to THIS message — when they say 'this/same/exact photo' they mean THIS image, not older ones.":""}`}, ...(_attBlock?[_attBlock]:[])];
       const {d}=await callProModel(m=>({model:m,max_tokens:6000,system:sysP,messages:[{role:"user",content}]}), getAIPrefs());
       let out=(d.content||[]).map(b=>b.text||"").join("").trim();
       // Saved style → client memory (used in every future visual); an image attached to that comment is saved as the style reference.
@@ -61223,7 +61225,8 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
         try{
           const url=job.kind==="video"
             ? await higgsGenerate("video",{prompt:job.spec.prompt,aspect_ratio:job.spec.aspect_ratio||"9:16",duration:job.spec.duration||5},{pollMs:6000,maxPolls:300})
-            : await (async()=>{ const _thrRefs=(data.comments||[]).filter(c=>c.post_id===post.id && c.file_url && (/^image\//.test(c.file_type||"")||/\.(jpe?g|png|webp)(\?|$)/i.test(c.file_url)) && !/@ai\.socialflow$/.test(c.author_email||"")).sort((a,b)=>new Date(b.created_date)-new Date(a.created_date)).slice(0,3).map(c=>c.file_url);
+            : await (async()=>{ const _thrRefs=(data.comments||[]).filter(c=>c.post_id===post.id && c.file_url && (/^image\//.test(c.file_type||"")||/\.(jpe?g|png|webp)(\?|$)/i.test(c.file_url)) && !/@ai\.socialflow$/.test(c.author_email||"")).sort((a,b)=>new Date(b.created_date)-new Date(a.created_date)).map(c=>c.file_url).filter(u=>u!==_att).slice(0,2);
+              if(_att) _thrRefs.unshift(_att);   // the image attached to THIS comment is always the base
               const _edit=/\b(same|exact|edit|this (img|image|photo)|attached|fix|correct (the|this)|only (change|correct|fix|replace))\b|نفس|عدل|صحح/i.test(triggerContent||"") && _thrRefs.length>0;
               const _wantsText=/\btext\b|headline|كلام|نص/i.test(triggerContent||"");
               const _spec={...job.spec, headline: job.spec.headline || (_wantsText ? String(post.text_on_visual||post.title||"").split("\n")[0].slice(0,60) : "")};
