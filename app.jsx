@@ -1778,17 +1778,11 @@ async function clientVisualRefs(posts, clientId, maxImg=6, products=null){
   const blocks=[];
   // Client product photos (Brand Guidelines → Products) come first: these are the real products to feature.
   const prods=parse(products).filter(x=>x&&x.url).slice(0,8);
-  for(const pr of prods){ try{
-    const r=await fetch(pr.url,{credentials:"include"}); if(!r.ok) continue; const b=await r.blob(); if(b.size>3.5e6||!/^image\/(jpeg|png|webp|gif)$/.test(b.type)) continue;
-    const data=await new Promise(res=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b); });
-    blocks.push({type:"text",text:`PRODUCT (real client product — reproduce it faithfully: shape, colour, material, label/logo): "${pr.name||"Product"}"${pr.note?` — ${pr.note}`:""}`},{type:"image",source:{type:"base64",media_type:b.type,data}});
-  }catch(_){} }
+  const pBlocks=await Promise.all(prods.map(pr=>sfImageBlock(pr.url,1024,true)));
+  prods.forEach((pr,i)=>{ if(pBlocks[i]) blocks.push({type:"text",text:`PRODUCT (real client product — reproduce it faithfully: shape, colour, material, label/logo): "${pr.name||"Product"}"${pr.note?` — ${pr.note}`:""}`}, pBlocks[i]); });
   const prodCount=blocks.length/2;
-  for(const im of imgs){ try{
-    const r=await fetch(im.url,{credentials:"include"}); if(!r.ok) continue; const b=await r.blob(); if(b.size>3.5e6||!/^image\/(jpeg|png|webp|gif)$/.test(b.type)) continue;
-    const data=await new Promise(res=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b); });
-    blocks.push({type:"text",text:`Recent post: "${im.title}"`},{type:"image",source:{type:"base64",media_type:b.type,data}});
-  }catch(_){} }
+  const iBlocks=await Promise.all(imgs.map(im=>sfImageBlock(im.url,1024,true)));
+  imgs.forEach((im,i)=>{ if(iBlocks[i]) blocks.push({type:"text",text:`Recent post: "${im.title}"`}, iBlocks[i]); });
   const vidText=vids.length?"Recent client videos/reels (you can't watch them — use their hooks/scripts/music for the feel):\n"+vids.map(v=>`- "${v.title}"${v.hook?` · hook: ${v.hook}`:""}${v.music?` · music: ${v.music}`:""}${v.script?` · script: ${v.script}`:""}`).join("\n"):"";
   return {blocks, count:blocks.length/2, prodCount, vidText};
 }
@@ -1796,11 +1790,11 @@ const job_limit=(arr)=>arr.some(j=>j.kind==='video')?3:4;
 async function higgsConnected(){ if(window.__sfHiggsOn!==undefined) return window.__sfHiggsOn; try{ const r=await fetch(HIGGS_ENDPOINT+"?mode=ping"); const d=await r.json(); window.__sfHiggsOn=!!d.connected; }catch(_){ window.__sfHiggsOn=false; } return window.__sfHiggsOn; }
 // ── Client-ready AI images: real product photo as reference, exact post size, real logo (all done on our server) ──
 // Any image URL → a Claude image block. Big files (phone screenshots) are scaled down to 1600px JPEG instead of being skipped.
-async function sfImageBlock(url){
+async function sfImageBlock(url, maxPx=1600, always=false){
   try{
     const r=await fetch(url,{credentials:"include"}); if(!r.ok) return null; const b=await r.blob();
-    if(b.size<=3.5e6 && /^image\/(jpeg|png|webp|gif)$/.test(b.type)){ const d64=await new Promise(res=>{const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b);}); return {type:"image",source:{type:"base64",media_type:b.type,data:d64}}; }
-    const bmp=await createImageBitmap(b); const sc=Math.min(1,1600/Math.max(bmp.width,bmp.height));
+    if(!always && b.size<=3.5e6 && /^image\/(jpeg|png|webp|gif)$/.test(b.type)){ const d64=await new Promise(res=>{const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b);}); return {type:"image",source:{type:"base64",media_type:b.type,data:d64}}; }
+    const bmp=await createImageBitmap(b); const sc=Math.min(1,maxPx/Math.max(bmp.width,bmp.height));
     const c=document.createElement("canvas"); c.width=Math.round(bmp.width*sc); c.height=Math.round(bmp.height*sc); c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);
     return {type:"image",source:{type:"base64",media_type:"image/jpeg",data:c.toDataURL("image/jpeg",0.85).split(",")[1]}};
   }catch(_){ return null; }
@@ -1836,9 +1830,9 @@ function AiStatusBar({postId}){
   useEffect(()=>{ const h=()=>tick(x=>x+1); window.addEventListener("sf-ai-status",h); const t=setInterval(h,1000); return ()=>{ window.removeEventListener("sf-ai-status",h); clearInterval(t); }; },[]);
   const items=Object.entries(window.__sfAiStatus||{}).filter(([k])=>k.startsWith(postId+"|")).map(([,v])=>v);
   if(!items.length) return null;
-  return <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:8}}>{items.map(v=>{ const secs=Math.floor((Date.now()-v.at)/1000);
+  return <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:6}}>{items.map(v=>{ const secs=Math.floor((Date.now()-v.at)/1000);
     const col=v.state==="done"?"#05944F":v.state==="error"?"#E11900":"var(--text)";
-    return <div key={v.who} style={{display:"flex",alignItems:"center",gap:10,padding:"9px 12px",borderRadius:10,border:"1px solid var(--border)",background:"var(--surface2)",fontSize:12.5}}>
+    return <div key={v.who} style={{display:"flex",alignItems:"center",gap:8,padding:"4px 10px",borderRadius:99,border:"1px solid var(--border)",background:"var(--surface2)",fontSize:11.5,lineHeight:1.3}}>
       {v.state==="working"?<span style={{width:8,height:8,borderRadius:"50%",background:"var(--text)",animation:"pulse 1.2s ease-in-out infinite",flexShrink:0}}/>:<span style={{width:8,height:8,borderRadius:"50%",background:col,flexShrink:0}}/>}
       <span style={{flex:1,color:col,fontWeight:600}}>{v.who} — {v.text}</span>
       {v.state==="working"&&<span style={{color:"var(--text3)",fontVariantNumeric:"tabular-nums"}}>{Math.floor(secs/60)}:{String(secs%60).padStart(2,"0")}</span>}
@@ -4131,7 +4125,7 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .card:hover{transform:none!important;border-color:#E2E2E2!important;box-shadow:none!important}
 .stat-card:hover{transform:none!important}
 .sf-tile:hover{transform:none;box-shadow:none}
-.sf-sec-title::before{display:none}
+.sf-sec-title::before{display:none} .sf-composer textarea{border:none!important;background:transparent!important;box-shadow:none!important;outline:none!important;padding:8px 10px!important;resize:none}
 .sf-att-pill .sf-att-txt{max-width:0;opacity:0;overflow:hidden;margin-left:0;transition:max-width .25s ease,opacity .2s ease,margin-left .25s ease}.sf-att-pill{transition:height .2s ease,padding .2s ease}.sf-att-pill:hover,.sf-att-pill:focus-visible{height:46px!important;padding:0 16px 0 12px!important}.sf-att-pill:hover .sf-att-txt,.sf-att-pill:focus-visible .sf-att-txt{max-width:220px;opacity:1;margin-left:10px}
 @media (max-width:760px){.sf-att-pill{bottom:calc(env(safe-area-inset-bottom) + 76px)!important;left:12px!important}}
 @media (max-width:900px){.sf-settings{flex-direction:column!important;gap:14px!important}.sf-settings-nav{position:static!important;flex:none!important;width:100%;flex-direction:row!important;overflow-x:auto;gap:6px!important;padding-bottom:4px}.sf-settings-nav>div:first-child{display:none}.sf-settings-group{flex-direction:row!important;gap:4px!important}.sf-settings-group>div:first-child{display:none!important}.sf-settings-group button{border:1px solid var(--border)!important;border-radius:99px!important}}
@@ -9415,15 +9409,21 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
                   if(e.dataTransfer.files?.length) handleCommentFile(e.dataTransfer.files);
                 }}>
                 <AiStatusBar postId={post.id}/>
-                <MentionInput value={comment} onChange={setComment} team={team} placeholder="Add a comment… (type @ to mention, drop files or drag a design from above)" rows={2}/>
-                <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
-                  <input ref={commentFileRef} type="file" multiple style={{display:"none"}} onChange={e=>{handleCommentFile(e.target.files); e.target.value="";}}/>
-                  <button onClick={()=>commentFileRef.current?.click()} disabled={attaching} title="Attach any number of files" style={{width:34,height:34,borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text2)",display:"flex",alignItems:"center",justifyContent:"center",cursor:attaching?"default":"pointer",flexShrink:0}}>
-                    {attaching?<Spinner size={13}/>:<Ico d={Icons.upload} size={14}/>}
-                  </button>
-                  <Btn onClick={sendComment} disabled={sending||(!comment.trim()&&!commentAttachments.length)}>
-                    <Ico d={Icons.send} size={14}/> Send
-                  </Btn>
+                {/* One box: text on top, attach + send inside it (like a chat app) */}
+                <div className="sf-composer" style={{border:"1px solid var(--border2)",borderRadius:14,background:"var(--surface)",padding:"6px 6px 6px 4px",display:"flex",flexDirection:"column"}}
+                  onKeyDown={e=>{ if(e.key==="Enter" && (e.metaKey||e.ctrlKey)){ e.preventDefault(); sendComment(); } }}>
+                  <MentionInput value={comment} onChange={setComment} team={team} placeholder="Add a comment… (type @ to mention, drop files or drag a design here)" rows={2}/>
+                  <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"2px 4px 0 6px"}}>
+                    <input ref={commentFileRef} type="file" multiple style={{display:"none"}} onChange={e=>{handleCommentFile(e.target.files); e.target.value="";}}/>
+                    <button onClick={()=>commentFileRef.current?.click()} disabled={attaching} title="Attach files" aria-label="Attach files" style={{width:32,height:32,borderRadius:99,border:"none",background:"transparent",color:"var(--text2)",display:"flex",alignItems:"center",justifyContent:"center",cursor:attaching?"wait":"pointer"}}>
+                      {attaching?<Spinner size={13}/>:<Ico d={Icons.upload} size={16}/>}
+                    </button>
+                    <button onClick={sendComment} disabled={sending||(!comment.trim()&&!commentAttachments.length)} title="Send (Ctrl/Cmd + Enter)" aria-label="Send"
+                      style={{width:34,height:34,borderRadius:99,border:"none",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer",
+                        background:(sending||(!comment.trim()&&!commentAttachments.length))?"var(--surface2)":"var(--text)",color:(sending||(!comment.trim()&&!commentAttachments.length))?"var(--text3)":"var(--bg)"}}>
+                      {sending?<Spinner size={13}/>:<Ico d={Icons.send} size={15}/>}
+                    </button>
+                  </div>
                 </div>
               </div>
             </>
@@ -61337,11 +61337,10 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
         +`\n\nYou were @mentioned in this task's comment thread by ${user?.name||"a teammate"}. Reply addressed to them, in the thread's language. Use EVERYTHING in the task (brief, caption, script, text on visual, notes, thread, attached images) and the client's latest visuals. Only add generation blocks when they actually ask you to make/generate/create the ${isZ?"video":"image"}s; for questions or feedback just answer.`;
       // this task's own attached images + the client's latest work
       const own=[]; for(const a of [...parse(post.design_assets), ...parse(post.design_urls).map(u=>typeof u==="string"?{url:u}:u)]){ const u=a?.url||a?.file_url; if(u && ((a.type||"").startsWith("image")||/\.(jpe?g|png|webp)(\?|$)/i.test(u)) && own.length<3) own.push(u); }
-      const ownBlocks=[]; for(const u of own){ try{ const r=await fetch(u,{credentials:"include"}); const b=await r.blob(); if(!r.ok||b.size>3.5e6||!/^image\/(jpeg|png|webp|gif)$/.test(b.type)) continue;
-        const d64=await new Promise(res=>{const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b);}); ownBlocks.push({type:"text",text:"Image attached to THIS task:"},{type:"image",source:{type:"base64",media_type:b.type,data:d64}}); }catch(_){} }
+      const ownBlocks=[]; (await Promise.all(own.map(u=>sfImageBlock(u,1024,true)))).forEach(b=>{ if(b) ownBlocks.push({type:"text",text:"Image attached to THIS task:"}, b); });
       _st("loading the client's products and recent designs");
       const ref=post.client_id?await clientVisualRefs((data.posts||[]).filter(p=>p.id!==post.id), post.client_id, 5, sfPickKnowledge(data.clientKnowledge, (data.clients||[]).find(c=>c.id===post.client_id))?.products):{blocks:[],vidText:""};
-      _st("reading the attached image"); let _attBlock=null; if(_att){ try{ const r=await fetch(_att,{credentials:"include"}); const b=await r.blob(); if(r.ok&&b.size<3.5e6&&/^image\/(jpeg|png|webp|gif)$/.test(b.type)){ const d64=await new Promise(res=>{const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b);}); _attBlock={type:"image",source:{type:"base64",media_type:b.type,data:d64}}; } }catch(_){} }
+      _st("reading the attached image"); const _attBlock=_att?await sfImageBlock(_att,1400,true):null;
       const content=[{type:"text",text:taskBlock},...ownBlocks,...(ref.blocks.length?[{type:"text",text:`${post.client_name||"The client"}'s latest visuals — match this look, palette, typography and theme. Any PRODUCT images are the client's real products: feature them exactly (shape, colour, material, label) and describe them precisely in generation prompts:`},...ref.blocks]:[]),
         ...(ref.vidText?[{type:"text",text:ref.vidText}]:[]),{type:"text",text:`RECENT THREAD:\n${thread||"(none)"}\n\n${user?.name||"A teammate"} just wrote: "${triggerContent}"${_att?"\n\nThey attached the image below to THIS message — when they say 'this/same/exact photo' they mean THIS image, not older ones.":""}`}, ...(_attBlock?[_attBlock]:[])];
       _st("waiting for the AI to write the reply");
