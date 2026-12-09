@@ -1808,16 +1808,20 @@ async function sfImageBlock(url){
 // Auto-update: every 2 minutes check whether a newer app.js is live. If so, show a bar; reload by itself
 // the next time the tab is shown again or after 10 idle minutes, so nobody runs an old version for long.
 (function sfUpdateWatch(){
+  // Baseline = the version the SERVER reports when this page starts (not the script tag, which can come from the
+  // browser's cache). Only a version that appears AFTER that counts as an update, and we reload at most once per
+  // 10 minutes per tab, so a cached page can never cause a reload loop.
   if(typeof window==="undefined" || window.__sfUpd) return; window.__sfUpd=true;
-  const cur=(document.querySelector('script[src*="app.js?v="]')?.getAttribute("src")||"").match(/v=(\d+)/)?.[1];
-  if(!cur) return; let pending=false, lastAct=Date.now();
+  const ver=async()=>{ const t=await (await fetch("/index.html?_="+Date.now(),{cache:"no-store"})).text(); return t.match(/app\.js\?v=(\d+)/)?.[1]||null; };
+  let base=null, pending=false, lastAct=Date.now();
   ["keydown","pointerdown"].forEach(ev=>window.addEventListener(ev,()=>{ lastAct=Date.now(); },{passive:true}));
-  const reload=()=>{ try{ location.reload(); }catch(_){} };
+  const canReload=()=>{ try{ const t=Number(sessionStorage.getItem("sf_upd_reload")||0); return Date.now()-t>10*60000; }catch(_){ return false; } };
+  const reload=()=>{ if(!canReload()) return; try{ sessionStorage.setItem("sf_upd_reload",String(Date.now())); }catch(_){} location.reload(); };
   const showBar=()=>{ if(document.getElementById("sf-upd")) return; const b=document.createElement("div"); b.id="sf-upd";
     b.style.cssText="position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:99999;background:#000;color:#fff;padding:10px 16px;border-radius:99px;font:600 13px system-ui;box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:pointer";
-    b.textContent="SocialFlow was updated — tap to refresh"; b.onclick=reload; document.body.appendChild(b); };
-  setInterval(async()=>{ try{ const t=await (await fetch("/index.html?_="+Date.now(),{cache:"no-store"})).text(); const v=t.match(/app\.js\?v=(\d+)/)?.[1];
-    if(v && v!==cur){ pending=true; showBar(); if(Date.now()-lastAct>10*60000) reload(); } }catch(_){} }, 120000);
+    b.textContent="SocialFlow was updated — tap to refresh"; b.onclick=()=>{ try{ sessionStorage.removeItem("sf_upd_reload"); }catch(_){} location.reload(); }; document.body.appendChild(b); };
+  setTimeout(async()=>{ try{ base=await ver(); }catch(_){} }, 15000);
+  setInterval(async()=>{ try{ if(!base){ base=await ver(); return; } const v=await ver(); if(v && v!==base){ pending=true; showBar(); if(Date.now()-lastAct>10*60000) reload(); } }catch(_){} }, 120000);
   document.addEventListener("visibilitychange",()=>{ if(pending && document.visibilityState==="visible") reload(); });
 })();
 // Pop-up for AI agent work (Yahia / Ziad): shown wherever the user is in the app.
