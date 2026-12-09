@@ -773,12 +773,15 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
   const workedIds = new Set((window.__sfTE||[]).filter(t=>t && t.post_id && t.user_email===userEmail && String(t.date||"").slice(0,10)===date).map(t=>t.post_id));
   // Account managers & other roles without a fixed stage: a task whose design/content work is delegated to someone else
   // never sits on their lane — not via timers, coworker lists or any other rule.
-  const _delegatedAway = p => !ownedStage && !p.is_routine && ((p.design_assigned_to && p.design_assigned_to!==userEmail) || (p.content_assigned_to && p.content_assigned_to!==userEmail));
+  // While Content/Design is with someone else, it's off the account manager's lane (it comes back at review).
+  const _delegatedAway = p => !ownedStage && !p.is_routine && ["content_creation","design"].includes(p.stage) && ((p.design_assigned_to && p.design_assigned_to!==userEmail) || (p.content_assigned_to && p.content_assigned_to!==userEmail));
   // Account managers & other roles without a fixed stage: their task sits on their lane only while it is with them —
   // Brief (planning) or a client request. Once it moves on (Content, Design, any review, approval, scheduled, published)
   // it leaves their lane and never comes back. Their own non-production tasks (routines, general tasks) are unaffected.
-  const _amGone = p => !ownedStage && !p.is_routine && !["planning","client_request","on_hold"].includes(p.stage) && ["content_creation","internal_review","design","design_review","client_approval","approved","scheduled","published","rejected"].includes(p.stage);
-  const myPosts = posts.filter(p => !_delegatedAway(p) && !_amGone(p) && _myPost(p));
+  // Account manager lane: Brief → shown · Content/Design → off (creative team has it) · Review / client approval → back on their lane.
+  const _amGone = p => !ownedStage && !p.is_routine && ["content_creation","design"].includes(p.stage) && p.content_assigned_to!==userEmail && p.design_assigned_to!==userEmail;
+  const _amReview = p => !ownedStage && !p.is_routine && ["internal_review","design_review","client_approval"].includes(p.stage) && (p.assigned_to===userEmail || parseJ(p.assigned_to_extra||"[]").includes(userEmail));
+  const myPosts = posts.filter(p => !_delegatedAway(p) && !_amGone(p) && (_myPost(p) || (_amReview(p) && (p.due_date ? String(p.due_date).slice(0,10)===date || (date===today && String(p.due_date).slice(0,10)<today) : date===today))));
   function _myPost(p) {
     // wasOwnerOf (not just live assigned_to) so a content creator's/
     // designer's own work is still findable for them (My Tasks, etc.) even
@@ -845,7 +848,7 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     }
     if (!wasOwnerOf(p, userEmail, userRole)) return false;
     // Account managers etc.: a task whose design/content work is assigned to someone else belongs on that person's lane, not theirs.
-    if (!ownedStage && !p.is_routine && ((p.design_assigned_to && p.design_assigned_to!==userEmail) || (p.content_assigned_to && p.content_assigned_to!==userEmail))) return false;
+    if (!ownedStage && !p.is_routine && ["content_creation","design"].includes(p.stage) && ((p.design_assigned_to && p.design_assigned_to!==userEmail) || (p.content_assigned_to && p.content_assigned_to!==userEmail))) return false;
     // A Calendar Plan parent card isn't a single time-boxed piece of work —
     // it's a container the team edits sub-items inside of (see plan_items),
     // each of which only becomes a real, schedulable Post once it splits
