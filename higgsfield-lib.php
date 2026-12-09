@@ -54,12 +54,20 @@ function hf_submit(string $kind, array $in): array {
     // Real product photos given → image-edit model that keeps the actual product (falls back to text-to-image if refused).
     $refs = array_values(array_filter(array_map('strval', (array)($in['image_urls'] ?? [])), fn($u) => preg_match('#^https://#i', $u)));
     if ($kind !== 'video' && $refs) {
-        $em = defined('HIGGSFIELD_IMAGE_EDIT_MODEL') && HIGGSFIELD_IMAGE_EDIT_MODEL ? HIGGSFIELD_IMAGE_EDIT_MODEL : 'bytedance/seedream/v4/edit';
-        $eb = ['prompt' => 'Use the exact product from the reference photo, unchanged (same shape, stones, metal colour, proportions). ' . $body['prompt'], 'image_urls' => array_slice($refs, 0, 3), 'aspect_ratio' => $body['aspect_ratio'], 'resolution' => $body['resolution']];
-        [$c2, $d2, $e2] = hf_call('POST', hf_base() . '/' . $em, $eb);
-        if ($c2 === 422 && is_array($d2)) { unset($eb['resolution']); [$c2, $d2, $e2] = hf_call('POST', hf_base() . '/' . $em, $eb); }
-        if ($c2 < 300 && ($d2['request_id'] ?? $d2['id'] ?? null)) { $code = $c2; $d = $d2; $err = $e2; $model = $em; goto submitted; }
-        $editErr = 'HTTP ' . $c2 . ' ' . mb_substr(is_array($d2) ? json_encode($d2) : (string)$e2, 0, 300);
+        $memo = sys_get_temp_dir() . '/sf_hf_edit_model.txt';
+        $cands = array_values(array_unique(array_filter([defined('HIGGSFIELD_IMAGE_EDIT_MODEL') ? HIGGSFIELD_IMAGE_EDIT_MODEL : '', trim((string)@file_get_contents($memo)),
+            'bytedance/seedream/v4.5/edit', 'bytedance/seedream/v4/edit', 'bytedance/seedream/v4.5/image-to-image', 'google/nano-banana-pro/edit', 'google/nano-banana/edit',
+            'flux-pro/kontext/max/image-to-image', 'flux-pro/kontext/image-to-image', 'black-forest-labs/flux-kontext/edit', 'openai/gpt-image/edit'])));
+        $ptxt = 'Use the exact product from the reference photo, unchanged (same shape, stones, metal colour, proportions). ' . $body['prompt'];
+        $c2 = 0; $d2 = null; $e2 = '';
+        foreach ($cands as $em) {
+            $eb = ['prompt' => $ptxt, 'image_urls' => array_slice($refs, 0, 3), 'aspect_ratio' => $body['aspect_ratio']];
+            [$c2, $d2, $e2] = hf_call('POST', hf_base() . '/' . $em, $eb);
+            if ($c2 === 422) { $eb2 = ['prompt' => $ptxt, 'input_images' => array_slice($refs, 0, 3), 'aspect_ratio' => $body['aspect_ratio']]; [$c3, $d3, $e3] = hf_call('POST', hf_base() . '/' . $em, $eb2); if ($c3 < 300) [$c2, $d2, $e2] = [$c3, $d3, $e3]; }
+            if ($c2 < 300 && ($d2['request_id'] ?? $d2['id'] ?? null)) { @file_put_contents($memo, $em); $usedRef = true; $code = $c2; $d = $d2; $err = $e2; $model = $em; goto submitted; }
+            if ($c2 !== 404) { $em = $em . ' (' . $c2 . ')'; break; }
+        }
+        $editErr = ($em ?? '') . ' → HTTP ' . $c2 . ' ' . mb_substr(is_array($d2) ? json_encode($d2) : (string)$e2, 0, 300);
         error_log('[higgsfield] edit model refused: ' . $editErr);
     }
     [$code, $d, $err] = hf_call('POST', hf_base() . '/' . ltrim($model, '/'), $body);
@@ -77,7 +85,7 @@ function hf_submit(string $kind, array $in): array {
     $rid = $d['request_id'] ?? ($d['id'] ?? null);
     if ($code >= 300 || !$rid) return ['error' => 'Higgsfield refused (HTTP ' . $code . '): ' . (is_array($d) ? json_encode($d) : $err)];
     try { require_once __DIR__ . '/usage-lib.php'; usage_record_higgs($kind, $model); } catch (Throwable $e) {}
-    return ['request_id' => $rid, 'status_url' => $d['status_url'] ?? (hf_base() . '/requests/' . $rid . '/status'), 'model' => $model, 'edit_error' => $editErr ?? null];
+    return ['request_id' => $rid, 'status_url' => $d['status_url'] ?? (hf_base() . '/requests/' . $rid . '/status'), 'model' => $model, 'edit_error' => $editErr ?? null, 'used_reference' => !empty($usedRef)];
 }
 // Check a job. Returns ['status'=>queued|in_progress|completed|failed, 'url'=>media url when done].
 function hf_status(string $statusUrl): array {

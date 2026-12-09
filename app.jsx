@@ -1812,7 +1812,7 @@ async function sfClientImage(prompt, clientId, post, spec={}){
 }
 async function higgsGenerate(kind, {prompt, aspect_ratio, image_url, duration, image_urls}={}, {pollMs=4000, maxPolls=90}={}){
   const r=await fetch(HIGGS_ENDPOINT+"?mode=create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,prompt,aspect_ratio,image_url,duration,image_urls})});
-  const d=await r.json(); if(!r.ok||!d.status_url) throw new Error(d.error||"Higgsfield didn't start the job"); window.__sfLastHiggsModel=d.model||""; window.__sfLastHiggsEditErr=d.edit_error||"";
+  const d=await r.json(); if(!r.ok||!d.status_url) throw new Error(d.error||"Higgsfield didn't start the job"); window.__sfLastHiggsModel=d.model||""; window.__sfLastHiggsEditErr=d.edit_error||""; window.__sfLastHiggsRef=!!d.used_reference;
   for(let i=0;i<maxPolls;i++){ await new Promise(z=>setTimeout(z,pollMs));
     const s=await (await fetch(HIGGS_ENDPOINT+"?mode=status&status_url="+encodeURIComponent(d.status_url))).json();
     if(s.status==="completed"&&s.url) return s.url; if(s.status==="failed") throw new Error("Higgsfield: "+(s.error||"generation failed")); }
@@ -61170,7 +61170,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
         try{
           const url=job.kind==="video"
             ? await higgsGenerate("video",{prompt:job.spec.prompt,aspect_ratio:job.spec.aspect_ratio||"9:16",duration:job.spec.duration||5},{pollMs:6000,maxPolls:300})
-            : await (async()=>{ const g=await sfClientImage(job.spec.prompt, post.client_id, post, job.spec); if(g.product) say(/edit/.test(g.model)?`Used the real photo of "${g.product}" as the reference.`:`Couldn't use the product photo (Higgsfield refused the edit model${window.__sfLastHiggsEditErr?": "+window.__sfLastHiggsEditErr:""}) — the product is drawn from the description.`); if(!g.logo) say("Note: no logo saved in this client's Brand Guidelines, so none was added."); if(!g.product) say("Note: no matching product photo in Brand Guidelines, so the product is drawn from the description."); return g.url; })();
+            : await (async()=>{ const g=await sfClientImage(job.spec.prompt, post.client_id, post, job.spec); if(g.product) say(window.__sfLastHiggsRef?`Used the real photo of "${g.product}" as the reference.`:`Couldn't use the product photo (Higgsfield refused the edit model${window.__sfLastHiggsEditErr?": "+window.__sfLastHiggsEditErr:""}) — the product is drawn from the description.`); if(!g.logo) say("Note: no logo saved in this client's Brand Guidelines, so none was added."); if(!g.product) say("Note: no matching product photo in Brand Guidelines, so the product is drawn from the description."); return g.url; })();
           const asset={name:`${name} ${job.kind} ${ix+1} (Higgsfield)`, type:job.kind, url, uploaded_at:new Date().toISOString(), ai_prompt:job.spec.prompt, by:name};
           // Save from the latest copy of the task (not a stale one), then update the screen.
           const curP=((window.__sfData?.posts)||data.posts||[]).find(p=>p.id===post.id)||post;
