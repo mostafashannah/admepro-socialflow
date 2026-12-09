@@ -1129,8 +1129,13 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
       if (sl.start_mins >= WORKING_END*60) { slots.splice(i,1); continue; }
       if (sl.end_mins > WORKING_END*60) { sl.end_mins = WORKING_END*60; sl.end_time = minsToAmPm(sl.end_mins); sl.duration_mins = sl.end_mins - sl.start_mins; }
     }
-    for (let i = 0; i < slots.length; i++) { const sl = slots[i]; const pp = posts.find(x=>x.id===sl.post_id)||{}; if (!pp.is_routine) continue;
-      const key = String(pp.title||"").trim().toLowerCase()+"|"+sl.start_mins; if (seenRoutine.has(key)) { slots.splice(i--,1); } else seenRoutine.add(key); }
+    // Same routine twice at the same time (incl. a grey projected copy next to the real task) → show it once, keep the real one.
+    const realKeys = new Set(slots.filter(sl=>!String(sl.post_id).startsWith("proj_")).map(sl=>String((posts.find(x=>x.id===sl.post_id)||{}).title||"").trim().toLowerCase()+"|"+sl.start_mins));
+    for (let i = 0; i < slots.length; i++) { const sl = slots[i]; const pp = posts.find(x=>x.id===sl.post_id)||{};
+      const key = String(pp.title||"").trim().toLowerCase()+"|"+sl.start_mins;
+      if (String(sl.post_id).startsWith("proj_")) { if (realKeys.has(key) || seenRoutine.has(key)) { slots.splice(i--,1); continue; } seenRoutine.add(key); continue; }
+      if (!pp.is_routine) continue;
+      if (seenRoutine.has(key)) { slots.splice(i--,1); } else seenRoutine.add(key); }
   }
   // Blocks WITHOUT a real slot of their own (a "delivered here" block estimated back from the delivery time, or a task with
   // no due time) go to the nearest free gap the same day so they don't sit on top of real tasks. Tasks with a due time never move.
