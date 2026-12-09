@@ -61329,7 +61329,11 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
   const replyCreativeInComment = async (who, post, project, triggerContent, user, attachment=null, moreAttachments=[]) => {
     // Several images in one comment: the FIRST is the photo to edit, the others are references (skin tone, style, light).
     const _isImg = a => a?.file_url && (/^image\//.test(a.file_type||"")||a.file_type==="image"||/\.(jpe?g|png|webp)(\?|$)/i.test(a.file_url));
-    const _moreRefs = (moreAttachments||[]).filter(_isImg).map(a=>a.file_url).slice(0,3);
+    let _moreRefs = (moreAttachments||[]).filter(_isImg).map(a=>a.file_url).slice(0,3);
+    const _allImgs = [attachment, ...(moreAttachments||[])].filter(_isImg).map(a=>a.file_url);   // img 1, img 2, … in attach order
+    const _baseN = Number((String(triggerContent||"").match(/\b(?:edit|fix|change|use|keep)\s+(?:img|image|photo|pic)\s*#?\s*(\d)\b/i)||String(triggerContent||"").match(/\b(?:img|image|photo|pic)\s*#?\s*(\d)\b[^.]{0,30}\b(?:to edit|as (?:the )?base|edit)\b/i)||[])[1]||1);
+    const _imgMap = _allImgs.length>1 ? _allImgs.map((u,i)=>`img ${i+1}`).join(", ") : "";
+    if(_allImgs.length>1 && _baseN>1 && _baseN<=_allImgs.length){ attachment = {...attachment, file_url:_allImgs[_baseN-1], file_type:"image"}; _moreRefs = _allImgs.filter((_,i)=>i!==_baseN-1).slice(0,3); }
     const _nm = who==="ziad"?"Ziad":"Yahia"; let _step="starting", _done=false;
     const _ck = post.id+"|"+_nm; delete window.__sfAiCancel[_ck];
     const _chk = () => { if(window.__sfAiCancel[_ck]) throw new Error("stopped by you"); };
@@ -61337,7 +61341,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
     sfAiStatus(post.id, _nm, "reading the task…");
     setTimeout(()=>{ if(!_done) sfAiPopup(`${_nm} is still working — current step: ${_step}`); }, 90000);
     setTimeout(()=>{ if(!_done) sfAiPopup(`${_nm} seems stuck at: ${_step}. Send this to support.`); }, 240000);
-    const _att = attachment?.file_url && (/^image\//.test(attachment.file_type||"")||/\.(jpe?g|png|webp)(\?|$)/i.test(attachment.file_url)) ? attachment.file_url : "";
+    let _att = attachment?.file_url && (/^image\//.test(attachment.file_type||"")||/\.(jpe?g|png|webp)(\?|$)/i.test(attachment.file_url)) ? attachment.file_url : "";
     const isZ = who==="ziad", name = isZ?"Ziad":"Yahia", email = who+"@ai.socialflow";
     const say = (text)=>{ const payload={post_id:post.id, content:text, author_name:name, author_email:email, type:"ai_reply", audience:"internal"};
       const local={...payload,id:uid(),created_date:new Date().toISOString()}; setData(d=>({...d,comments:[...d.comments,local]}));
@@ -61360,7 +61364,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
       const ref=post.client_id?await clientVisualRefs((data.posts||[]).filter(p=>p.id!==post.id), post.client_id, 5, sfPickKnowledge(data.clientKnowledge, (data.clients||[]).find(c=>c.id===post.client_id))?.products):{blocks:[],vidText:""};
       _st("reading the attached image"); const _attBlock=_att?await sfImageBlock(_att,1400,true):null;
       const content=[{type:"text",text:taskBlock},...ownBlocks,...(ref.blocks.length?[{type:"text",text:`${post.client_name||"The client"}'s latest visuals — match this look, palette, typography and theme. Any PRODUCT images are the client's real products: feature them exactly (shape, colour, material, label) and describe them precisely in generation prompts:`},...ref.blocks]:[]),
-        ...(ref.vidText?[{type:"text",text:ref.vidText}]:[]),...(await Promise.all(_moreRefs.map(u=>sfImageBlock(u,1024,true)))).filter(Boolean).flatMap(b=>[{type:"text",text:"REFERENCE image (guide only):"},b]),{type:"text",text:`RECENT THREAD:\n${thread||"(none)"}\n\n${user?.name||"A teammate"} just wrote: "${triggerContent}"${_att?"\n\nThey attached the image below to THIS message — when they say 'this/same/exact photo' they mean THIS image, not older ones."+(_moreRefs.length?` They also attached ${_moreRefs.length} REFERENCE image(s) after it (shown last) — use them only as a guide (skin tone, light, style); don't copy them.`:""):""}`}, ...(_attBlock?[_attBlock]:[])];
+        ...(ref.vidText?[{type:"text",text:ref.vidText}]:[]),...(await Promise.all(_moreRefs.map(u=>sfImageBlock(u,1024,true)))).filter(Boolean).flatMap(b=>[{type:"text",text:"REFERENCE image (guide only):"},b]),{type:"text",text:`RECENT THREAD:\n${thread||"(none)"}\n\n${user?.name||"A teammate"} just wrote: "${triggerContent}"${_att?"\n\nThey attached the image below to THIS message — when they say 'this/same/exact photo' they mean THIS image, not older ones."+(_allImgs.length>1?` Images are numbered in the order they were attached (img 1, img 2, …); the photo to edit is img ${_baseN}.`:"")+(_moreRefs.length?` They also attached ${_moreRefs.length} REFERENCE image(s) after it (shown last) — use them only as a guide (skin tone, light, style); don't copy them.`:""):""}`}, ...(_attBlock?[_attBlock]:[])];
       _st("waiting for the AI to write the reply");
       const {d}=await callProModel(m=>({model:m,max_tokens:6000,system:sysP,messages:[{role:"user",content}]}), getAIPrefs());
       _st("posting the reply"); const _higgsOpts={};
@@ -61422,7 +61426,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
               const _edit = _thrRefs.length>0 && !_wantsNew && (!!_att || _editWords);
               const _wantsText=/\btext\b|headline|كلام|نص/i.test(triggerContent||"");
               const _spec={_cancelKey:_ck, ...job.spec, headline: job.spec.headline || (_wantsText ? String(post.text_on_visual||post.title||"").split("\n")[0].slice(0,60) : "")};
-              const g=await sfClientImage(job.spec.prompt, post.client_id, post, _spec, _edit ? [..._thrRefs.slice(0,1), ..._moreRefs] : [], _edit, triggerContent);
+              const g=await sfClientImage(job.spec.prompt, post.client_id, post, _spec, _edit ? [..._thrRefs.slice(0,1), ..._moreRefs] : [], _edit, String(triggerContent||"").replace(/\b(img|image|photo|pic)\s*#?\s*(\d)\b/gi,(m0,w,d)=>{ const n=Number(d); if(!_allImgs.length||n>_allImgs.length) return m0; const order=[_baseN, ..._allImgs.map((_,i)=>i+1).filter(i=>i!==_baseN)]; return `image ${order.indexOf(n)+1}`; }));
               if(_edit) say(`Edit mode: I kept your attached photo and only changed what you asked${g.product?` (product: ${g.product})`:""}.`); if(g.product) say(window.__sfLastHiggsRef?`Used the real photo of "${g.product}" as the reference.`:`Couldn't use the product photo (Higgsfield refused the edit model${window.__sfLastHiggsEditErr?": "+window.__sfLastHiggsEditErr:""}) — the product is drawn from the description.`); if(!g.logo) say("Note: no logo saved in this client's Brand Guidelines, so none was added."); if(!g.product) say("Note: no matching product photo in Brand Guidelines, so the product is drawn from the description."); return g.url; })();
           const asset={name:`${name} ${job.kind} ${ix+1} (Higgsfield)`, type:job.kind, url, uploaded_at:new Date().toISOString(), ai_prompt:job.spec.prompt, by:name};
           // Save from the latest copy of the task (not a stale one), then update the screen.
