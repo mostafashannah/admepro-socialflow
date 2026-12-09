@@ -578,6 +578,7 @@ function countOverdueTasks(member, posts) {
   const today = new Date().toISOString().split("T")[0];
   return (posts||[]).filter(p=>{
     if (p.assigned_to !== member?.email) return false;
+    if (sfAiOwned(p)) return false;
     if (!p.due_date || p.due_date >= today) return false;
     if (["published","scheduled","approved","rejected","on_hold"].includes(p.stage)) return false;
     if (ownedStage && p.stage !== ownedStage) return false;
@@ -783,6 +784,8 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     // check, e.g. the double-booking conflict check in the assign modal,
     // which cares who holds it right now.)
     if (p.is_plan_parent) return false;
+    // Back in Design for Yahia/Ziad (AI) → off every human lane; no delay counted on anyone.
+    if (sfAiOwned(p)) return false;
     // Waiting the team leader's approval (e.g. Suha) = on hold: it doesn't take time on anyone's lane until it comes back or moves on.
     // Waiting for the team leader's approval: off everyone's open workload — but the person who submitted it
     // keeps it on their lane as FINISHED work (stage stays Design/Content until the leader approves, so no
@@ -5048,8 +5051,10 @@ function insideDelayWindow(ms=Date.now()) {
   const h = d.getHours() + d.getMinutes()/60; return h >= DELAY_WINDOW.from && h < DELAY_WINDOW.to;
 }
 // Delay counter: from the task's due time until it is moved to review (live while it is still with its owner).
+const sfAiOwned = p => /@ai\.socialflow$/i.test(String(p?.design_assigned_to||"")) && p?.stage==="design";
 function postDelayInfo(post, asOfDate) {
   if(!post?.due_date) return null;
+  if(sfAiOwned(post)) return null;   // Yahia/Ziad is redoing it — no delay on the team
   const hhmm = (post.due_time && /^\d{1,2}:\d{2}/.test(post.due_time)) ? post.due_time.slice(0,5) : "23:59";
   const [h,m] = hhmm.split(":").map(Number);
   const dueTs = new Date(`${String(post.due_date).slice(0,10)}T00:00:00`); dueTs.setHours(h, m, 0, 0);
@@ -60892,10 +60897,12 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
     }
     // @Yahia — design-focused reply, same pattern as Sara's.
     if(/@yahia\b/i.test(content) && post) {
+      sfHandToAi(post, "yahia");
       replyCreativeInComment("yahia", post, project, content, user);
     }
     // @Ziad — AI Video Specialist: plans and makes videos for this task.
     if(/@(ziad|زياد)/i.test(content) && post) {
+      sfHandToAi(post, "ziad");
       replyCreativeInComment("ziad", post, project, content, user);
     }
     // @Mai — analytical/account-strategy read, grounded in that client's
@@ -61107,6 +61114,13 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
   // @Yahia / @Ziad on a task card: they read EVERYTHING on the task (brief, caption, script, text on visual, notes,
   // the thread, its attached images), study the client's latest visuals, reply in the thread, and — when asked to
   // make something — generate it on Higgsfield and attach it to the task's design assets.
+  // A task sitting in Design that's handed to Yahia/Ziad becomes theirs: the designers are free and no delay counts on them.
+  const sfHandToAi = (post, who) => {
+    if(post.stage!=="design" || sfAiOwned(post)) return;
+    const upd = {design_assigned_to: who+"@ai.socialflow"};
+    setData(d=>({...d,posts:d.posts.map(p=>p.id===post.id?{...p,...upd}:p)}));
+    ue("Post", post.id, upd).catch(()=>{});
+  };
   const replyCreativeInComment = async (who, post, project, triggerContent, user) => {
     const isZ = who==="ziad", name = isZ?"Ziad":"Yahia", email = who+"@ai.socialflow";
     const say = (text)=>{ const payload={post_id:post.id, content:text, author_name:name, author_email:email, type:"ai_reply", audience:"internal"};
