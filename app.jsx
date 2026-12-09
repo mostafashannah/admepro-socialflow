@@ -7526,6 +7526,18 @@ function PostFinalPreview({post}) {
   );
 }
 
+// Task title edits in place (click it, type, Enter or click away to save, Esc to cancel) — like Trello.
+function SfEditableTitle({post, canEdit, onSave}){
+  const [ed,setEd]=useState(false); const [v,setV]=useState(post.title||"");
+  useEffect(()=>{ if(!ed) setV(post.title||""); },[post.title, ed]);
+  const st={fontFamily:"'Montserrat',sans-serif",fontSize:22,fontWeight:700,lineHeight:1.2};
+  const save=()=>{ const t=v.trim(); setEd(false); if(t && t!==post.title) onSave(t); else setV(post.title||""); };
+  if(!canEdit) return <h2 style={st}>{post.title}</h2>;
+  if(!ed) return <h2 style={{...st,cursor:"text",borderRadius:6,margin:"0 -6px",padding:"2px 6px"}} title="Click to rename" onClick={()=>setEd(true)} onMouseEnter={e=>e.currentTarget.style.background="var(--surface2)"} onMouseLeave={e=>e.currentTarget.style.background="transparent"}>{post.title}</h2>;
+  return <textarea autoFocus value={v} rows={1} onChange={e=>setV(e.target.value)} onBlur={save} onFocus={e=>e.target.select()}
+    onKeyDown={e=>{ if(e.key==="Enter"&&!e.shiftKey){ e.preventDefault(); save(); } if(e.key==="Escape"){ setV(post.title||""); setEd(false); } }}
+    style={{...st,width:"100%",resize:"none",border:"1px solid var(--border2)",borderRadius:6,background:"var(--surface)",color:"var(--text)",padding:"2px 6px",margin:"0 -6px",outline:"none",overflow:"hidden"}}/>;
+}
 function PostDetail({post,project,projects=[],team,comments,onClose,onStageChange,onUndoPush,onRunReview,onLeaderDecide,onAddComment,onDeleteComment,currentUser,timeEntries,onStartTimer,onPauseTimer,onResumeTimer,onEdit,onDelete,onInsightsRefreshed,clientKnowledge,clientIntelligence,client,allClientPosts,onCaptionChosen,onMemoryLearn,integrations=[],onAddAsset,assets=[],allPosts=[],contactReports=[],onUpdatePlanItem,onSplitPlanItem}) {
   if(post?.is_plan_parent) {
     return (
@@ -8250,7 +8262,7 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
             under it, then a details strip for due date / assignee / time —
             in that order top to bottom. */}
         <div style={{display:"flex",flexDirection:"column",gap:10}}>
-          <h2 style={{fontFamily:"'Montserrat',sans-serif",fontSize:22,fontWeight:700,lineHeight:1.2}}>{post.title}</h2>
+          <SfEditableTitle post={post} canEdit={!!onEdit && currentUser?.role!=="client"} onSave={t=>onEdit({...post, title:t})}/>
           <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
             {project&&<span style={{fontSize:12,color:"var(--text2)"}}>{project.title} · {project.client_name}</span>}
             {(()=>{
