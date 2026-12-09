@@ -1285,6 +1285,19 @@ function sfContentCredit(post, timeEntries, me, teamList) {
   if (me?.email && me.role==="content_creator") return me.email;
   return post.content_assigned_to || post.assigned_to || "";
 }
+function sfOverlapBlocked(email, date, hhmm, dur, excludeId){
+  try{
+    const D=window.__sfData||{}; if(!email||!date||!hhmm) return false;
+    const posts=(D.posts||[]).filter(p=>p.id!==excludeId);
+    const clash=sfFindClash(posts, D.team, email, String(date).slice(0,10), hhmm, dur);
+    if(!clash) return false;
+    const who=((D.team||[]).find(m=>m.email===email)||{}).name||email;
+    const cp=clash.post||{}; const cl=(D.clients||[]).find(c=>c.id===cp.client_id); const ids=cl?getAccountManagerIds(cl):[];
+    const am=(D.team||[]).find(m=>m.email===cp.created_by_email && ["account_manager","account_director","account_executive","admin"].includes(m.role)) || (ids.length?(D.team||[]).find(m=>ids.includes(m.id)):null);
+    alert(`${who} already has "${clash.title}" at ${minsToAmPm(clash.start)}–${minsToAmPm(clash.end)}.\n\n`+(clash.free!=null?`First free time that day: ${minsToAmPm(clash.free)} — change the time to that.`:`No free slot left that day — pick another day or person.`)+`\n\nOr ask ${am?.name||"the account manager"} (account manager on "${clash.title}") to put it on hold first.`);
+    return true;
+  }catch(_){ return false; }
+}
 function sfDesignCredit(post, timeEntries, me, teamList) {
   const by = {}; (timeEntries||[]).forEach(t=>{ if(t && t.post_id===post.id && t.user_email) by[t.user_email]=(by[t.user_email]||0)+(Number(t.total_seconds)||0)+(t.status==="active"&&t.started_at?Math.max(0,(Date.now()-parseSqlUtc(t.started_at).getTime())/1000):0); });
   const team = teamList || [];
@@ -7686,6 +7699,7 @@ function PostDetail({post,project,projects=[],team,comments,onClose,onStageChang
     // This popup sets the work deadline (due_date/due_time) for whoever picks
     // the task up next — it's deliberately separate from scheduled_date/time,
     // which is the actual publish date and isn't touched here.
+    if(sfOverlapBlocked(assignForm.assigned_to, assignForm.scheduled_date, due_time, estimated_minutes, post.id)) return;
     onStageChange(post, assignStage, {
       assigned_to: assignForm.assigned_to,
       due_date: assignForm.scheduled_date,
@@ -57879,6 +57893,7 @@ function App() {
   // reassigns it to that person and sets its due date/time to the slot
   // clicked, instead of creating a brand-new task.
   const assignExistingTaskToSlot = (taskId, slot, estimatedMinutes=null) => {
+    { const tp=data.posts.find(p=>p.id===taskId)||{}; if(slot?.due_time && sfOverlapBlocked(slot.assigned_to, slot.due_date, slot.due_time, estimatedMinutes||estimateDuration(tp), taskId)) return; }
     const updates = {assigned_to: slot.assigned_to, due_date: slot.due_date, due_time: slot.due_time};
     if (estimatedMinutes) updates.estimated_minutes = estimatedMinutes; // manual override from the Existing Task picker
     // Dropping a task onto a designer's/content creator's free slot only
@@ -60935,6 +60950,9 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       if(row) ue("TaskLog",row.id,{opened_at:new Date().toISOString()}).catch(()=>{}); }).catch(()=>{});
   },[selectedPost?.id]);
   const handleEditPost = (updatedPost0) => { let updatedPost = updatedPost0;
+    { const b=data.posts.find(p=>p.id===updatedPost.id);
+      const changed = b && (b.due_time!==updatedPost.due_time || String(b.due_date||"").slice(0,10)!==String(updatedPost.due_date||"").slice(0,10) || b.assigned_to!==updatedPost.assigned_to);
+      if(changed && updatedPost.due_time && updatedPost.due_date && !updatedPost.is_routine && sfOverlapBlocked(updatedPost.assigned_to, updatedPost.due_date, updatedPost.due_time, estimateDuration(updatedPost), updatedPost.id)) return; }
     // Same stage but a different person in charge -> close their row, open the new person's.
     try {
       const before = data.posts.find(p=>p.id===updatedPost.id);
@@ -61625,6 +61643,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
 
   const overrideSchedule = async (postId, userEmail, date, newStartMins) => {
     const post = data.posts.find(p=>p.id===postId);
+    if(sfOverlapBlocked(userEmail, date, minsToHHMM(newStartMins), estimateDuration(post||{}), postId)) return;
     // Remove existing override for this post+user+date in DB
     const existing = (data.scheduleOverrides||[]).find(o=>o.post_id===postId&&o.user_email===userEmail&&o.date===date);
     if(existing?.id) { de("ScheduleOverride", existing.id).catch(()=>{}); }
