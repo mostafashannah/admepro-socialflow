@@ -787,26 +787,30 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     if (!p.is_routine && p.leader_review_status === "pending") {
       const sub = p.stage==="design" ? (p.design_assigned_to||p.assigned_to) : p.stage==="content_creation" ? (p.content_assigned_to||p.assigned_to) : p.assigned_to;
       const subDay = p.leader_review_at ? new Date(parseSqlUtc(p.leader_review_at).getTime()+2*3600000).toISOString().slice(0,10) : null;
-      if (sub === userEmail && (p.due_date ? String(p.due_date).slice(0,10) === date : subDay === date)) { awaitingIds.add(p.id); return true; }
+      const inIt = sub === userEmail || parseJ(p.assigned_to_extra||"[]").includes(userEmail) || parseJ(p.task_steps||"[]").some(st=>st&&st.email===userEmail);
+      if (inIt && (p.due_date ? String(p.due_date).slice(0,10) === date : subDay === date)) { awaitingIds.add(p.id); return true; }
       return false;
     }
     // Shared task: whoever marked their part done is free — it leaves their lane (the others keep it).
-    if (!p.is_routine && parseJ(p.assigned_to_extra||"[]").length && sfPartDone(p, userEmail) && ["planning","content_creation","design"].includes(p.stage)) return false;
+    if (!p.is_routine && parseJ(p.assigned_to_extra||"[]").length && sfPartDone(p, userEmail) && ["planning","content_creation","design"].includes(p.stage)) { if (!(p.due_date ? String(p.due_date).slice(0,10) === date : date === today)) return false; awaitingIds.add(p.id); return true; }
     // Task flow: a task split into steps puts each person on their lane ONLY for their own step window, until they submit it.
     { const steps = parseJ(p.task_steps||"[]");
       if (!p.is_routine && Array.isArray(steps) && steps.length) {
-        if (!["planning","content_creation","design"].includes(p.stage)) return false;
-        const mine = steps.filter(st => st && st.email === userEmail && st.status !== "submitted");
-        if (!mine.length) return false;
         const onDay = p.due_date ? String(p.due_date).slice(0,10) === date : date === today;
-        if (!onDay) return false;
+        const anyMine = steps.filter(st => st && st.email === userEmail);
+        if (!anyMine.length || !onDay) return false;
+        const mine = anyMine.filter(st => st.status !== "submitted");
+        // submitted step, or the task moved on → stays on the lane as done
+        if (!mine.length || !["planning","content_creation","design"].includes(p.stage)) { awaitingIds.add(p.id); return true; }
         stepIds.set(p.id, mine[0]); return true;
       } }
     // Coworker (added next to the owner): the task sits on their lane too while it is being worked on (Brief / Content / Design).
     if (!p.is_routine && p.assigned_to !== userEmail && parseJ(p.assigned_to_extra||"[]").includes(userEmail)) {
-      if (!["planning","content_creation","design"].includes(p.stage)) return false;
+      const onDayC = p.due_date ? String(p.due_date).slice(0,10) === date : date === today;
+      if (!onDayC) return false;
+      if (!["planning","content_creation","design"].includes(p.stage)) { awaitingIds.add(p.id); return true; }   // moved on → done
       coworkerIds.add(p.id);
-      return p.due_date ? String(p.due_date).slice(0,10) === date : date === today;
+      return true;
     }
     // Routine tasks belong to whoever they're assigned to, on their own due day, whatever their role/stage.
     if (p.is_routine) return p.assigned_to === userEmail && (!p.due_date || String(p.due_date).slice(0,10) === date);
@@ -865,6 +869,9 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     const _snapToday = completedHistory.some(h=>h && h.due_date && String(h.due_date).slice(0,10)===date && h.by===userEmail);
     if (completedOnViewedDay && !_snapToday && (!p.due_date || p.due_date===date)) return true;
     if (!_snapToday && p.due_date && p.due_date===date && (completedHistory.some(h=>!h.due_date && (!h.by||h.by===userEmail)) || completedAt)) return true;
+    // Moved past this person's stage (by anyone) on its due day → keep it on their lane as done, never hide it.
+    const _past = {planning:0,content_creation:1,internal_review:2,design:3,design_review:4,client_approval:5,approved:6,scheduled:7,published:8};
+    if (ownedStage && p.stage !== ownedStage && p.due_date && String(p.due_date).slice(0,10) === date && (_past[p.stage] ?? -1) > (_past[ownedStage] ?? 99)) { awaitingIds.add(p.id); return true; }
     if (ownedStage && p.stage !== ownedStage) return false;
     // Sent back for another round and now owned by SOMEONE ELSE — only the
     // current owner of this stage has it as active work; the earlier person
