@@ -2324,14 +2324,47 @@ function getAIPrefs() {
 // overload/rate-limit style failure (429/500/502/503/529) — retries once
 // against the configured secondary model, same behavior as agentAI()'s
 // fallback for the sub-agents.
+// Reads Anthropic's streamed events and rebuilds the same message object a normal call returns
+// (content blocks incl. tool_use / web search, stop_reason, usage), calling onText(fullTextSoFar) as text arrives.
+async function sfReadAiStream(res, onText){
+  const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "", text = "";
+  const msg = {content:[], stop_reason:null, usage:{}, model:""};
+  const jsonBuf = {};
+  for(;;){
+    const {value, done} = await reader.read(); if(done) break;
+    buf += dec.decode(value, {stream:true});
+    let i; while((i = buf.indexOf("\n")) >= 0){
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i+1);
+      if(!line.startsWith("data:")) continue;
+      let ev; try{ ev = JSON.parse(line.slice(5)); }catch(_){ continue; }
+      if(ev.type === "error"){ const e = new Error(ev.error?.message || "AI stream error"); e.status = ev.error?.type==="overloaded_error" ? 529 : 500; throw e; }
+      if(ev.type === "message_start"){ msg.model = ev.message?.model||""; msg.usage = {...(ev.message?.usage||{})}; }
+      else if(ev.type === "content_block_start"){ msg.content[ev.index] = {...ev.content_block}; if(ev.content_block?.type==="text") msg.content[ev.index].text = ev.content_block.text||""; }
+      else if(ev.type === "content_block_delta"){
+        const b = msg.content[ev.index] || (msg.content[ev.index] = {type:"text", text:""});
+        if(ev.delta?.type === "text_delta"){ b.text = (b.text||"") + ev.delta.text; text += ev.delta.text; try{ onText(text); }catch(_){} }
+        else if(ev.delta?.type === "input_json_delta"){ jsonBuf[ev.index] = (jsonBuf[ev.index]||"") + (ev.delta.partial_json||""); }
+        else if(ev.delta?.type === "citations_delta"){ (b.citations = b.citations||[]).push(ev.delta.citation); }
+      }
+      else if(ev.type === "content_block_stop"){ if(jsonBuf[ev.index]!=null){ try{ msg.content[ev.index].input = JSON.parse(jsonBuf[ev.index]||"{}"); }catch(_){ msg.content[ev.index].input = {}; } } }
+      else if(ev.type === "message_delta"){ msg.stop_reason = ev.delta?.stop_reason || msg.stop_reason; msg.usage = {...msg.usage, ...(ev.usage||{})}; }
+    }
+  }
+  msg.content = msg.content.filter(Boolean);
+  if(!msg.content.length && !msg.stop_reason){ const e = new Error("Empty AI stream"); e.status = 502; throw e; }
+  return msg;
+}
 async function callProModel(makeBody, aiPrefs) {
   const tryModel = async (m, timeoutMs=0) => {
     const ctl = timeoutMs ? new AbortController() : null;
     const timer = ctl ? setTimeout(()=>ctl.abort(), timeoutMs) : null;
     const _t0=Date.now();
     try {
-      const res = await fetch(AI_ENDPOINT, {method:"POST", headers:AI_HEADERS, body: JSON.stringify(makeBody(m)), signal: ctl?.signal});
-      const d = await res.json();
+      const _body = makeBody(m);
+      if (aiPrefs.onText) _body.stream = true;   // Pro chat: show the reply word by word
+      const res = await fetch(AI_ENDPOINT, {method:"POST", headers:AI_HEADERS, body: JSON.stringify(_body), signal: ctl?.signal});
+      if (aiPrefs.onText && timer) clearTimeout(timer);   // streaming: the timeout only guards the wait for the first word
+      const d = (aiPrefs.onText && /event-stream/.test(res.headers.get("content-type")||"")) ? await sfReadAiStream(res, aiPrefs.onText) : await res.json();
       if(d.error || !res.ok) {
         const err = new Error((d.error&&(d.error.message||d.error))||`API error ${res.status}`);
         err.status = res.status;
@@ -55725,7 +55758,12 @@ RULES:
 
       const aiPrefs = getAIPrefs();
       // Voice mode answers on the fast model first (seconds, not tens of seconds); normal model if that fails.
-      const vPrefs = window.__sfVoiceModeOn ? {...aiPrefs, model:"claude-sonnet-5-5", fallbackModel:null} : aiPrefs;
+      // Live reply: the answer appears word by word in a temporary bubble, replaced by the final message when done.
+      const _liveId = "live_"+uid(); let _liveOn = false;
+      const _liveClean = t => String(t||"").replace(/\[(ACTION|LESSON|LEARN)[\s\S]*$/,"").replace(/\[(CONFIRM|CANCEL)\]/g,"").replace(/<\/?(antml:)?(function_calls|invoke|parameter)[\s\S]*$/,"").trim();
+      const _onLive = full => { const t=_liveClean(full); if(!t) return; if(!_liveOn){ _liveOn=true; setTyping(false); setMessages(m=>[...m,{role:"bot",content:t,id:_liveId,live:true}]); } else setMessages(m=>m.map(x=>x.id===_liveId?{...x,content:t}:x)); };
+      const _endLive = () => { if(_liveOn){ _liveOn=false; setMessages(m=>m.filter(x=>x.id!==_liveId)); } };
+      const vPrefs = window.__sfVoiceModeOn ? {...aiPrefs, model:"claude-sonnet-5-5", fallbackModel:null, onText:_onLive} : {...aiPrefs, onText:_onLive};
       // Recruitment tools (same ones WhatsApp Pro uses) for users with recruitment permission.
       if(window.__sfRecruitTools===undefined){ try{ const rr=await fetch(window.location.origin+"/pro-recruit.php"); const rj=await rr.json(); window.__sfRecruitTools=(rj.tools||[]); }catch(_){ window.__sfRecruitTools=[]; } }
       const recTools=[...(window.__sfRecruitTools||[])];
@@ -55751,6 +55789,7 @@ RULES:
         _r = await callOnce();
       }
       const {d, model:usedModel} = _r;
+      _endLive();
       trackAIUsage(d.usage, usedModel); setLastModelUsed(usedModel);
       // Strip any fake tool-call markup the model sometimes writes as text, and retry once on the normal model if nothing usable came back.
       const scrub = t => String(t||"").replace(/<(antml:)?(function_calls|invoke|parameter)[\s\S]*?<\/(antml:)?(function_calls|invoke|parameter)>/g,"").replace(/<\/?(antml:)?(function_calls|invoke|parameter)[^>]*>/g,"").trim();
@@ -55808,6 +55847,7 @@ RULES:
       }
     } catch(e) {
       console.error("[ProHome]",e);
+      setMessages(m=>m.filter(x=>!x.live));
       setTyping(false);
       const reason = (e&&e.message)?String(e.message).slice(0,300):"unknown error";
       const hint = /token|context|too long|length|413|payload/i.test(reason)

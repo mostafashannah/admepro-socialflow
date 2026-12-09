@@ -77,6 +77,28 @@ curl_close($ch);
 // Personal agent memory: add this agent's lessons to the prompt (see agent-memory-lib.php).
 $__amAgent = null;
 try { require_once __DIR__ . '/agent-memory-lib.php'; [$body, $__amAgent] = am_inject(authPdo(), $body); } catch (Throwable $e) {}
+// Streaming (Pro chat): pass Anthropic's server-sent events straight through as they arrive,
+// so the reply appears word by word. Lessons ([LESSON:…]) are still saved from the full text at the end.
+if (!empty($body['stream'])) {
+  @set_time_limit(0); while (ob_get_level()) ob_end_flush();
+  header('Content-Type: text/event-stream'); header('Cache-Control: no-cache'); header('X-Accel-Buffering: no');
+  $__full = ''; $__buf = ''; $__code = 0;
+  $ch = curl_init("https://api.anthropic.com/v1/messages");
+  curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($body), CURLOPT_TIMEOUT => 300, CURLOPT_CONNECTTIMEOUT => 10,
+    CURLOPT_HTTPHEADER => ["x-api-key: $ANTHROPIC_KEY", "anthropic-version: 2023-06-01", "Content-Type: application/json"],
+    CURLOPT_WRITEFUNCTION => function ($c, $chunk) use (&$__full, &$__buf) {
+      echo $chunk; @flush();
+      $__buf .= $chunk;
+      while (($p = strpos($__buf, "\n")) !== false) { $line = substr($__buf, 0, $p); $__buf = substr($__buf, $p + 1);
+        if (strpos($line, 'data: ') === 0) { $j = json_decode(substr($line, 6), true); if (($j['delta']['type'] ?? '') === 'text_delta') $__full .= $j['delta']['text']; } }
+      return strlen($chunk);
+    }]);
+  curl_exec($ch); $__code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+  if ($__amAgent && $__full !== '') { try { if (preg_match_all('/\[LESSON:\s*"?([\s\S]*?)"?\]/', $__full, $mm)) foreach ($mm[1] as $l) am_save(authPdo(), $__amAgent, $l); } catch (Throwable $e) {} }
+  recordAiCallResult('Anthropic', $__code ?: 200, '');
+  exit;
+}
+
 [$res, $status, $err] = sfAnthropicCall($body, $ANTHROPIC_KEY);
 // If the account rejects a newer model id, retry once on the previous
 // known-good Sonnet instead of failing every AI call in the app.
