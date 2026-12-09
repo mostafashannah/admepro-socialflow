@@ -37,6 +37,16 @@ function hf_submit(string $kind, array $in): array {
         $body = ['prompt' => (string)($in['prompt'] ?? ''), 'resolution' => $in['resolution'] ?? '2K', 'aspect_ratio' => $in['aspect_ratio'] ?? '1:1', 'camera_fixed' => false];
     }
     [$code, $d, $err] = hf_call('POST', hf_base() . '/' . ltrim($model, '/'), $body);
+    // Image model id not found → try the other known Higgsfield image models (a 404 costs nothing) and remember the one that works.
+    if ($kind !== 'video' && $code === 404) {
+        $memo = sys_get_temp_dir() . '/sf_hf_image_model.txt';
+        $cands = array_values(array_unique(array_filter([trim((string)@file_get_contents($memo)), 'higgsfield-ai/soul/standard', 'bytedance/seedream/v4.5/text-to-image', 'bytedance/seedream/v4/text-to-image', 'higgsfield-ai/soul'])));
+        foreach ($cands as $m2) { if ($m2 === $model) continue;
+            [$code, $d, $err] = hf_call('POST', hf_base() . '/' . $m2, $body);
+            if ($code < 300) { $model = $m2; @file_put_contents($memo, $m2); break; }
+            if ($code !== 404) break;
+        }
+    }
     $rid = $d['request_id'] ?? ($d['id'] ?? null);
     if ($code >= 300 || !$rid) return ['error' => 'Higgsfield refused (HTTP ' . $code . '): ' . (is_array($d) ? json_encode($d) : $err)];
     try { require_once __DIR__ . '/usage-lib.php'; usage_record_higgs($kind, $model); } catch (Throwable $e) {}
