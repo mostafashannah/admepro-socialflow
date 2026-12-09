@@ -2331,6 +2331,22 @@ function clientVisualRefs(PDO $pdo, string $clientId, int $maxImg = 6): array {
                          ORDER BY COALESCE(published_at, scheduled_date, due_date) DESC LIMIT 30");
     $st->execute([$clientId]);
     $blocks = []; $vids = []; $seen = [];
+    // Client product photos (Brand Guidelines → Products) first — the real products to feature.
+    try {
+        $kq = $pdo->prepare("SELECT products FROM client_knowledge WHERE client_id = ? AND products IS NOT NULL AND products <> '' AND products <> '[]' LIMIT 1");
+        $kq->execute([$clientId]);
+        foreach (array_slice((array)(json_decode((string)$kq->fetchColumn(), true) ?: []), 0, 8) as $pr) {
+            $u = (string)($pr['url'] ?? ''); if ($u === '') continue; $seen[$u] = 1; $path = strtolower(strtok($u, '?'));
+            $mt = preg_match('/\.png$/', $path) ? 'image/png' : (preg_match('/\.webp$/', $path) ? 'image/webp' : 'image/jpeg');
+            $local = __DIR__ . '/' . ltrim((string)parse_url($u, PHP_URL_PATH), '/');
+            if (is_file($local) && filesize($local) < 3500000) $src = ['type' => 'base64', 'media_type' => $mt, 'data' => base64_encode(file_get_contents($local))];
+            elseif (preg_match('#^https://#i', $u)) $src = ['type' => 'url', 'url' => $u];
+            else continue;
+            $blocks[] = ['type' => 'text', 'text' => 'PRODUCT (real client product — reproduce it faithfully: shape, colour, material, label/logo): "' . ($pr['name'] ?? 'Product') . '"' . (!empty($pr['note']) ? ' — ' . $pr['note'] : '')];
+            $blocks[] = ['type' => 'image', 'source' => $src];
+        }
+    } catch (Throwable $e) { /* column not added yet */ }
+    $maxImg += count($blocks) / 2;
     foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $p) {
         $items = array_merge((array)(json_decode((string)$p['design_urls'], true) ?: []), (array)(json_decode((string)$p['design_assets'], true) ?: []));
         foreach ($items as $a) {

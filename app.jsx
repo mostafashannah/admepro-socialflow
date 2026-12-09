@@ -1729,7 +1729,7 @@ const FREEPIK_ENDPOINT = window.location.origin + "/freepik-proxy.php";
 const HIGGS_ENDPOINT = window.location.origin + "/higgsfield-proxy.php";
 // Recent client visuals for Yahia/Ziad to study (look, colours, typography, mood). Newest first, images as base64 so
 // private uploads work too; videos are listed with their hook/script (the model can't watch video).
-async function clientVisualRefs(posts, clientId, maxImg=6){
+async function clientVisualRefs(posts, clientId, maxImg=6, products=null){
   const parse=v=>Array.isArray(v)?v:(()=>{try{return JSON.parse(v||"[]")}catch(_){return []}})();
   const ps=(posts||[]).filter(p=>p.client_id===clientId && ["published","scheduled","approved","client_approval","design_review"].includes(p.stage))
     .sort((a,b)=>String(b.published_at||b.scheduled_date||b.due_date||"").localeCompare(String(a.published_at||a.scheduled_date||a.due_date||""))).slice(0,30);
@@ -1742,13 +1742,21 @@ async function clientVisualRefs(posts, clientId, maxImg=6){
     if(imgs.length>=maxImg && vids.length>=5) break;
   }
   const blocks=[];
+  // Client product photos (Brand Guidelines → Products) come first: these are the real products to feature.
+  const prods=parse(products).filter(x=>x&&x.url).slice(0,8);
+  for(const pr of prods){ try{
+    const r=await fetch(pr.url,{credentials:"include"}); if(!r.ok) continue; const b=await r.blob(); if(b.size>3.5e6||!/^image\/(jpeg|png|webp|gif)$/.test(b.type)) continue;
+    const data=await new Promise(res=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b); });
+    blocks.push({type:"text",text:`PRODUCT (real client product — reproduce it faithfully: shape, colour, material, label/logo): "${pr.name||"Product"}"${pr.note?` — ${pr.note}`:""}`},{type:"image",source:{type:"base64",media_type:b.type,data}});
+  }catch(_){} }
+  const prodCount=blocks.length/2;
   for(const im of imgs){ try{
     const r=await fetch(im.url,{credentials:"include"}); if(!r.ok) continue; const b=await r.blob(); if(b.size>3.5e6||!/^image\/(jpeg|png|webp|gif)$/.test(b.type)) continue;
     const data=await new Promise(res=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b); });
     blocks.push({type:"text",text:`Recent post: "${im.title}"`},{type:"image",source:{type:"base64",media_type:b.type,data}});
   }catch(_){} }
   const vidText=vids.length?"Recent client videos/reels (you can't watch them — use their hooks/scripts/music for the feel):\n"+vids.map(v=>`- "${v.title}"${v.hook?` · hook: ${v.hook}`:""}${v.music?` · music: ${v.music}`:""}${v.script?` · script: ${v.script}`:""}`).join("\n"):"";
-  return {blocks, count:blocks.length/2, vidText};
+  return {blocks, count:blocks.length/2, prodCount, vidText};
 }
 const job_limit=(arr)=>arr.some(j=>j.kind==='video')?3:4;
 async function higgsConnected(){ if(window.__sfHiggsOn!==undefined) return window.__sfHiggsOn; try{ const r=await fetch(HIGGS_ENDPOINT+"?mode=ping"); const d=await r.json(); window.__sfHiggsOn=!!d.connected; }catch(_){ window.__sfHiggsOn=false; } return window.__sfHiggsOn; }
@@ -20379,7 +20387,7 @@ function ClientAdsTab({client, integrations}) {
 // The client's knowledge/brand record — exact id match first, then name; with duplicates, the fullest one.
 function sfPickKnowledge(list, client){
   if(!client) return null;
-  const score=k=>["brand_colors","logos","logo_url","visual_direction","content_language","tone_of_voice","brand_voice"].filter(f=>k[f]&&String(k[f]).length>2).length;
+  const score=k=>["brand_colors","products","logos","logo_url","visual_direction","content_language","tone_of_voice","brand_voice"].filter(f=>k[f]&&String(k[f]).length>2).length;
   const byId=(list||[]).filter(k=>k.client_id===client.id); const pool=byId.length?byId:(list||[]).filter(k=>k.client_name===client.name);
   return pool.length?[...pool].sort((a,b)=>score(b)-score(a))[0]:null;
 }
@@ -20438,6 +20446,12 @@ function ClientBrandGuidelinesSubTab({client, knowledge, onSaveKnowledge}) {
   const [colors, setColors] = useState(normalizeColors(knowledge?.brand_colors));
   const [logos, setLogos] = useState(normalizeLogos());
   const [visualDirection, setVisualDirection] = useState(knowledge?.visual_direction||"");
+  // Product photos (name + notes) — Yahia and Ziad look at these and build visuals around the real products.
+  const [products, setProducts] = useState(()=>{ const v=parseMaybeJson(knowledge?.products, []); return Array.isArray(v)?v:[]; });
+  const [prodBusy, setProdBusy] = useState(false);
+  const addProducts = async (files) => { setProdBusy(true); const added=[];
+    for(const f of [...files].slice(0,20)){ try{ const url=await uploadToStorage(f,"brand-products"); added.push({id:"p"+Date.now()+Math.random().toString(36).slice(2,6), name:f.name.replace(/\.[a-z0-9]+$/i,"").replace(/[-_]+/g," "), url, note:""}); }catch(e){ alert("Couldn't upload "+f.name); } }
+    setProducts(p=>[...p,...added]); setProdBusy(false); };
   const [contentLanguage, setContentLanguage] = useState(knowledge?.content_language||"");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -20463,6 +20477,7 @@ function ClientBrandGuidelinesSubTab({client, knowledge, onSaveKnowledge}) {
       logo_url: logos_.primary_logo||"", // kept in sync for any older code still reading the single field
       visual_direction: visualDirection,
       content_language: contentLanguage,
+      products: JSON.stringify(products.filter(p=>p.url)),
     });
     setSaving(false); setSaved(true); setTimeout(()=>setSaved(false), 2500);
   };
@@ -20509,6 +20524,28 @@ function ClientBrandGuidelinesSubTab({client, knowledge, onSaveKnowledge}) {
           {CLIENT_LOGO_SLOTS.map(slot=>(
             <LogoUploader key={slot.key} logoKey={slot.key} label={slot.label} desc={slot.desc} size={slot.size} required={slot.required} value={logos[slot.key]} onChange={updLogo}/>
           ))}
+        </div>
+      </div>
+
+      <div style={{display:"flex",flexDirection:"column",gap:10}}>
+        <div>
+          <label style={{fontSize:12,fontWeight:600,color:"var(--text2)",display:"block"}}>Products</label>
+          <p style={{fontSize:11.5,color:"var(--text3)",margin:"3px 0 0"}}>Clean photos of the client's real products (plain background is best). Yahia and Ziad study them and build visuals around the actual products. Add a name and a short note (material, colour, size, what makes it special).</p>
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,200px),1fr))",gap:12}}>
+          {products.map((pr,i)=><div key={pr.id||i} style={{border:"1px solid var(--border)",borderRadius:10,overflow:"hidden",background:"var(--surface)"}}>
+            <img src={pr.url} alt="" style={{width:"100%",aspectRatio:"1",objectFit:"contain",background:"var(--surface2)",display:"block"}}/>
+            <div style={{padding:8,display:"flex",flexDirection:"column",gap:6}}>
+              <input dir="auto" value={pr.name} onChange={e=>setProducts(x=>x.map((y,j)=>j===i?{...y,name:e.target.value}:y))} placeholder="Product name" style={{...inputSt,fontSize:12.5,padding:"6px 8px"}}/>
+              <textarea dir="auto" rows={2} value={pr.note||""} onChange={e=>setProducts(x=>x.map((y,j)=>j===i?{...y,note:e.target.value}:y))} placeholder="Note (material, colour, details)" style={{...inputSt,fontSize:12,padding:"6px 8px",resize:"vertical"}}/>
+              <button onClick={()=>setProducts(x=>x.filter((_,j)=>j!==i))} style={{alignSelf:"flex-start",background:"none",border:"none",color:"#E11900",fontSize:12,fontWeight:600,cursor:"pointer",padding:0}}>Remove</button>
+            </div>
+          </div>)}
+          <label style={{border:"1px dashed var(--border2)",borderRadius:10,minHeight:160,display:"flex",alignItems:"center",justifyContent:"center",flexDirection:"column",gap:6,cursor:"pointer",color:"var(--text2)",fontSize:13,fontWeight:600}}>
+            {prodBusy?"Uploading…":"+ Add product photos"}
+            <span style={{fontSize:11,fontWeight:400,color:"var(--text3)"}}>You can pick several at once</span>
+            <input type="file" accept="image/*" multiple hidden disabled={prodBusy} onChange={e=>{ const f=e.target.files; if(f&&f.length) addProducts(f); e.target.value=""; }}/>
+          </label>
         </div>
       </div>
 
@@ -55002,10 +55039,10 @@ RULES:
           // Yahia / Ziad study the client's latest visuals first, so new work keeps the same look, feel and theme.
           let firstContent=task;
           if((who==="yahia"||who==="ziad") && cl){ try{
-            const ref=await clientVisualRefs(data?.posts, cl.id);
+            const ref=await clientVisualRefs(data?.posts, cl.id, 6, sfPickKnowledge(data?.clientKnowledge, cl)?.products);
             if(ref.count||ref.vidText){
               addBotMsg(`${name} is studying ${cl.name}'s latest work${ref.count?` (${ref.count} image${ref.count>1?"s":""})`:""}…`);
-              firstContent=[{type:"text",text:`Before you start, study ${cl.name}'s most recent visuals below. Pull out the visual identity: colour palette (hex if you can), typography style, layout/composition, photography vs illustration, lighting, mood, recurring elements, logo placement. Your work and every generation prompt must match this look and theme unless the task says otherwise. Briefly state the style you're following (3–5 bullets) before the work.`},...ref.blocks,...(ref.vidText?[{type:"text",text:ref.vidText}]:[]),{type:"text",text:"TASK:\n"+task}];
+              firstContent=[{type:"text",text:`Before you start, study ${cl.name}'s ${ref.prodCount?"product photos (the real products — any visual featuring a product must show it exactly: describe its shape, colour, material, packaging and label precisely in every generation prompt; never invent a different product) and ":""}most recent visuals below. Pull out the visual identity: colour palette (hex if you can), typography style, layout/composition, photography vs illustration, lighting, mood, recurring elements, logo placement. Your work and every generation prompt must match this look and theme unless the task says otherwise. Briefly state the style you're following (3–5 bullets) before the work.`},...ref.blocks,...(ref.vidText?[{type:"text",text:ref.vidText}]:[]),{type:"text",text:"TASK:\n"+task}];
             }
           }catch(_){} }
           let out="", msgs=[{role:"user",content:firstContent}];
@@ -61041,8 +61078,8 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
       const own=[]; for(const a of [...parse(post.design_assets), ...parse(post.design_urls).map(u=>typeof u==="string"?{url:u}:u)]){ const u=a?.url||a?.file_url; if(u && ((a.type||"").startsWith("image")||/\.(jpe?g|png|webp)(\?|$)/i.test(u)) && own.length<3) own.push(u); }
       const ownBlocks=[]; for(const u of own){ try{ const r=await fetch(u,{credentials:"include"}); const b=await r.blob(); if(!r.ok||b.size>3.5e6||!/^image\/(jpeg|png|webp|gif)$/.test(b.type)) continue;
         const d64=await new Promise(res=>{const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.readAsDataURL(b);}); ownBlocks.push({type:"text",text:"Image attached to THIS task:"},{type:"image",source:{type:"base64",media_type:b.type,data:d64}}); }catch(_){} }
-      const ref=post.client_id?await clientVisualRefs((data.posts||[]).filter(p=>p.id!==post.id), post.client_id, 5):{blocks:[],vidText:""};
-      const content=[{type:"text",text:taskBlock},...ownBlocks,...(ref.blocks.length?[{type:"text",text:`${post.client_name||"The client"}'s latest visuals — match this look, palette, typography and theme:`},...ref.blocks]:[]),
+      const ref=post.client_id?await clientVisualRefs((data.posts||[]).filter(p=>p.id!==post.id), post.client_id, 5, sfPickKnowledge(data.clientKnowledge, (data.clients||[]).find(c=>c.id===post.client_id))?.products):{blocks:[],vidText:""};
+      const content=[{type:"text",text:taskBlock},...ownBlocks,...(ref.blocks.length?[{type:"text",text:`${post.client_name||"The client"}'s latest visuals — match this look, palette, typography and theme. Any PRODUCT images are the client's real products: feature them exactly (shape, colour, material, label) and describe them precisely in generation prompts:`},...ref.blocks]:[]),
         ...(ref.vidText?[{type:"text",text:ref.vidText}]:[]),{type:"text",text:`RECENT THREAD:\n${thread||"(none)"}\n\n${user?.name||"A teammate"} just wrote: "${triggerContent}"`}];
       const {d}=await callProModel(m=>({model:m,max_tokens:6000,system:sysP,messages:[{role:"user",content}]}), getAIPrefs());
       let out=(d.content||[]).map(b=>b.text||"").join("").trim();
