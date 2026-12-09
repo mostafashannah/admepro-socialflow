@@ -57,6 +57,7 @@ if ($mode === 'finalize') {
         $x = str_contains($pos, 'left') ? $pad : (str_contains($pos, 'right') ? $W - $lw - $pad : (int)(($W - $lw) / 2));
         $y = str_contains($pos, 'top') ? $pad : (str_contains($pos, 'bottom') ? $H - $lh - $pad : (int)(($H - $lh) / 2));
         imagecopyresampled($out, $lg, $x, $y, 0, 0, $lw, $lh, imagesx($lg), imagesy($lg));
+        $logoBox = [$x, $y, $lw, $lh];
     }
     // Text on the visual, set by us in a real font (image models garble lettering). Latin only — GD can't join Arabic letters.
     $lines = array_values(array_filter([trim((string)($in['headline'] ?? '')), trim((string)($in['subline'] ?? ''))], 'strlen'));
@@ -66,22 +67,35 @@ if ($mode === 'finalize') {
         if ($fs) {
             $hex = ltrim((string)($in['text_color'] ?? ''), '#');
             if (!preg_match('/^[0-9a-f]{6}$/i', $hex)) { // auto: dark text on bright photos, white on dark
-                $sum = 0; $n = 0; for ($x = 40; $x < $W; $x += 30) for ($y = 40; $y < (int)($H * 0.3); $y += 30) { $c = imagecolorat($out, $x, $y); $sum += (($c >> 16) & 255) * .299 + (($c >> 8) & 255) * .587 + ($c & 255) * .114; $n++; }
+                $sum = 0; $n = 0; for ($x = 40; $x < $W; $x += 30) for ($y = (str_contains(strtolower((string)($in['text_position'] ?? '')), 'bottom') ? (int)($H * 0.65) : 40); $y < (str_contains(strtolower((string)($in['text_position'] ?? '')), 'bottom') ? $H - 20 : (int)($H * 0.35)); $y += 30) { $c = imagecolorat($out, $x, $y); $sum += (($c >> 16) & 255) * .299 + (($c >> 8) & 255) * .587 + ($c & 255) * .114; $n++; }
                 $hex = ($n && $sum / $n < 120) ? 'ffffff' : '2b2b2b'; }
             $col = imagecolorallocate($out, hexdec(substr($hex, 0, 2)), hexdec(substr($hex, 2, 2)), hexdec(substr($hex, 4, 2)));
             $tpos = strtolower((string)($in['text_position'] ?? 'top-left')); $pad = (int)round($W * 0.07);
-            $sizes = [(int)round($W * 0.062), (int)round($W * 0.03)]; $fonts = [$fs, $fsans];
-            $y = str_contains($tpos, 'bottom') ? $H - $pad - (int)($sizes[0] * 1.4) - (isset($lines[1]) ? (int)($sizes[1] * 1.8) : 0) : $pad + $sizes[0];
-            foreach ($lines as $i => $t) {
-                $sz = $sizes[min($i, 1)]; $f = $fonts[min($i, 1)];
-                // wrap to the image width
-                $words = preg_split('/\s+/', $t); $rows = []; $cur = '';
-                foreach ($words as $w) { $try = trim($cur . ' ' . $w); $bb = imagettfbbox($sz, 0, $f, $try); if ($bb[2] - $bb[0] > $W - 2 * $pad && $cur !== '') { $rows[] = $cur; $cur = $w; } else $cur = $try; }
-                $rows[] = $cur;
-                foreach ($rows as $r) { $bb = imagettfbbox($sz, 0, $f, $r); $tw = $bb[2] - $bb[0];
-                    $x = str_contains($tpos, 'right') ? $W - $pad - $tw : (str_contains($tpos, 'center') ? (int)(($W - $tw) / 2) : $pad);
-                    imagettftext($out, $sz, 0, $x, $y, $col, $f, $r); $y += (int)($sz * 1.35); }
-                $y += (int)($sizes[1] * 0.5);
+            $sizes = [(int)round($W * 0.058), (int)round($W * 0.026)]; $fonts = [$fs, $fsans];
+            // lay out every line first (wrapped), so the whole block can be placed as one unit
+            $block = []; $bh = 0;
+            foreach ($lines as $i => $t) { $sz = $sizes[min($i, 1)]; $f = $fonts[min($i, 1)];
+                if ($i === 1) $t = mb_strtoupper($t);
+                $words = preg_split('/\s+/', $t); $cur = '';
+                foreach ($words as $w) { $try = trim($cur . ' ' . $w); $bb = imagettfbbox($sz, 0, $f, $try);
+                    if ($bb[2] - $bb[0] > $W - 2 * $pad && $cur !== '') { $block[] = [$cur, $sz, $f]; $bh += (int)($sz * 1.3); $cur = $w; } else $cur = $try; }
+                $block[] = [$cur, $sz, $f]; $bh += (int)($sz * 1.3);
+                if ($i === 0 && count($lines) > 1) $bh += (int)($sizes[1] * 0.6);
+            }
+            $top = str_contains($tpos, 'bottom') ? $H - $pad - $bh : $pad;
+            // never overlap the logo: if they share the same edge, move the text block past the logo
+            if (isset($logoBox)) { [$lx0, $ly0, $lw0, $lh0] = $logoBox; $gap = (int)($W * 0.03);
+                if ($top < $ly0 + $lh0 + $gap && $top + $bh > $ly0 - $gap) $top = str_contains($tpos, 'bottom') ? $ly0 - $gap - $bh : $ly0 + $lh0 + $gap; }
+            $shadow = imagecolorallocatealpha($out, 0, 0, 0, 95);
+            $y = $top; $prevSz = null;
+            foreach ($block as [$r, $sz, $f]) {
+                if ($prevSz !== null && $sz !== $prevSz) $y += (int)($sizes[1] * 0.6);
+                $y += (int)($sz * 1.0);
+                $bb = imagettfbbox($sz, 0, $f, $r); $tw = $bb[2] - $bb[0];
+                $x = str_contains($tpos, 'right') ? $W - $pad - $tw : (str_contains($tpos, 'center') ? (int)(($W - $tw) / 2) : $pad);
+                if ($hex === 'ffffff') imagettftext($out, $sz, 0, $x + 2, $y + 2, $shadow, $f, $r);   // soft shadow keeps white text readable
+                imagettftext($out, $sz, 0, $x, $y, $col, $f, $r);
+                $y += (int)($sz * 0.3); $prevSz = $sz;
             }
         }
     }
