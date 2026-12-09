@@ -54187,7 +54187,7 @@ const ZIAD_PERSONA = `You are Ziad, the agency's AI Video Specialist — a serio
 When the user wants an actual video, end your reply with one block per clip to generate (max 3):
 [GENERATE_VIDEO:{"prompt":"…precise visual prompt…","aspect_ratio":"9:16","duration":5,"image_url":"(optional: a reference image link)"}]
 Only emit these blocks when a real video should be made; for planning only, just write the plan.`;
-const YAHIA_IMAGE_RULE = `\n\nWhen the user wants actual images (not just a brief), end your reply with one block per image (max 4):\n[GENERATE_IMAGE:{"prompt":"…precise visual prompt…","aspect_ratio":"1:1|4:5|9:16|16:9"}]\nThe images are made through Higgsfield and shown here.`;
+const YAHIA_IMAGE_RULE = `\n\nWhen the user wants actual images (not just a brief), end your reply with ONE image block (the single best option) — only add more (max 4) if the user explicitly asks for a number of images:\n[GENERATE_IMAGE:{"prompt":"…precise visual prompt…","aspect_ratio":"1:1|3:4|9:16|16:9"}]\nThe images are made through Higgsfield and shown here.`;
 function ProVoiceMode({messages, typing, onSend, onClose}){
   const [phase,setPhase]=useState("listening"); // listening | thinking | speaking | idle
   const [heard,setHeard]=useState("");
@@ -61149,7 +61149,8 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
       const jobs=[]; out=out.replace(/\[GENERATE_(IMAGE|VIDEO):(\{[\s\S]*?\})\]/g,(m0,k,j)=>{ try{ jobs.push({kind:k.toLowerCase(),spec:JSON.parse(j)}); }catch(_){} return ""; }).trim();
       say(out||"On it.");
       if(jobs.length&&!agentHiggsAllowed(who)){ say("My Higgsfield access is switched off (Settings → AI Agents), so I didn't generate anything — the prompts are above."); return; }
-      const lim=jobs.slice(0,isZ?3:4);
+      const _n=(String(triggerContent).match(/\b([2-4])\s*(images?|options?|visuals?|videos?|صور|اختيارات)/i)||[])[1];
+      const lim=jobs.slice(0,_n?Number(_n):1);   // one generation unless a number was asked for
       for(const [ix,job] of lim.entries()){
         try{
           const url=job.kind==="video"
