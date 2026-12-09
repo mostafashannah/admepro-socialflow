@@ -1805,10 +1805,15 @@ function sfClientKit(clientId){
   return {logo:abs(logos.light_logo||logos.primary_logo||k.logo_url||""), logo_dark:abs(logos.dark_logo||""), products:prods};
 }
 function sfPostRatio(post){ const t=String(post?.post_type||post?.task_type||"").toLowerCase(); return /story|reel|tiktok/.test(t)?{gen:"9:16",final:"9:16"}:/cover|youtube|banner/.test(t)?{gen:"16:9",final:"16:9"}:{gen:"3:4",final:"4:5"}; }
-async function sfClientImage(prompt, clientId, post, spec={}, extraRefs=[], editBase=false){
+async function sfClientImage(prompt, clientId, post, spec={}, extraRefs=[], editBase=false, userText=""){
   const kit=sfClientKit(clientId); const ratio=sfPostRatio(post);
   // the product(s) this image is about: names mentioned in the prompt, else the first product
-  const low=String(prompt).toLowerCase(); let refs=kit.products.filter(p=>p.name && low.includes(String(p.name).toLowerCase())); 
+  const norm=t=>String(t||"").toLowerCase().replace(/^the\s+/,"").trim();
+  const findIn=t=>{ const l=String(t||"").toLowerCase(); return kit.products.filter(p=>p.name && l.includes(norm(p.name))); };
+  // product named in the prompt, else in the user's comment, else in the task itself
+  let refs=findIn(prompt); if(!refs.length) refs=findIn(userText); if(!refs.length) refs=findIn(`${post?.title||""} ${post?.description||""} ${post?.text_on_visual||""}`);
+  // edit mode: keep the user's photo — the prompt is the user's own request, not a new scene
+  if(editBase && extraRefs.length) prompt = `${userText||"Replace the jewellery with the product from the reference photo"}. Keep everything else in the first image exactly the same.`; 
   const abs2=u=>/^https?:/i.test(u)?u:window.location.origin+(u.startsWith("/")?"":"/")+u;
   // Edit mode: the user's attached image is image 1 (the base to keep), product photos come after it.
   const urls=(editBase&&extraRefs.length ? [abs2(extraRefs[0]), ...refs.slice(0,2).map(p=>p.url)] : [...refs.slice(0,3).map(p=>p.url), ...extraRefs.map(abs2)]).slice(0,6);
@@ -61182,10 +61187,11 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
           const url=job.kind==="video"
             ? await higgsGenerate("video",{prompt:job.spec.prompt,aspect_ratio:job.spec.aspect_ratio||"9:16",duration:job.spec.duration||5},{pollMs:6000,maxPolls:300})
             : await (async()=>{ const _thrRefs=(data.comments||[]).filter(c=>c.post_id===post.id && c.file_url && (/^image\//.test(c.file_type||"")||/\.(jpe?g|png|webp)(\?|$)/i.test(c.file_url)) && !/@ai\.socialflow$/.test(c.author_email||"")).sort((a,b)=>new Date(b.created_date)-new Date(a.created_date)).slice(0,3).map(c=>c.file_url);
-              const _edit=/\b(same (img|image|photo|picture|visual|one)|edit (this|it|the attached)|this (img|image|photo)|attached (img|image|photo)|fix (this|it))\b|نفس الصور|عدل/i.test(triggerContent||"") && _thrRefs.length>0;
+              const _edit=/\b(same|exact|edit|this (img|image|photo)|attached|fix|correct (the|this)|only (change|correct|fix|replace))\b|نفس|عدل|صحح/i.test(triggerContent||"") && _thrRefs.length>0;
               const _wantsText=/\btext\b|headline|كلام|نص/i.test(triggerContent||"");
               const _spec={...job.spec, headline: job.spec.headline || (_wantsText ? String(post.text_on_visual||post.title||"").split("\n")[0].slice(0,60) : "")};
-              const g=await sfClientImage(job.spec.prompt, post.client_id, post, _spec, _thrRefs, _edit); if(g.product) say(window.__sfLastHiggsRef?`Used the real photo of "${g.product}" as the reference.`:`Couldn't use the product photo (Higgsfield refused the edit model${window.__sfLastHiggsEditErr?": "+window.__sfLastHiggsEditErr:""}) — the product is drawn from the description.`); if(!g.logo) say("Note: no logo saved in this client's Brand Guidelines, so none was added."); if(!g.product) say("Note: no matching product photo in Brand Guidelines, so the product is drawn from the description."); return g.url; })();
+              const g=await sfClientImage(job.spec.prompt, post.client_id, post, _spec, _thrRefs, _edit, triggerContent);
+              if(_edit) say(`Edit mode: I kept your attached photo and only changed what you asked${g.product?` (product: ${g.product})`:""}.`); if(g.product) say(window.__sfLastHiggsRef?`Used the real photo of "${g.product}" as the reference.`:`Couldn't use the product photo (Higgsfield refused the edit model${window.__sfLastHiggsEditErr?": "+window.__sfLastHiggsEditErr:""}) — the product is drawn from the description.`); if(!g.logo) say("Note: no logo saved in this client's Brand Guidelines, so none was added."); if(!g.product) say("Note: no matching product photo in Brand Guidelines, so the product is drawn from the description."); return g.url; })();
           const asset={name:`${name} ${job.kind} ${ix+1} (Higgsfield)`, type:job.kind, url, uploaded_at:new Date().toISOString(), ai_prompt:job.spec.prompt, by:name};
           // Save from the latest copy of the task (not a stale one), then update the screen.
           const curP=((window.__sfData?.posts)||data.posts||[]).find(p=>p.id===post.id)||post;
