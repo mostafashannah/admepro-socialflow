@@ -25811,6 +25811,13 @@ function TaskFlowPanel({post, team=[], allPosts=[], currentUser, onEdit, canEdit
     onEdit&&onEdit({...post, coworker_since:JSON.stringify(ns), leader_review_status:"pending", leader_review_at:new Date().toISOString(), leader_review_to:post.stage==="content_creation"?"internal_review":"design_review", leader_reviewer:lead.email, leader_review_note:null});
     ce("Notification",[{recipient_email:lead.email, title:"Shared task done — your approval", message:`Everyone finished their part of "${post.title}". Approve it to move it on.`, type:"info", is_read:false, link_type:"post", link_id:post.id}]).catch(()=>{});
   };
+  if(sfAiOwned(post)) {
+    const ai = /^ziad@/i.test(post.design_assigned_to)?"Ziad":"Yahia";
+    return <div style={{padding:12,background:"var(--surface2)",borderRadius:"var(--rs)",border:"1px solid var(--border)",display:"flex",flexDirection:"column",gap:4}}>
+      <p style={{fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em"}}>Handled by {ai} (AI)</p>
+      <p style={{fontSize:13,color:"var(--text2)"}}>{ai} is redoing this in Design. The team is free and no delay counts on anyone. Move it to Design Review when the result is approved.</p>
+    </div>;
+  }
   if(!steps.length && crew.length>1 && working && crew.includes(me)) {
     return <div style={{padding:12,background:"var(--surface2)",borderRadius:"var(--rs)",border:"1px solid var(--border)",display:"flex",flexDirection:"column",gap:6}}>
       <p style={{fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em"}}>Shared task · {crew.filter(e=>doneMap[e]).length}/{crew.length} done</p>
