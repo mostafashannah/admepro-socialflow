@@ -774,7 +774,11 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
   // Account managers & other roles without a fixed stage: a task whose design/content work is delegated to someone else
   // never sits on their lane — not via timers, coworker lists or any other rule.
   const _delegatedAway = p => !ownedStage && !p.is_routine && ((p.design_assigned_to && p.design_assigned_to!==userEmail) || (p.content_assigned_to && p.content_assigned_to!==userEmail));
-  const myPosts = posts.filter(p => !_delegatedAway(p) && (_myPost(p) || (workedIds.has(p.id) && !p.is_plan_parent && (awaitingIds.add(p.id), true))));
+  // Account managers & other roles without a fixed stage: their task sits on their lane only while it is with them —
+  // Brief (planning) or a client request. Once it moves on (Content, Design, any review, approval, scheduled, published)
+  // it leaves their lane and never comes back. Their own non-production tasks (routines, general tasks) are unaffected.
+  const _amGone = p => !ownedStage && !p.is_routine && !["planning","client_request","on_hold"].includes(p.stage) && ["content_creation","internal_review","design","design_review","client_approval","approved","scheduled","published","rejected"].includes(p.stage);
+  const myPosts = posts.filter(p => !_delegatedAway(p) && !_amGone(p) && _myPost(p));
   function _myPost(p) {
     // wasOwnerOf (not just live assigned_to) so a content creator's/
     // designer's own work is still findable for them (My Tasks, etc.) even
@@ -901,7 +905,6 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     // (no brief, no plan) — it only starts occupying a real time slot once
     // an AM actually moves it forward to Brief (planning).
     // Roles without a fixed stage (account managers, directors, team leaders…): their own task that moved on / got finished stays on its due day as done — never hidden.
-    if (!ownedStage && ["published","scheduled","approved","client_approval","design_review","internal_review"].includes(p.stage) && p.due_date && String(p.due_date).slice(0,10) === date) { awaitingIds.add(p.id); return true; }
     if (["published","scheduled","approved","rejected","client_request","on_hold"].includes(p.stage)) return false;
     if (p.due_date) {
       // Deliberately does NOT roll an unfinished past-due task onto TODAY's
@@ -1133,7 +1136,7 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
   // No two blocks on one person's lane overlap: fixed blocks (routine, finished, delayed history) stay; each other block
   // moves to the first free gap at or after its planned start, keeping its length.
   {
-    const fixed = slots.filter(sl => sl.ghost || (posts.find(pp=>pp.id===sl.post_id)||{}).is_routine);   // coworker time was checked free when they joined   // finished blocks also move so they never overlap
+    const fixed = slots.filter(sl => sl.ghost || sl.coworker || (posts.find(pp=>pp.id===sl.post_id)||{}).is_routine);   // coworker time was checked free when they joined   // finished blocks also move so they never overlap
     const movable = slots.filter(sl => !fixed.includes(sl)).sort((x,y)=>x.start_mins-y.start_mins);
     // Routine blocks keep their time, but never sit on each other: the same routine twice at the same time is shown once,
     // and two different routines at the same time go one after the other.
