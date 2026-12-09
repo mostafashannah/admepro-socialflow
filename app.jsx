@@ -24958,7 +24958,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
         </div>
         <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:20}}>
           <h3 style={{fontWeight:700,fontSize:14,marginBottom:8}}>Leave & WFH Credits</h3>
-          {row("Vacation Days", `${Number(member.vacation_days_used||0)} used / ${Number(member.vacation_days_total??21)} total`)}
+          {row("Vacation Days", `${Number(member.vacation_days_used||0)} used / ${Number(member.vacation_days_total??21)} total`+(()=>{ const sd=String(member.start_date||member.created_date||member.created_at||"").slice(0,10); if(!/^\d{4}-\d{2}-\d{2}$/.test(sd)) return ""; const now=new Date(); let end=new Date(now.getFullYear()+"-"+sd.slice(5)+"T12:00"); if(end<=now) end.setFullYear(end.getFullYear()+1); return ` · year ends ${end.toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})}`; })())}
           {row("WFH Days (this month)", `${Number(member.wfh_days_used||0)} used / ${Number(member.wfh_days_total??2)} total`)}
           {row("Personal Leave Hours (this month)", Number(member.personal_leave_hours_used||0) < 0 ? `0 used / ${Number(member.personal_leave_hours_total??4)} total + ${-Number(member.personal_leave_hours_used)}h bonus` : `${Number(member.personal_leave_hours_used||0)} used / ${Number(member.personal_leave_hours_total??4)} total`)}
         </div>
