@@ -38,9 +38,12 @@ if ($mode === 'finalize') {
         if ($n && $sum / $n < 110) $logo = $logoDark; }
     if ($logo && ($lr = $fetch($logo)) && ($lg = @imagecreatefromstring($lr))) {
         imagealphablending($out, true); imagesavealpha($lg, true);
-        $lw = (int)round($W * 0.2); $lh = (int)round(imagesy($lg) * $lw / max(1, imagesx($lg)));
-        $pad = (int)round($W * 0.05);
-        imagecopyresampled($out, $lg, $W - $lw - $pad, $H - $lh - $pad, 0, 0, $lw, $lh, imagesx($lg), imagesy($lg));
+        $frac = max(0.06, min(0.5, (float)($in['logo_size'] ?? 0.18)));
+        $lw = (int)round($W * $frac); $lh = (int)round(imagesy($lg) * $lw / max(1, imagesx($lg)));
+        $pad = (int)round($W * 0.05); $pos = strtolower((string)($in['logo_position'] ?? 'bottom-right'));
+        $x = str_contains($pos, 'left') ? $pad : (str_contains($pos, 'right') ? $W - $lw - $pad : (int)(($W - $lw) / 2));
+        $y = str_contains($pos, 'top') ? $pad : (str_contains($pos, 'bottom') ? $H - $lh - $pad : (int)(($H - $lh) / 2));
+        imagecopyresampled($out, $lg, $x, $y, 0, 0, $lw, $lh, imagesx($lg), imagesy($lg));
     }
     $rel = 'ai-designs/' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.jpg';
     $dir = STORAGE_ROOT . '/socialflow-media/ai-designs'; if (!is_dir($dir)) @mkdir($dir, 0755, true);
