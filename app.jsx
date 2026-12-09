@@ -746,6 +746,7 @@ function timeToMins(hhmm) {
 function minsToHHMM(mins) {
   return `${String(Math.floor(mins/60)).padStart(2,'0')}:${String(mins%60).padStart(2,'0')}`;
 }
+function sfLocalDay(d=new Date()){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
 function minsToAmPm(mins) {
   const h24 = Math.floor(mins / 60);
   const m = mins % 60;
@@ -758,7 +759,7 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
   // Show tasks whose due_date matches the selected day; fall back to
   // tasks with no due_date only for "today" so the schedule makes sense
   // when navigating forward/backward.
-  const today = new Date().toISOString().split("T")[0];
+  const today = sfLocalDay();
   // Nothing should ever render starting before the actual current moment
   // on TODAY's schedule — a task auto-packed (or even anchored) at 10am
   // makes no sense to show as "upcoming" once it's already past noon.
@@ -46295,7 +46296,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
     return () => clearInterval(id);
   }, []);
 
-  const dateStr = viewDate.toISOString().split('T')[0];
+  const dateStr = sfLocalDay(viewDate);
   if (dateStr > new Date().toISOString().slice(0,10) && recurring.length) {
     const dow = new Date(dateStr+"T12:00:00").getDay();
     const proj = [];
@@ -46354,7 +46355,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
   const AUTO_SHIFT_OVERFLOW_ENABLED = false; // switched off per request — was rolling tasks to tomorrow in surprising ways while capacity was being worked out. Flip back to true to re-enable.
   useEffect(()=>{
     if(!AUTO_SHIFT_OVERFLOW_ENABLED || !onShiftOverdue || !frozenPostsForOverflow || !frozenPostsForOverflow.length) return;
-    const today = new Date().toISOString().split("T")[0];
+    const today = sfLocalDay();
     if(dateStr!==today) return;
     // Combined Timeline needs this checked for EVERY member shown, not
     // just whoever's individually selected — a fully-booked day for any
@@ -46812,7 +46813,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
             // disagree with them near local midnight.
             const saraRuns = (activityLogs||[]).filter(l=>(l.details||"").includes(`[agent:${sara?.id}]`))
               .map(l=>{ let timing=parseAgentRunTiming(l.details); if(!timing){ const t=parseSqlUtc(l.performed_at||l.created_at); if(t&&!isNaN(t)) timing={start:t,end:new Date(t.getTime()+60000)}; } return {log:l, timing}; }) // server-side runs (Mai cron, reply bot, Pro, auto-publish) log no |start:|end: — use the log time
-              .filter(r=>r.timing && r.timing.start.toISOString().split("T")[0]===dateStr);
+              .filter(r=>r.timing && sfLocalDay(r.timing.start)===dateStr);
             if(!sara) return null;
             const agentKey = `agent_${sara.id}`;
             // Idle agents (other than Sara) start stacked to a thin strip until expanded; an explicit choice always wins.
