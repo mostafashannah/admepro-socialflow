@@ -42,9 +42,27 @@ function hf_submit(string $kind, array $in): array {
             $best = '1:1'; $bd = 99; foreach ($ok as $o) { [$a, $b] = array_map('floatval', explode(':', $o)); $dd = abs($a / $b - $r); if ($dd < $bd) { $bd = $dd; $best = $o; } } $ar = $best;
         }
         $res = in_array(($in['resolution'] ?? ''), ['720p', '1080p'], true) ? $in['resolution'] : '1080p';
-        $body = ['prompt' => (string)($in['prompt'] ?? ''), 'resolution' => $res, 'aspect_ratio' => $ar];
+        // Image models garble any text — strip every sentence asking for text, prices, logos, margins or layout,
+        // and ask for a clean full-bleed photo. The real logo and exact post size are added afterwards on our server.
+        $pr = (string)($in['prompt'] ?? '');
+        $parts = preg_split('/(?<=[.;!?])\s+|\s*,\s*(?=(?:with |small |large |a |an |the )?(?:text|type|typography|serif|sans|font|headline|caption|price|logo|margin|frame|border|layout)\b)/i', $pr);
+        $keep = array_filter($parts, fn($x) => !preg_match('/\b(text|typography|typeface|serif|sans[- ]serif|font|headline|caption|words?|letters?|lettering|price|prices|LE ?\d|EGP|\d+ ?%|discount|logo|wordmark|margin|white space|frame|border|layout|title|tagline|label reading|until \d)/i', $x));
+        $pr = trim(implode(' ', $keep)) ?: $pr;
+        $pr .= ' Full-bleed photograph filling the whole frame edge to edge. Absolutely no text, no letters, no numbers, no logo, no borders, no white margins.';
+        $body = ['prompt' => $pr, 'resolution' => $res, 'aspect_ratio' => $ar];
+    }
+    // Real product photos given → image-edit model that keeps the actual product (falls back to text-to-image if refused).
+    $refs = array_values(array_filter(array_map('strval', (array)($in['image_urls'] ?? [])), fn($u) => preg_match('#^https://#i', $u)));
+    if ($kind !== 'video' && $refs) {
+        $em = defined('HIGGSFIELD_IMAGE_EDIT_MODEL') && HIGGSFIELD_IMAGE_EDIT_MODEL ? HIGGSFIELD_IMAGE_EDIT_MODEL : 'bytedance/seedream/v4/edit';
+        $eb = ['prompt' => 'Use the exact product from the reference photo, unchanged (same shape, stones, metal colour, proportions). ' . $body['prompt'], 'image_urls' => array_slice($refs, 0, 3), 'aspect_ratio' => $body['aspect_ratio'], 'resolution' => $body['resolution']];
+        [$c2, $d2, $e2] = hf_call('POST', hf_base() . '/' . $em, $eb);
+        if ($c2 === 422 && is_array($d2)) { unset($eb['resolution']); [$c2, $d2, $e2] = hf_call('POST', hf_base() . '/' . $em, $eb); }
+        if ($c2 < 300 && ($d2['request_id'] ?? $d2['id'] ?? null)) { $code = $c2; $d = $d2; $err = $e2; $model = $em; goto submitted; }
+        error_log('[higgsfield] edit model refused: ' . $c2 . ' ' . json_encode($d2));
     }
     [$code, $d, $err] = hf_call('POST', hf_base() . '/' . ltrim($model, '/'), $body);
+    submitted:
     // Image model id not found → try the other known Higgsfield image models (a 404 costs nothing) and remember the one that works.
     if ($kind !== 'video' && $code === 404) {
         $memo = sys_get_temp_dir() . '/sf_hf_image_model.txt';

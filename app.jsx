@@ -1794,8 +1794,24 @@ async function clientVisualRefs(posts, clientId, maxImg=6, products=null){
 }
 const job_limit=(arr)=>arr.some(j=>j.kind==='video')?3:4;
 async function higgsConnected(){ if(window.__sfHiggsOn!==undefined) return window.__sfHiggsOn; try{ const r=await fetch(HIGGS_ENDPOINT+"?mode=ping"); const d=await r.json(); window.__sfHiggsOn=!!d.connected; }catch(_){ window.__sfHiggsOn=false; } return window.__sfHiggsOn; }
-async function higgsGenerate(kind, {prompt, aspect_ratio, image_url, duration}={}, {pollMs=4000, maxPolls=90}={}){
-  const r=await fetch(HIGGS_ENDPOINT+"?mode=create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,prompt,aspect_ratio,image_url,duration})});
+// ── Client-ready AI images: real product photo as reference, exact post size, real logo (all done on our server) ──
+function sfClientKit(clientId){
+  const d=window.__sfData||{}; const cl=(d.clients||[]).find(c=>c.id===clientId); const k=(cl&&sfPickKnowledge(d.clientKnowledge, cl))||{};
+  let logos=parseMaybeJson(k.logos,null)||{}; if(Array.isArray(logos)){ const o={}; logos.forEach(l=>{ const sl=CLIENT_LOGO_SLOTS.find(x=>x.label===l.label); if(sl) o[sl.key]=l.url; }); logos=o; }
+  const abs=u=>!u?"":/^https?:/i.test(u)?u:window.location.origin+(u.startsWith("/")?"":"/")+u;
+  const prods=(parseMaybeJson(k.products,[])||[]).filter(p=>p&&p.url).map(p=>({...p,url:abs(p.url)}));
+  return {logo:abs(logos.primary_logo||logos.light_logo||k.logo_url||""), products:prods};
+}
+function sfPostRatio(post){ const t=String(post?.post_type||post?.task_type||"").toLowerCase(); return /story|reel|tiktok/.test(t)?{gen:"9:16",final:"9:16"}:/cover|youtube|banner/.test(t)?{gen:"16:9",final:"16:9"}:{gen:"3:4",final:"4:5"}; }
+async function sfClientImage(prompt, clientId, post){
+  const kit=sfClientKit(clientId); const ratio=sfPostRatio(post);
+  // the product(s) this image is about: names mentioned in the prompt, else the first product
+  const low=String(prompt).toLowerCase(); let refs=kit.products.filter(p=>p.name && low.includes(String(p.name).toLowerCase())); if(!refs.length && kit.products.length && /ring|earring|necklace|bracelet|cuff|product|piece/i.test(prompt)) refs=kit.products.slice(0,1);
+  const raw=await higgsGenerate("image",{prompt, aspect_ratio:ratio.gen, image_urls:refs.slice(0,3).map(p=>p.url)});
+  try{ const r=await fetch(HIGGS_ENDPOINT+"?mode=finalize",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:raw,ratio:ratio.final,logo_url:kit.logo})}); const d=await r.json(); return {url:d.url||raw, logo:!!kit.logo, product:refs[0]?.name||null}; }catch(_){ return {url:raw, logo:false, product:refs[0]?.name||null}; }
+}
+async function higgsGenerate(kind, {prompt, aspect_ratio, image_url, duration, image_urls}={}, {pollMs=4000, maxPolls=90}={}){
+  const r=await fetch(HIGGS_ENDPOINT+"?mode=create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,prompt,aspect_ratio,image_url,duration,image_urls})});
   const d=await r.json(); if(!r.ok||!d.status_url) throw new Error(d.error||"Higgsfield didn't start the job");
   for(let i=0;i<maxPolls;i++){ await new Promise(z=>setTimeout(z,pollMs));
     const s=await (await fetch(HIGGS_ENDPOINT+"?mode=status&status_url="+encodeURIComponent(d.status_url))).json();
@@ -55108,7 +55124,7 @@ RULES:
             try{
               const url = job.kind==="video"
                 ? await higgsGenerate("video",{prompt:job.spec.prompt, aspect_ratio:job.spec.aspect_ratio||"9:16", duration:job.spec.duration||5, image_url:job.spec.image_url||undefined},{pollMs:6000,maxPolls:300})
-                : await higgsGenerate("image",{prompt:job.spec.prompt, aspect_ratio:job.spec.aspect_ratio||"1:1"});
+                : (cl ? (await sfClientImage(job.spec.prompt, cl.id, {post_type:/9:16/.test(job.spec.aspect_ratio||"")?"story":"post"})).url : await higgsGenerate("image",{prompt:job.spec.prompt, aspect_ratio:job.spec.aspect_ratio||"1:1"}));
               setMessages(m=>[...m,{role:"bot",agent:who,content:`**${name}:** ${job.kind==="video"?"Video":"Image"} ${ix+1} is ready.`,media:{type:job.kind,url},id:uid(),type:"success",ts:new Date().toISOString()}]);
               if(payload.save_to_task) await runOneAction({action:"add_comment",as_agent:who,post_title:payload.save_to_task,comment_text:`${job.kind==="video"?"Video":"Image"} ${ix+1} (Higgsfield): ${url}\nPrompt: ${job.spec.prompt}`},{projects:[],clients:[]});
             }catch(e){ addBotMsg(` ${name} couldn't make ${job.kind} ${ix+1}: ${e.message}`,"error"); }
@@ -61122,20 +61138,13 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
   // the thread, its attached images), study the client's latest visuals, reply in the thread, and — when asked to
   // make something — generate it on Higgsfield and attach it to the task's design assets.
   // A task sitting in Design that's handed to Yahia/Ziad becomes theirs: the designers are free and no delay counts on them.
-  // Exact post size + the client's real logo (server crops and stamps it).
-  const sfPostRatio = (post) => { const t=String(post.post_type||post.task_type||"").toLowerCase(); return /story|reel|tiktok/.test(t)?{gen:"9:16",final:"9:16"}:/cover|youtube|banner/.test(t)?{gen:"16:9",final:"16:9"}:{gen:"3:4",final:"4:5"}; };
-  const sfFinalizeImage = async (url, ratio, clientId) => {
-    try{ const cl=(data.clients||[]).find(c=>c.id===clientId); const k=sfPickKnowledge(data.clientKnowledge, cl)||{};
-      let logos=parseMaybeJson(k.logos,null)||{}; if(Array.isArray(logos)){ const o={}; logos.forEach(l=>{ const sl=CLIENT_LOGO_SLOTS.find(x=>x.label===l.label); if(sl) o[sl.key]=l.url; }); logos=o; }
-      const logo=logos.primary_logo||logos.light_logo||k.logo_url||"";
-      const r=await fetch(HIGGS_ENDPOINT+"?mode=finalize",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url,ratio,logo_url:logo})});
-      const d=await r.json(); return d.url||url; }catch(_){ return url; } };
   const sfHandToAi = (post, who) => {
     if(post.stage!=="design" || sfAiOwned(post)) return;
     const upd = {design_assigned_to: who+"@ai.socialflow"};
     setData(d=>({...d,posts:d.posts.map(p=>p.id===post.id?{...p,...upd}:p)}));
     ue("Post", post.id, upd).catch(()=>{});
   };
+  window.__sfData = data;
   const replyCreativeInComment = async (who, post, project, triggerContent, user) => {
     const isZ = who==="ziad", name = isZ?"Ziad":"Yahia", email = who+"@ai.socialflow";
     const say = (text)=>{ const payload={post_id:post.id, content:text, author_name:name, author_email:email, type:"ai_reply", audience:"internal"};
@@ -61170,7 +61179,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
         try{
           const url=job.kind==="video"
             ? await higgsGenerate("video",{prompt:job.spec.prompt,aspect_ratio:job.spec.aspect_ratio||"9:16",duration:job.spec.duration||5},{pollMs:6000,maxPolls:300})
-            : await sfFinalizeImage(await higgsGenerate("image",{prompt:job.spec.prompt+" — no text, no typography, no logo, no prices.",aspect_ratio:sfPostRatio(post).gen}), sfPostRatio(post).final, post.client_id);
+            : await (async()=>{ const g=await sfClientImage(job.spec.prompt, post.client_id, post); if(!g.logo) say("Note: no logo saved in this client's Brand Guidelines, so none was added."); if(!g.product) say("Note: no matching product photo in Brand Guidelines, so the product is drawn from the description."); return g.url; })();
           const asset={name:`${name} ${job.kind} ${ix+1} (Higgsfield)`, type:job.kind, url, uploaded_at:new Date().toISOString(), ai_prompt:job.spec.prompt, by:name};
           let next=null; setData(dd=>({...dd,posts:dd.posts.map(p=>{ if(p.id!==post.id) return p; next=[...parse(p.design_assets),asset]; return {...p,design_assets:next}; })}));
           setTimeout(()=>{ if(next) ue("Post", post.id, {design_assets:next}).catch(()=>{}); },0);
