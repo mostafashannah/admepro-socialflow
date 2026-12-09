@@ -1259,7 +1259,7 @@ function sfFindClash(posts, team, email, date, hhmm, dur) {
   let t = Math.max((typeof WORKING_START!=="undefined"?WORKING_START:10)*60, date===new Date().toISOString().slice(0,10) ? Math.ceil((new Date().getHours()*60+new Date().getMinutes())/15)*15 : 0);
   for(const [a,b] of sorted){ if(t+(Number(dur)||60)<=a) break; if(b>t) t=b; }
   const free = t+(Number(dur)||60)<=dayEnd ? t : null;
-  return {title:(posts.find(p=>p.id===hit.post_id)||{}).title||"another task", start:hit.start_mins, end:hit.end_mins, free};
+  return {post:posts.find(p=>p.id===hit.post_id)||null, title:(posts.find(p=>p.id===hit.post_id)||{}).title||"another task", start:hit.start_mins, end:hit.end_mins, free};
 }
 function sfDesignCredit(post, timeEntries, me, teamList) {
   const by = {}; (timeEntries||[]).forEach(t=>{ if(t && t.post_id===post.id && t.user_email) by[t.user_email]=(by[t.user_email]||0)+(Number(t.total_seconds)||0)+(t.status==="active"&&t.started_at?Math.max(0,(Date.now()-parseSqlUtc(t.started_at).getTime())/1000):0); });
@@ -57756,15 +57756,21 @@ function App() {
       const clash = sfFindClash(data.posts, data.team, postData.assigned_to, String(postData.due_date).slice(0,10), postData.due_time, estimateDuration(postData));
       if(clash) {
         const who = (data.team.find(m=>m.email===postData.assigned_to)||{}).name || postData.assigned_to;
+        // The running task's owner = the account manager responsible for it (who created it, else the client's account manager).
+        const cp = clash.post||{};
+        const ownerEmail = (()=>{ const cr=data.team.find(m=>m.email===cp.created_by_email && ["account_manager","account_director","account_executive","admin"].includes(m.role)); if(cr) return cr.email;
+          const cl=data.clients.find(c=>c.id===cp.client_id); const ids=cl?getAccountManagerIds(cl):[]; const am=ids.length?data.team.find(m=>ids.includes(m.id)):null; return am?.email||cp.created_by_email||""; })();
+        const owner = data.team.find(m=>m.email===ownerEmail);
+        const ownerName = owner?.name || "the account manager";
         const hold = window.confirm(`${who} already has "${clash.title}" at ${minsToAmPm(clash.start)}–${minsToAmPm(clash.end)}.\n\n`+(clash.free!=null?`First free time that day: ${minsToAmPm(clash.free)}.`:`No free slot left that day for ${estimateDuration(postData)} min.`)
-          +`\n\nOK = keep this time and ask ${who} to put "${clash.title}" on hold for this task.\nCancel = go back and change the time${clash.free!=null?"":" / day / person"}.`);
+          +`\n\nOK = keep this time and ask ${ownerName} (account manager on "${clash.title}") to put it on hold for this task.\nCancel = go back and change the time${clash.free!=null?"":" / day / person"}.`);
         if(!hold) return false;
-        postData = {...postData, notes: [postData.notes, `Booked over "${clash.title}" — ${who} asked to hold it by ${currentUser?.name||"a teammate"}.`].filter(Boolean).join("\n")};
+        postData = {...postData, notes: [postData.notes, `Booked over "${clash.title}" — ${ownerName} asked to hold it by ${currentUser?.name||"a teammate"}.`].filter(Boolean).join("\n")};
         try {
-          const msg = `${currentUser?.name||"A teammate"} needs "${postData.title}" at ${minsToAmPm(timeToMins(postData.due_time))}. Please put "${clash.title}" on hold and start this one first.`;
-          sendPushNotification(postData.assigned_to, "Hold your running task", msg, window.location.origin+"/#my_timeline").catch(()=>{});
-          const am = data.team.find(m=>m.email===postData.assigned_to);
-          if(am) withLink(sfLink("my_timeline"))("task_assigned", am.email, `[SocialFlow] Hold "${clash.title}" — new task first: ${postData.title}`, `<p>Hi ${am.name},</p><p>${msg}</p>`, getNotifPrefs(am.email), am.whatsapp_number||null).catch(()=>{});
+          const msg = `${currentUser?.name||"A teammate"} needs ${who} on "${postData.title}" at ${minsToAmPm(timeToMins(postData.due_time))}, which overlaps your task "${clash.title}". Please put "${clash.title}" on hold (or move it) so ${who} can do this one first.`;
+          const am = owner;
+          if(am && am.email!==currentUser?.email) sendPushNotification(am.email, "Hold request on your task", msg, window.location.origin+"/#my_timeline").catch(()=>{});
+          if(am && am.email!==currentUser?.email) withLink(sfLink("my_timeline"))("task_assigned", am.email, `[SocialFlow] Hold request: "${clash.title}" overlaps "${postData.title}"`, `<p>Hi ${am.name},</p><p>${msg}</p>`, getNotifPrefs(am.email), am.whatsapp_number||null).catch(()=>{});
         } catch(_){}
       }
     }
