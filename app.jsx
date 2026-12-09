@@ -747,8 +747,8 @@ function minsToHHMM(mins) {
   return `${String(Math.floor(mins/60)).padStart(2,'0')}:${String(mins%60).padStart(2,'0')}`;
 }
 function minsToAmPm(mins) {
-  const h24 = Math.floor(((mins % 1440) + 1440) % 1440 / 60);   // past midnight wraps (25:26 → 1:26 AM), never "13:26 PM"
-  const m = ((mins % 60) + 60) % 60;
+  const h24 = Math.floor(mins / 60);
+  const m = mins % 60;
   const ampm = h24 < 12 ? "AM" : "PM";
   const h12 = h24 === 0 ? 12 : h24 > 12 ? h24 - 12 : h24;
   return `${h12}:${String(m).padStart(2,'0')} ${ampm}`;
@@ -769,20 +769,7 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
   const awaitingIds = new Set();   // finished by this person, waiting for the team leader → shown as done on their lane
   const coworkerIds = new Set();
   const stepIds = new Map();
-  // Any task this person ran a timer on that day is real work done that day — it always shows on their lane (as done if it's no longer in their hands).
-  const workedIds = new Set((window.__sfTE||[]).filter(t=>t && t.post_id && t.user_email===userEmail && String(t.date||"").slice(0,10)===date).map(t=>t.post_id));
-  // Account managers & other roles without a fixed stage: a task whose design/content work is delegated to someone else
-  // never sits on their lane — not via timers, coworker lists or any other rule.
-  // While Content/Design is with someone else, it's off the account manager's lane (it comes back at review).
-  const _delegatedAway = p => !ownedStage && !p.is_routine && ["content_creation","design"].includes(p.stage) && ((p.design_assigned_to && p.design_assigned_to!==userEmail) || (p.content_assigned_to && p.content_assigned_to!==userEmail));
-  // Account managers & other roles without a fixed stage: their task sits on their lane only while it is with them —
-  // Brief (planning) or a client request. Once it moves on (Content, Design, any review, approval, scheduled, published)
-  // it leaves their lane and never comes back. Their own non-production tasks (routines, general tasks) are unaffected.
-  // Account manager lane: Brief → shown · Content/Design → off (creative team has it) · Review / client approval → back on their lane.
-  const _amGone = p => !ownedStage && !p.is_routine && ["content_creation","design"].includes(p.stage) && p.content_assigned_to!==userEmail && p.design_assigned_to!==userEmail;
-  const _amReview = p => !ownedStage && !p.is_routine && ["internal_review","design_review","client_approval"].includes(p.stage) && (p.assigned_to===userEmail || parseJ(p.assigned_to_extra||"[]").includes(userEmail));
-  const myPosts = posts.filter(p => !_delegatedAway(p) && !_amGone(p) && (_myPost(p) || (_amReview(p) && (p.due_date ? String(p.due_date).slice(0,10)===date || (date===today && String(p.due_date).slice(0,10)<today) : date===today))));
-  function _myPost(p) {
+  const myPosts = posts.filter(p => {
     // wasOwnerOf (not just live assigned_to) so a content creator's/
     // designer's own work is still findable for them (My Tasks, etc.) even
     // after the stage moves on to a reviewer. This timeline specifically is
@@ -794,8 +781,6 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     // check, e.g. the double-booking conflict check in the assign modal,
     // which cares who holds it right now.)
     if (p.is_plan_parent) return false;
-    // Back in Design for Yahia/Ziad (AI) → off every human lane; no delay counted on anyone.
-    if (sfAiOwned(p)) return false;
     // Waiting the team leader's approval (e.g. Suha) = on hold: it doesn't take time on anyone's lane until it comes back or moves on.
     // Waiting for the team leader's approval: off everyone's open workload — but the person who submitted it
     // keeps it on their lane as FINISHED work (stage stays Design/Content until the leader approves, so no
@@ -847,8 +832,6 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
       if (!_hasSnap && p.due_date && p.due_date===date && _hOld.some(h=>h.by && h.by===userEmail)) return true;
     }
     if (!wasOwnerOf(p, userEmail, userRole)) return false;
-    // Account managers etc.: a task whose design/content work is assigned to someone else belongs on that person's lane, not theirs.
-    if (!ownedStage && !p.is_routine && ["content_creation","design"].includes(p.stage) && ((p.design_assigned_to && p.design_assigned_to!==userEmail) || (p.content_assigned_to && p.content_assigned_to!==userEmail))) return false;
     // A Calendar Plan parent card isn't a single time-boxed piece of work —
     // it's a container the team edits sub-items inside of (see plan_items),
     // each of which only becomes a real, schedulable Post once it splits
@@ -907,7 +890,6 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     // Request hasn't even been turned into real, scheduled work yet either
     // (no brief, no plan) — it only starts occupying a real time slot once
     // an AM actually moves it forward to Brief (planning).
-    // Roles without a fixed stage (account managers, directors, team leaders…): their own task that moved on / got finished stays on its due day as done — never hidden.
     if (["published","scheduled","approved","rejected","client_request","on_hold"].includes(p.stage)) return false;
     if (p.due_date) {
       // Deliberately does NOT roll an unfinished past-due task onto TODAY's
@@ -923,7 +905,7 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     }
     // Tasks without a due_date only appear on today's view
     return date === today;
-  }
+  });
   // A task reads as overdue on whatever day it's being viewed, the moment
   // its own due_date has passed relative to right now — not tied to
   // date===today anymore, since it no longer gets moved onto today's view;
@@ -1126,15 +1108,6 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     const jd = new Date(js); const jDay = jd.toISOString().split("T")[0];
     if (jDay === date) { const jm = jd.getHours()*60+jd.getMinutes(); if (jm > sl.start_mins && jm < sl.end_mins) { sl.start_mins = jm; sl.start_time = minsToAmPm(jm); sl.duration_mins = sl.end_mins-jm; } }
     sl.coworker = true;
-  }
-  // One block per task per lane: if a task is drawn twice (finished-work record + live block, or added twice by
-  // different rules), keep the finished/snapshot one, else the first.
-  {
-    const keep = new Map();
-    for (const sl of slots) { if (sl.ghost) continue; const prev = keep.get(sl.post_id);
-      const rank = x => (x.snapshot?3:0) + (x.completed_today?2:0);
-      if (!prev || rank(sl) > rank(prev)) keep.set(sl.post_id, sl); }
-    for (let i = slots.length-1; i >= 0; i--) { const sl = slots[i]; if (!sl.ghost && keep.get(sl.post_id) !== sl) slots.splice(i,1); }
   }
   // No two blocks on one person's lane overlap: fixed blocks (routine, finished, delayed history) stay; each other block
   // moves to the first free gap at or after its planned start, keeping its length.
