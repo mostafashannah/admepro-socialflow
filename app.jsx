@@ -61367,6 +61367,9 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
         const {d:d2}=await callProModel(m=>({model:m,max_tokens:3000,system:sysP,messages:[{role:"user",content},{role:"assistant",content:out||"(prompts above)"},{role:"user",content:`You wrote ${jobs.length} image block(s) but ${_n} were asked for. Output ONLY ${_n-jobs.length} more [GENERATE_IMAGE:{...}] block(s) now, each a different product/composition from the ones above, same rules.`}]}), getAIPrefs());
         String((d2.content||[]).map(b=>b.text||"").join("")).replace(/\[GENERATE_(IMAGE|VIDEO):(\{[\s\S]*?\})\]/g,(m0,k,j)=>{ try{ jobs.push({kind:k.toLowerCase(),spec:JSON.parse(j)}); }catch(_){} return ""; });
       }catch(_){} }
+      // A reel that Ziad splits into several clips (e.g. a 10-second reel = 2 clips) is ONE request: make all its clips (max 4).
+      const _reelLen = Number((String(triggerContent||"").match(/(\d{1,2})\s*-?\s*(?:s|sec|secs|second|seconds|ثانية|ثواني)\b/i)||[])[1]||0);
+      if(!_n && jobs.length>1 && jobs.every(j=>j.kind==="video") && (_reelLen>5 || /\breel\b|ريل/i.test(triggerContent||""))) _n=Math.min(4, jobs.length);
       const lim=jobs.slice(0,_n||1);   // one generation unless a number was asked for
       if(lim.length) sfAiPopup(`${name} is making ${lim.length>1?lim.length+" ":"the "}${lim[0].kind==="video"?"video":"image"}${lim.length>1?"s":""} for "${post.title}"…`);
       let _made=0;
