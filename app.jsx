@@ -1069,6 +1069,17 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
       });
     });
   }
+  // Held tasks: on the day it was put on hold, the person who was working on it keeps an amber block that ends at the
+  // hold time (counted like finished work). Not shown on any other day.
+  posts.forEach(p=>{
+    if(p.stage!=="on_hold" || p.is_routine) return;
+    let cs={}; try{ cs = typeof p.coworker_since==="string" ? JSON.parse(p.coworker_since||"{}") : (p.coworker_since||{}); }catch(_){ cs={}; }
+    const h=cs._hold; if(!h || h.worker!==userEmail || h.day!==date || slots.some(sl=>sl.post_id===p.id)) return;
+    const at=new Date(h.at); if(isNaN(at)) return;
+    const endM=Math.max(WORKING_START*60+15, Math.min(WORKING_END*60, at.getHours()*60+at.getMinutes()));
+    const dur=Math.max(15, Number(h.est)||60); const stM=Math.max(WORKING_START*60, endM-dur);
+    slots.push({post_id:p.id, start_mins:stM, end_mins:endM, start_time:minsToAmPm(stM), end_time:minsToAmPm(endM), duration_mins:endM-stM, completed_today:true, held:true, overdue:false, snapshot:true});
+  });
   // Ghost slots (timeline rows only): a task that was LATE on this day and then moved to a later day stays on this day as a red, frozen-delay block,
   // while its new slot appears on the new day. History comes from posts.due_history (filled by a database trigger on every due-date change).
   if(includeGhosts) {
@@ -7527,6 +7538,37 @@ function PostFinalPreview({post}) {
 }
 
 // Task title edits in place (click it, type, Enter or click away to save, Esc to cancel) — like Trello.
+// Resume a held task: new due date + time, same person or someone else; blocked if it overlaps their other tasks.
+function SfResumeModal({post, team, onCancel, onResume}){
+  let cs={}; try{ cs = typeof post.coworker_since==="string" ? JSON.parse(post.coworker_since||"{}") : (post.coworker_since||{}); }catch(_){ cs={}; }
+  const h = cs._hold||{}; const toStage = h.stage && h.stage!=="on_hold" ? h.stage : "planning";
+  const [date,setDate]=useState(sfLocalDay()); const [time,setTime]=useState(post.due_time||h.due_time||"");
+  const [who,setWho]=useState(h.worker||post.assigned_to||"");
+  const people=(team||[]).filter(m=>m.status!=="inactive" && m.role!=="client");
+  const go=()=>{
+    if(!date||!time||!who){ alert("Pick the new due date, time and person."); return; }
+    if(sfOverlapBlocked(who, date, time, h.est||estimateDuration(post), post.id)) return;
+    const ov={assigned_to:who, due_date:date, due_time:time};
+    if(toStage==="design") ov.design_assigned_to=who; if(toStage==="content_creation") ov.content_assigned_to=who;
+    delete cs._hold; ov.coworker_since=JSON.stringify(cs);
+    onResume(ov, toStage);
+  };
+  const lab={fontSize:12,fontWeight:600,color:"var(--text2)",display:"block",marginBottom:6};
+  return ReactDOM.createPortal(<div onClick={onCancel} style={{position:"fixed",inset:0,background:"rgba(0,0,0,.5)",zIndex:9999,display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+    <div onClick={e=>e.stopPropagation()} style={{width:"min(440px,100%)",background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:20,display:"flex",flexDirection:"column",gap:14}}>
+      <div><p style={{fontWeight:800,fontSize:17,margin:0}}>Resume task</p><p style={{fontSize:12.5,color:"var(--text3)",margin:"4px 0 0"}}>It goes back to {STAGE_MAP[toStage]?.label||toStage} with a new slot. Time already worked before the hold stays counted.</p></div>
+      <div style={{display:"flex",gap:10}}>
+        <div style={{flex:1}}><label style={lab}>New due date</label><input type="date" value={date} onChange={e=>setDate(e.target.value)} style={inputSt}/></div>
+        <div style={{flex:1}}><label style={lab}>Due time</label><input type="time" value={time} onChange={e=>setTime(e.target.value)} style={inputSt}/></div>
+      </div>
+      <div><label style={lab}>Assign to</label><select value={who} onChange={e=>setWho(e.target.value)} style={inputSt}>
+        {people.map(m=><option key={m.email} value={m.email}>{m.name}{m.email===h.worker?" (was working on it)":""}</option>)}</select></div>
+      <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
+        <Btn variant="secondary" onClick={onCancel}>Cancel</Btn>
+        <Btn onClick={go}>Resume</Btn>
+      </div>
+    </div></div>, document.body);
+}
 function SfEditableTitle({post, canEdit, onSave}){
   const [ed,setEd]=useState(false); const [v,setV]=useState(post.title||"");
   useEffect(()=>{ if(!ed) setV(post.title||""); },[post.title, ed]);
@@ -7685,8 +7727,14 @@ function PostDetail({post,project,projects=[],team,comments,onClose,onStageChang
     onDelete&&onDelete(post.id);
     onClose();
   };
+  const [resumeOpen, setResumeOpen] = useState(false);
   const handleHold = () => {
-    onStageChange(post, post.stage==="on_hold" ? "planning" : "on_hold");
+    if(post.stage==="on_hold"){ setResumeOpen(true); return; }
+    // Remember when it was held, by whom it was being worked on and in which stage — used for the timeline block and for Resume.
+    const worker = post.stage==="design" ? (post.design_assigned_to||post.assigned_to) : post.stage==="content_creation" ? (post.content_assigned_to||post.assigned_to) : post.assigned_to;
+    let cs={}; try{ cs = typeof post.coworker_since==="string" ? JSON.parse(post.coworker_since||"{}") : (post.coworker_since||{}); }catch(_){ cs={}; }
+    cs._hold = {at:new Date().toISOString(), day:sfLocalDay(), stage:post.stage, worker, due_time:post.due_time||"", est:estimateDuration(post), by:currentUser?.email||""};
+    onStageChange(post, "on_hold", {coworker_since: JSON.stringify(cs)});
     onClose();
   };
 
@@ -8258,6 +8306,7 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
     )}>
       <div style={{display:isMobile?"flex":"grid",flexDirection:isMobile?"column":undefined,gridTemplateColumns:isMobile?undefined:"2fr 1fr",gap:20,alignItems:"start"}}>
       <div style={{display:"flex",flexDirection:"column",gap:18}}>
+        {resumeOpen&&<SfResumeModal post={post} team={team} onCancel={()=>setResumeOpen(false)} onResume={(ov, toStage)=>{ setResumeOpen(false); onStageChange(post, toStage, ov); onClose(); }}/>}
         {/* Header: title first, then project + platform/type/priority right
             under it, then a details strip for due date / assignee / time —
             in that order top to bottom. */}
@@ -46789,7 +46838,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                           setCopiedTask({postId:post.id, durationMins: slot.end_mins-slot.start_mins});
                           setToast(` "${post.title}" copied — right-click a free slot (any day) to move it there`);
                         }:undefined}
-                        data-tone={(post?.leader_review_status==="pending"&&!slot.completed_today&&!slot.snapshot&&!slot.ghost)?"amber":slot.overdue?"red":slot.completed_today?"green":"blue"} className="nb-tlb" style={{...(post?.projected?{opacity:0.55,outline:"2px dashed rgba(255,255,255,0.7)",outlineOffset:-3}:{}),position:"absolute",zIndex:2,left:`${leftPct}%`,width:`${_pastDayStretch?_stretchedPct:widthPct}%`,top:slot.lane*(laneH+3)+3,height:laneH-6,background:(post?.leader_review_status==="pending"&&!slot.completed_today&&!slot.snapshot&&!slot.ghost)?"#eab308":slot.overdue?"#ef4444":slot.completed_today?"#22c55e":(stage?.color||"var(--accent)"),borderRadius:8,backgroundImage:"linear-gradient(180deg, rgba(255,255,255,0.16), rgba(0,0,0,0.08))",boxShadow:slot.overdue?"0 0 0 1.5px #b91c1c inset, 0 2px 6px rgba(0,0,0,0.2)":"0 2px 6px rgba(0,0,0,0.18)",cursor:post?(canMove?"grab":"pointer"):"default",display:"flex",flexDirection:"column",justifyContent:"center",overflow:"hidden",padding:"0 8px"}}>
+                        data-tone={slot.held?"amber":(post?.leader_review_status==="pending"&&!slot.completed_today&&!slot.snapshot&&!slot.ghost)?"amber":slot.overdue?"red":slot.completed_today?"green":"blue"} className="nb-tlb" style={{...(post?.projected?{opacity:0.55,outline:"2px dashed rgba(255,255,255,0.7)",outlineOffset:-3}:{}),position:"absolute",zIndex:2,left:`${leftPct}%`,width:`${_pastDayStretch?_stretchedPct:widthPct}%`,top:slot.lane*(laneH+3)+3,height:laneH-6,background:(post?.leader_review_status==="pending"&&!slot.completed_today&&!slot.snapshot&&!slot.ghost)?"#eab308":slot.overdue?"#ef4444":slot.completed_today?"#22c55e":(stage?.color||"var(--accent)"),borderRadius:8,backgroundImage:"linear-gradient(180deg, rgba(255,255,255,0.16), rgba(0,0,0,0.08))",boxShadow:slot.overdue?"0 0 0 1.5px #b91c1c inset, 0 2px 6px rgba(0,0,0,0.2)":"0 2px 6px rgba(0,0,0,0.18)",cursor:post?(canMove?"grab":"pointer"):"default",display:"flex",flexDirection:"column",justifyContent:"center",overflow:"hidden",padding:"0 8px"}}>
                         <div style={{display:"flex",alignItems:"center",gap:6,minWidth:0}}>
                           {post&&<TaskThumb post={post} team={team} size={34}/>}
                           <div style={{display:"flex",flexDirection:"column",minWidth:0,flex:1,lineHeight:1.2,gap:2}}>
@@ -60660,6 +60709,9 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
         return list.map(a=>a && !a.round ? {...a, round, submitted_at:at, submitted_by:by} : a);
       })(),
       project_id: overrides.project_id || post.project_id,
+      ...(overrides.coworker_since!==undefined?{coworker_since:overrides.coworker_since}:{}),
+      ...(overrides.design_assigned_to?{design_assigned_to:overrides.design_assigned_to}:{}),
+      ...(overrides.content_assigned_to?{content_assigned_to:overrides.content_assigned_to}:{}),
       revision_count: revisionCount,
       was_rejected: wasRejected,
       // Manually moving a post to Published never stamped this — every date-
