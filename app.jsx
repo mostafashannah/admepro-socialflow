@@ -40065,17 +40065,26 @@ function NbTopSearch({names, onGo, title}){
   const [q,setQ]=useState(""); const [open,setOpen]=useState(false);
   const [hasPageSearch,setHasPageSearch]=useState(()=>(window.__nbPageSearch||0)>0);
   useEffect(()=>{ const f=()=>setHasPageSearch((window.__nbPageSearch||0)>0); window.addEventListener("nb-page-search",f); f(); return ()=>window.removeEventListener("nb-page-search",f); },[]);
-  const res = q.trim() ? Object.entries(names).filter(([k,v])=>String(v).toLowerCase().includes(q.trim().toLowerCase())).slice(0,8) : [];
-  const go=k=>{ onGo(k); setQ(""); setOpen(false); };
+  // Pages, then tasks and clients — Enter opens the first result.
+  const qq=q.trim().toLowerCase();
+  const res = qq ? [
+    ...Object.entries(names).filter(([k,v])=>String(v).toLowerCase().includes(qq)).slice(0,4).map(([k,v])=>[k,v,"Page"]),
+    ...((window.__sfData?.clients)||[]).filter(c=>String(c.name||"").toLowerCase().includes(qq)).slice(0,3).map(c=>["client:"+c.id,c.name,"Client"]),
+    ...((window.__sfData?.posts)||[]).filter(p=>!p.is_plan_parent && String(p.title||"").toLowerCase().includes(qq)).slice(0,6).map(p=>["task:"+p.id,`${p.title}${p.client_name?" — "+p.client_name:""}`,"Task"]),
+  ] : [];
+  const go=k=>{ setQ(""); setOpen(false);
+    if(String(k).startsWith("task:")){ window.location.href=sfLink("task", k.slice(5)); return; }
+    if(String(k).startsWith("client:")){ onGo("clients"); return; }
+    onGo(k); };
   return (
     <>
       <p style={{fontWeight:700,fontSize:15,whiteSpace:"nowrap",flexShrink:0,marginRight:12}}>{title}</p>
       <div id="nb-hslot" style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:8,overflowX:"auto",scrollbarWidth:"none"}}/>
       <div style={{position:"relative",flexShrink:0,display:hasPageSearch?"none":"block"}} onFocus={()=>setOpen(true)} onBlur={()=>setTimeout(()=>setOpen(false),150)}>
-        <NbExpandSearch value={q} onChange={v=>{setQ(v);setOpen(true);}} placeholder="Search pages…" width={240} onKeyDown={e=>{ if(e.key==="Enter"&&res[0]) go(res[0][0]); }}/>
+        <NbExpandSearch value={q} onChange={v=>{setQ(v);setOpen(true);}} placeholder="Search pages, tasks, clients…" width={260} onKeyDown={e=>{ if(e.key==="Enter"&&res[0]) go(res[0][0]); }}/>
         {open&&res.length>0&&(
-          <div style={{position:"absolute",top:46,right:0,width:260,background:"#fff",border:"1px solid #E2E2E2",borderRadius:8,padding:6,zIndex:500,boxShadow:"0 8px 24px rgba(0,0,0,0.08)"}}>
-            {res.map(([k,v])=><button key={k} onMouseDown={()=>go(k)} style={{display:"block",width:"100%",textAlign:"left",padding:"8px 10px",borderRadius:6,fontSize:14}}>{v}</button>)}
+          <div style={{position:"absolute",top:46,right:0,width:340,maxHeight:420,overflowY:"auto",background:"#fff",border:"1px solid #E2E2E2",borderRadius:8,padding:6,zIndex:500,boxShadow:"0 8px 24px rgba(0,0,0,0.08)"}}>
+            {res.map(([k,v,t])=><button key={k} onMouseDown={()=>go(k)} style={{display:"flex",gap:8,alignItems:"baseline",width:"100%",textAlign:"left",padding:"8px 10px",borderRadius:6,fontSize:14,color:"#000"}}><span style={{fontSize:10,fontWeight:700,color:"#888",textTransform:"uppercase",minWidth:42}}>{t}</span><span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{v}</span></button>)}
           </div>
         )}
       </div>
