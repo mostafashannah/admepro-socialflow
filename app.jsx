@@ -61335,6 +61335,9 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
     const _imgMap = _allImgs.length>1 ? _allImgs.map((u,i)=>`img ${i+1}`).join(", ") : "";
     if(_allImgs.length>1 && _baseN>1 && _baseN<=_allImgs.length){ attachment = {...attachment, file_url:_allImgs[_baseN-1], file_type:"image"}; _moreRefs = _allImgs.filter((_,i)=>i!==_baseN-1).slice(0,3); }
     const _nm = who==="ziad"?"Ziad":"Yahia"; let _step="starting", _done=false;
+    // Log the run like the other agents do, so it shows on the timeline (agent lane) and the agent's profile.
+    const _t0=new Date(); const _agId = who==="ziad"?"video_agent":"graphic_designer";
+    const _logRun=(status,note="")=>{ try{ logActivity(`${_nm}: ${post.title||"task"}`,"agents",`[agent:${_agId}] ${post.title||"task"} (task comment)|start:${_t0.toISOString()}|end:${new Date().toISOString()}`,status,note,"agent"); }catch(_){} };
     const _ck = post.id+"|"+_nm; delete window.__sfAiCancel[_ck];
     const _chk = () => { if(window.__sfAiCancel[_ck]) throw new Error("stopped by you"); };
     const _st = x => { _chk(); _step=x; sfAiStatus(post.id, _nm, x+"…"); };
@@ -61448,8 +61451,8 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
           sendPushNotification(user.email, `${name} finished`, msg, window.location.origin+"/#tasks").catch(()=>{}); }
       }
     }catch(e){ if(window.__sfAiCancel[_ck]){ delete window.__sfAiCancel[_ck]; say(`Stopped — ${user?.name?.split(" ")[0]||"you"} asked me to stop (I was ${_step}). Anything already finished above stays in the task.`); sfAiStatus(post.id, _nm, "stopped by you", "error"); _done=true; setTimeout(()=>sfAiStatus(post.id,_nm,null),20000); return; }
-      say(`Sorry, I couldn't finish that at step "${_step}" (${e.message||"error"}). Try again.`); sfAiStatus(post.id, _nm, `stopped at: ${_step}`, "error"); _done=true; setTimeout(()=>sfAiStatus(post.id,_nm,null),60000); return; }
-    _done=true; sfAiStatus(post.id, _nm, "finished ✓", "done"); setTimeout(()=>sfAiStatus(post.id,_nm,null),30000);
+      say(`Sorry, I couldn't finish that at step "${_step}" (${e.message||"error"}). Try again.`); _logRun("error", String(e?.message||e).slice(0,180)); sfAiStatus(post.id, _nm, `stopped at: ${_step}`, "error"); _done=true; setTimeout(()=>sfAiStatus(post.id,_nm,null),60000); return; }
+    _done=true; _logRun("success"); sfAiStatus(post.id, _nm, "finished ✓", "done"); setTimeout(()=>sfAiStatus(post.id,_nm,null),30000);
   };
 
   const replyYahiaInComment = async (post, project, triggerContent, user, isHandoff=false) => {
