@@ -1818,6 +1818,13 @@ async function sfClientImage(prompt, clientId, post, spec={}, extraRefs=[], edit
   const _notes=refs.filter(p=>p.note).map(p=>`${p.name}: ${p.note}`).join(". ");
   prompt += ` Copy the product's geometry exactly from its product photo: symmetric band with the same thickness on both sides unless the photo shows otherwise, same profile, same stone size relative to the band.${_notes?" Product details: "+_notes+".":""}`; 
   const abs2=u=>/^https?:/i.test(u)?u:window.location.origin+(u.startsWith("/")?"":"/")+u;
+  // A saved logo rule (client memory / visual style mentioning "logo") always wins over Yahia's per-image guess.
+  try{ const rules=(window.__sfData?.clientMemory||[]).filter(m=>m.client_id===clientId && /logo/i.test(String(m.value||"")+" "+String(m.key||""))).sort((a,b)=>(a.type==="manual"?1:0)-(b.type==="manual"?1:0));
+    for(const m of rules){ const v=String(m.value).toLowerCase();
+      const pos=(v.match(/(top|bottom)[\s-]*(left|right|cent(?:er|re))/)||[]); if(pos[0]) spec={...spec, logo_position:`${pos[1]}-${/cent/.test(pos[2])?"center":pos[2]}`};
+      else if(/\bcent(er|re)d?\b/.test(v)) spec={...spec, logo_position:/top/.test(v)?"top-center":"bottom-center"};
+      const pc=v.match(/(\d{1,2})\s*%/); if(pc) spec={...spec, logo_size:Number(pc[1])/100};
+      const col=v.match(/\b(white|olive|cream|secondary)\b/); if(col) spec={...spec, logo_variant:col[1]}; } }catch(_){}
   // Saved style references (client memory "visual_style") are added as extra references when not editing a given photo.
   try{ if(!editBase){ const mem=(window.__sfData?.clientMemory||[]).filter(m=>m.client_id===clientId && m.type==="visual_style"); const st=mem.map(m=>(String(m.value).match(/style reference image: (\S+?)\]/)||[])[1]).filter(Boolean).slice(-1); extraRefs=[...extraRefs, ...st]; if(mem.length) prompt+=" Follow the client's saved visual style: "+mem.map(m=>String(m.value).replace(/\s*\[style reference image:[^\]]*\]/,"")).join("; ")+"."; } }catch(_){}
   // Edit mode: the user's attached image is image 1 (the base to keep), product photos come after it.
