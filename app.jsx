@@ -61429,11 +61429,12 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
               const g=await sfClientImage(job.spec.prompt, post.client_id, post, _spec, _edit ? [..._thrRefs.slice(0,1), ..._moreRefs] : [], _edit, String(triggerContent||"").replace(/\b(img|image|photo|pic)\s*#?\s*(\d)\b/gi,(m0,w,d)=>{ const n=Number(d); if(!_allImgs.length||n>_allImgs.length) return m0; const order=[_baseN, ..._allImgs.map((_,i)=>i+1).filter(i=>i!==_baseN)]; return `image ${order.indexOf(n)+1}`; }));
               if(_edit) say(`Edit mode: I kept your attached photo and only changed what you asked${g.product?` (product: ${g.product})`:""}.`); if(g.product) say(window.__sfLastHiggsRef?`Used the real photo of "${g.product}" as the reference.`:`Couldn't use the product photo (Higgsfield refused the edit model${window.__sfLastHiggsEditErr?": "+window.__sfLastHiggsEditErr:""}) — the product is drawn from the description.`); if(!g.logo) say("Note: no logo saved in this client's Brand Guidelines, so none was added."); if(!g.product) say("Note: no matching product photo in Brand Guidelines, so the product is drawn from the description."); return g.url; })();
           const asset={name:`${name} ${job.kind} ${ix+1} (Higgsfield)`, type:job.kind, url, uploaded_at:new Date().toISOString(), ai_prompt:job.spec.prompt, by:name};
-          // Save from the latest copy of the task (not a stale one), then update the screen.
-          const curP=((window.__sfData?.posts)||data.posts||[]).find(p=>p.id===post.id)||post;
-          const next=[...parse(curP.design_assets),asset];
+          // Appended on the server (never a full rewrite), so parallel agents can't erase each other's files.
           setData(dd=>({...dd,posts:dd.posts.map(p=>p.id===post.id?{...p,design_assets:[...parse(p.design_assets).filter(a=>a&&a.url!==url),asset]}:p)}));
-          await ue("Post", post.id, {design_assets:next}).catch(()=>say("Couldn't save the image to the task's assets — download it from the link above."));
+          try{ const r=await fetch(HIGGS_ENDPOINT+"?mode=append_asset",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({post_id:post.id, asset})}); const j=await r.json();
+            if(!j.ok) throw new Error(j.error||"not saved");
+            if(Array.isArray(j.design_assets)) setData(dd=>({...dd,posts:dd.posts.map(p=>p.id===post.id?{...p,design_assets:j.design_assets}:p)}));
+          }catch(_){ say("Couldn't save the image to the task's assets — download it from the link above."); }
           say(`${job.kind==="video"?"Video":"Image"} ${ix+1}/${lim.length} is ready and added to this task's design assets:\n${url}`);
           sfAiStatus(post.id, _nm, `${job.kind} ${ix+1} of ${lim.length} ready${ix+1<lim.length?` — making ${job.kind} ${ix+2}…`:""}`);
           _made++;

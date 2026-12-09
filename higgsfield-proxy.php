@@ -134,5 +134,18 @@ if ($mode === 'finalize') {
     imagejpeg($out, STORAGE_ROOT . '/socialflow-media/' . $rel, 92);
     echo json_encode(['url' => '/storage/public/socialflow-media/' . $rel, 'w' => $W, 'h' => $H]); exit;
 }
+// Add one generated file to a task's design assets ON THE SERVER (atomic append), so two agents finishing at
+// the same time can never overwrite each other's files.
+if ($mode === 'append_asset') {
+    $in = json_decode(file_get_contents('php://input'), true) ?: [];
+    $pid = (string)($in['post_id'] ?? ''); $asset = $in['asset'] ?? null;
+    if ($pid === '' || !is_array($asset) || empty($asset['url'])) { http_response_code(400); echo '{"error":"post_id and asset.url required"}'; exit; }
+    $asset = array_intersect_key($asset, array_flip(['name', 'type', 'url', 'uploaded_at', 'ai_prompt', 'by']));
+    $pdo = authPdo();
+    $st = $pdo->prepare("UPDATE posts SET design_assets = JSON_ARRAY_APPEND(IF(JSON_VALID(design_assets), design_assets, '[]'), '$', CAST(? AS JSON)) WHERE id = ?");
+    $st->execute([json_encode($asset, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $pid]);
+    $row = $pdo->prepare("SELECT design_assets FROM posts WHERE id = ?"); $row->execute([$pid]);
+    echo json_encode(['ok' => $st->rowCount() > 0, 'design_assets' => json_decode((string)$row->fetchColumn(), true) ?: []]); exit;
+}
 if ($mode === 'status') { echo json_encode(hf_status((string)($_GET['status_url'] ?? ''))); exit; }
 http_response_code(400); echo json_encode(['error' => 'unknown mode']);
