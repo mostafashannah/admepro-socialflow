@@ -1826,6 +1826,22 @@ async function sfImageBlock(url){
   setInterval(async()=>{ try{ const v=await ver(); if(v>running){ newer=v; showBar(); if(Date.now()-lastAct>10*60000) go(false); } }catch(_){} }, 120000);
   document.addEventListener("visibilitychange",()=>{ if(newer>running && document.visibilityState==="visible") go(false); });
 })();
+// Live status of AI agents per task (shown above the task's comment box).
+window.__sfAiStatus = window.__sfAiStatus || {};
+function sfAiStatus(postId, who, text, state="working"){ try{ const k=postId+"|"+who; if(text==null) delete window.__sfAiStatus[k]; else window.__sfAiStatus[k]={who,text,state,at:Date.now()}; window.dispatchEvent(new Event("sf-ai-status")); }catch(_){} }
+function AiStatusBar({postId}){
+  const [,tick]=useState(0);
+  useEffect(()=>{ const h=()=>tick(x=>x+1); window.addEventListener("sf-ai-status",h); const t=setInterval(h,1000); return ()=>{ window.removeEventListener("sf-ai-status",h); clearInterval(t); }; },[]);
+  const items=Object.entries(window.__sfAiStatus||{}).filter(([k])=>k.startsWith(postId+"|")).map(([,v])=>v);
+  if(!items.length) return null;
+  return <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:8}}>{items.map(v=>{ const secs=Math.floor((Date.now()-v.at)/1000);
+    const col=v.state==="done"?"#05944F":v.state==="error"?"#E11900":"var(--text)";
+    return <div key={v.who} style={{display:"flex",alignItems:"center",gap:10,padding:"9px 12px",borderRadius:10,border:"1px solid var(--border)",background:"var(--surface2)",fontSize:12.5}}>
+      {v.state==="working"?<span style={{width:8,height:8,borderRadius:"50%",background:"var(--text)",animation:"pulse 1.2s ease-in-out infinite",flexShrink:0}}/>:<span style={{width:8,height:8,borderRadius:"50%",background:col,flexShrink:0}}/>}
+      <span style={{flex:1,color:col,fontWeight:600}}>{v.who} — {v.text}</span>
+      {v.state==="working"&&<span style={{color:"var(--text3)",fontVariantNumeric:"tabular-nums"}}>{Math.floor(secs/60)}:{String(secs%60).padStart(2,"0")}</span>}
+    </div>; })}</div>;
+}
 // Pop-up for AI agent work (Yahia / Ziad): shown wherever the user is in the app.
 function sfAiPopup(text){ try{ window.dispatchEvent(new CustomEvent("sf-ai-popup",{detail:text})); }catch(_){} }
 function sfClientKit(clientId){
@@ -9396,6 +9412,7 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
                   if(sfA){ try{ const a=JSON.parse(sfA); if(a.url && !String(a.url).startsWith("data:")) setCommentAttachments(prev=>prev.some(x=>x.file_url===a.url)?prev:[...prev,{file_url:a.url, file_name:a.name, file_type:/video/.test(a.type)||/\.(mp4|mov|webm)(\?|$)/i.test(a.url)?"video":"image"}]); }catch(_){} return; }
                   if(e.dataTransfer.files?.length) handleCommentFile(e.dataTransfer.files);
                 }}>
+                <AiStatusBar postId={post.id}/>
                 <MentionInput value={comment} onChange={setComment} team={team} placeholder="Add a comment… (type @ to mention, drop files or drag a design from above)" rows={2}/>
                 <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
                   <input ref={commentFileRef} type="file" multiple style={{display:"none"}} onChange={e=>{handleCommentFile(e.target.files); e.target.value="";}}/>
@@ -61277,7 +61294,8 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
   window.__sfData = data;
   const replyCreativeInComment = async (who, post, project, triggerContent, user, attachment=null) => {
     const _nm = who==="ziad"?"Ziad":"Yahia"; let _step="starting", _done=false;
-    const _st = x => { _step=x; };
+    const _st = x => { _step=x; sfAiStatus(post.id, _nm, x+"…"); };
+    sfAiStatus(post.id, _nm, "reading the task…");
     setTimeout(()=>{ if(!_done) sfAiPopup(`${_nm} is still working — current step: ${_step}`); }, 90000);
     setTimeout(()=>{ if(!_done) sfAiPopup(`${_nm} seems stuck at: ${_step}. Send this to support.`); }, 240000);
     const _att = attachment?.file_url && (/^image\//.test(attachment.file_type||"")||/\.(jpe?g|png|webp)(\?|$)/i.test(attachment.file_url)) ? attachment.file_url : "";
@@ -61334,6 +61352,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
       if(lim.length) sfAiPopup(`${name} is making ${lim.length>1?lim.length+" ":"the "}${lim[0].kind==="video"?"video":"image"}${lim.length>1?"s":""} for "${post.title}"…`);
       let _made=0;
       for(const [ix,job] of lim.entries()){
+        sfAiStatus(post.id, _nm, `making ${job.kind} ${ix+1} of ${lim.length} on Higgsfield…`);
         try{
           const url=job.kind==="video"
             ? await higgsGenerate("video",{prompt:job.spec.prompt,aspect_ratio:job.spec.aspect_ratio||"9:16",duration:job.spec.duration||5},{pollMs:6000,maxPolls:300})
@@ -61351,6 +61370,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
           setData(dd=>({...dd,posts:dd.posts.map(p=>p.id===post.id?{...p,design_assets:[...parse(p.design_assets).filter(a=>a&&a.url!==url),asset]}:p)}));
           await ue("Post", post.id, {design_assets:next}).catch(()=>say("Couldn't save the image to the task's assets — download it from the link above."));
           say(`${job.kind==="video"?"Video":"Image"} ${ix+1}/${lim.length} is ready and added to this task's design assets:\n${url}`);
+          sfAiStatus(post.id, _nm, `${job.kind} ${ix+1} of ${lim.length} ready${ix+1<lim.length?` — making ${job.kind} ${ix+2}…`:""}`);
           _made++;
         }catch(e){ say(`Couldn't make ${job.kind} ${ix+1}: ${e.message}`); }
       }
@@ -61361,8 +61381,8 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
           setData(d=>({...d,notifications:[{...n,id:uid(),created_date:new Date().toISOString()},...(d.notifications||[])]})); ce("Notification",[n]).catch(()=>{});
           sendPushNotification(user.email, `${name} finished`, msg, window.location.origin+"/#tasks").catch(()=>{}); }
       }
-    }catch(e){ say(`Sorry, I couldn't finish that at step "${_step}" (${e.message||"error"}). Try again.`); }
-    _done=true;
+    }catch(e){ say(`Sorry, I couldn't finish that at step "${_step}" (${e.message||"error"}). Try again.`); sfAiStatus(post.id, _nm, `stopped at: ${_step}`, "error"); _done=true; setTimeout(()=>sfAiStatus(post.id,_nm,null),60000); return; }
+    _done=true; sfAiStatus(post.id, _nm, "finished ✓", "done"); setTimeout(()=>sfAiStatus(post.id,_nm,null),30000);
   };
 
   const replyYahiaInComment = async (post, project, triggerContent, user, isHandoff=false) => {
