@@ -55,6 +55,11 @@ function sfSystemHealth(PDO $pdo) {
     $n = shCount($pdo, "SELECT COUNT(*) FROM leave_requests WHERE status = 'pending' AND created_at < NOW() - INTERVAL 3 DAY");
     if ($n) $add('HR', 'medium', "$n leave/WFH request(s) waiting more than 3 days", 'Approve or reject them (you can ask Pro to do it).');
 
+    $badAbs = shCount($pdo, "SELECT COUNT(*) FROM attendance_records WHERE status = 'absent' AND check_in IS NOT NULL AND check_in <> ''");
+    if ($badAbs) $add('Attendance', 'high', "$badAbs attendance day(s) saved as Absent although they have a check-in", 'On the server run: php fix-absent-with-punches.php --apply (turns them to Present and refunds any wrongly deducted vacation).');
+    $noOut = shCount($pdo, "SELECT COUNT(*) FROM attendance_records WHERE check_in IS NOT NULL AND check_in <> '' AND (check_out IS NULL OR check_out = '') AND work_date >= CURDATE() - INTERVAL 30 DAY AND work_date < CURDATE()");
+    if ($noOut) $add('Attendance', 'low', "$noOut day(s) in the last 30 days have a check-in but no check-out", 'Ask the people to fix them, or correct them in User Management → Attendance.');
+
     // ── Storage: free space, biggest folders, duplicates, old records (read-only; nothing is deleted here) ──
     $fmt = fn($b) => $b >= 1073741824 ? round($b / 1073741824, 1) . ' GB' : ($b >= 1048576 ? round($b / 1048576) . ' MB' : round($b / 1024) . ' KB');
     $root = defined('STORAGE_ROOT') ? STORAGE_ROOT : __DIR__ . '/uploads';
