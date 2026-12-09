@@ -54187,7 +54187,7 @@ const ZIAD_PERSONA = `You are Ziad, the agency's AI Video Specialist — a serio
 When the user wants an actual video, end your reply with one block per clip to generate (max 3):
 [GENERATE_VIDEO:{"prompt":"…precise visual prompt…","aspect_ratio":"9:16","duration":5,"image_url":"(optional: a reference image link)"}]
 Only emit these blocks when a real video should be made; for planning only, just write the plan.`;
-const YAHIA_IMAGE_RULE = `\n\nWhen the user wants actual images (not just a brief), end your reply with ONE image block (the single best option) — only add more (max 4) if the user explicitly asks for a number of images:\n[GENERATE_IMAGE:{"prompt":"…precise visual prompt…","aspect_ratio":"1:1|3:4|9:16|16:9"}]\nThe images are made through Higgsfield and shown here.`;
+const YAHIA_IMAGE_RULE = `\n\nWhen the user wants actual images (not just a brief), end your reply with ONE image block (the single best option) — only add more (max 4) if the user explicitly asks for a number of images:\n[GENERATE_IMAGE:{"prompt":"…precise visual prompt…","aspect_ratio":"1:1|3:4|9:16|16:9"}]\nThe images are made through Higgsfield and shown here.\nIMAGE RULES (strict): the generated image is a clean PHOTO/VISUAL ONLY — NO text, NO words, NO prices, NO numbers, NO logo, NO frames/margins/layout in the prompt (say \"no text, no typography, no logo\"). The real client logo and the exact post size are added automatically afterwards. Never mention or invent prices anywhere unless the task gives them. Follow the client\x27s brand guidelines (colours, visual direction) exactly and reproduce the real products from their photos.`;
 function ProVoiceMode({messages, typing, onSend, onClose}){
   const [phase,setPhase]=useState("listening"); // listening | thinking | speaking | idle
   const [heard,setHeard]=useState("");
@@ -61115,6 +61115,14 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
   // the thread, its attached images), study the client's latest visuals, reply in the thread, and — when asked to
   // make something — generate it on Higgsfield and attach it to the task's design assets.
   // A task sitting in Design that's handed to Yahia/Ziad becomes theirs: the designers are free and no delay counts on them.
+  // Exact post size + the client's real logo (server crops and stamps it).
+  const sfPostRatio = (post) => { const t=String(post.post_type||post.task_type||"").toLowerCase(); return /story|reel|tiktok/.test(t)?{gen:"9:16",final:"9:16"}:/cover|youtube|banner/.test(t)?{gen:"16:9",final:"16:9"}:{gen:"3:4",final:"4:5"}; };
+  const sfFinalizeImage = async (url, ratio, clientId) => {
+    try{ const cl=(data.clients||[]).find(c=>c.id===clientId); const k=sfPickKnowledge(data.clientKnowledge, cl)||{};
+      let logos=parseMaybeJson(k.logos,null)||{}; if(Array.isArray(logos)){ const o={}; logos.forEach(l=>{ const sl=CLIENT_LOGO_SLOTS.find(x=>x.label===l.label); if(sl) o[sl.key]=l.url; }); logos=o; }
+      const logo=logos.primary_logo||logos.light_logo||k.logo_url||"";
+      const r=await fetch(HIGGS_ENDPOINT+"?mode=finalize",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url,ratio,logo_url:logo})});
+      const d=await r.json(); return d.url||url; }catch(_){ return url; } };
   const sfHandToAi = (post, who) => {
     if(post.stage!=="design" || sfAiOwned(post)) return;
     const upd = {design_assigned_to: who+"@ai.socialflow"};
@@ -61155,7 +61163,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
         try{
           const url=job.kind==="video"
             ? await higgsGenerate("video",{prompt:job.spec.prompt,aspect_ratio:job.spec.aspect_ratio||"9:16",duration:job.spec.duration||5},{pollMs:6000,maxPolls:300})
-            : await higgsGenerate("image",{prompt:job.spec.prompt,aspect_ratio:job.spec.aspect_ratio||"1:1"});
+            : await sfFinalizeImage(await higgsGenerate("image",{prompt:job.spec.prompt+" — no text, no typography, no logo, no prices.",aspect_ratio:sfPostRatio(post).gen}), sfPostRatio(post).final, post.client_id);
           const asset={name:`${name} ${job.kind} ${ix+1} (Higgsfield)`, type:job.kind, url, uploaded_at:new Date().toISOString(), ai_prompt:job.spec.prompt, by:name};
           let next=null; setData(dd=>({...dd,posts:dd.posts.map(p=>{ if(p.id!==post.id) return p; next=[...parse(p.design_assets),asset]; return {...p,design_assets:next}; })}));
           setTimeout(()=>{ if(next) ue("Post", post.id, {design_assets:next}).catch(()=>{}); },0);

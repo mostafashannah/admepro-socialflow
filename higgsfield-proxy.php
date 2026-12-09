@@ -14,5 +14,34 @@ if ($mode === 'create') {
     if (isset($r['error'])) http_response_code(502);
     echo json_encode($r); exit;
 }
+// Finished image → exact post size (centre crop, 1080 wide) + the client's real logo in a corner. Saved to our storage.
+if ($mode === 'finalize') {
+    $in = json_decode(file_get_contents('php://input'), true) ?: [];
+    $src = (string)($in['url'] ?? ''); $ratio = (string)($in['ratio'] ?? '4:5'); $logo = (string)($in['logo_url'] ?? '');
+    $fetch = function (string $u) {
+        if (preg_match('#^/?storage/public/([^?]+)#', parse_url($u, PHP_URL_PATH) ?: '', $m) && defined('STORAGE_ROOT')) { $f = STORAGE_ROOT . '/' . urldecode($m[1]); if (is_file($f) && strpos(realpath($f), realpath(STORAGE_ROOT)) === 0) return file_get_contents($f); }
+        if (!preg_match('#^https://#i', $u)) return null;
+        $ch = curl_init($u); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_TIMEOUT => 60, CURLOPT_MAXFILESIZE => 30000000]);
+        $b = curl_exec($ch); $c = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch); return ($b !== false && $c < 300) ? $b : null;
+    };
+    $raw = $src ? $fetch($src) : null; $im = $raw ? @imagecreatefromstring($raw) : false;
+    if (!$im || !defined('STORAGE_ROOT')) { echo json_encode(['url' => $src, 'note' => 'kept original']); exit; }
+    [$rw, $rh] = array_map('floatval', explode(':', preg_match('/^\d+:\d+$/', $ratio) ? $ratio : '4:5'));
+    $W = 1080; $H = (int)round($W * $rh / $rw);
+    $sw = imagesx($im); $sh = imagesy($im); $scale = max($W / $sw, $H / $sh);
+    $cw = (int)round($W / $scale); $ch2 = (int)round($H / $scale);
+    $out = imagecreatetruecolor($W, $H);
+    imagecopyresampled($out, $im, 0, 0, (int)(($sw - $cw) / 2), (int)(($sh - $ch2) / 2), $W, $H, $cw, $ch2);
+    if ($logo && ($lr = $fetch($logo)) && ($lg = @imagecreatefromstring($lr))) {
+        imagealphablending($out, true); imagesavealpha($lg, true);
+        $lw = (int)round($W * 0.2); $lh = (int)round(imagesy($lg) * $lw / max(1, imagesx($lg)));
+        $pad = (int)round($W * 0.05);
+        imagecopyresampled($out, $lg, $W - $lw - $pad, $H - $lh - $pad, 0, 0, $lw, $lh, imagesx($lg), imagesy($lg));
+    }
+    $rel = 'ai-designs/' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.jpg';
+    $dir = STORAGE_ROOT . '/socialflow-media/ai-designs'; if (!is_dir($dir)) @mkdir($dir, 0755, true);
+    imagejpeg($out, STORAGE_ROOT . '/socialflow-media/' . $rel, 92);
+    echo json_encode(['url' => '/storage/public/socialflow-media/' . $rel, 'w' => $W, 'h' => $H]); exit;
+}
 if ($mode === 'status') { echo json_encode(hf_status((string)($_GET['status_url'] ?? ''))); exit; }
 http_response_code(400); echo json_encode(['error' => 'unknown mode']);
