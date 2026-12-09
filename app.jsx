@@ -1816,14 +1816,16 @@ async function sfImageBlock(url){
   const ver=async()=>{ const t=await (await fetch("/index.html?_="+Date.now(),{cache:"no-store"})).text(); return Number(t.match(/app\.js\?v=(\d+)/)?.[1]||0); };
   let newer=0, lastAct=Date.now();
   ["keydown","pointerdown"].forEach(ev=>window.addEventListener(ev,()=>{ lastAct=Date.now(); },{passive:true}));
-  const go=(force)=>{ try{ const t=Number(sessionStorage.getItem("sf_upd_reload")||0); if(!force && Date.now()-t<10*60000) return; sessionStorage.setItem("sf_upd_reload",String(Date.now())); }catch(_){}
+  const aiBusy=()=>Object.values(window.__sfAiStatus||{}).some(v=>v&&v.state==="working");
+  const go=(force)=>{ if(aiBusy() && !force) return; try{ const t=Number(sessionStorage.getItem("sf_upd_reload")||0); if(!force && Date.now()-t<10*60000) return; sessionStorage.setItem("sf_upd_reload",String(Date.now())); }catch(_){}
     const u=new URL(location.href); u.searchParams.set("v",String(newer||Date.now())); location.replace(u.toString()); };
   const showBar=()=>{ if(document.getElementById("sf-upd")) return; const b=document.createElement("div"); b.id="sf-upd";
-    b.style.cssText="position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:99999;background:#000;color:#fff;padding:10px 16px;border-radius:99px;font:600 13px system-ui;box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:pointer";
-    b.textContent="SocialFlow was updated — tap to refresh"; b.onclick=()=>go(true); document.body.appendChild(b); };
+    b.style.cssText="position:fixed;right:14px;bottom:14px;z-index:99999;background:var(--surface2,#222);color:var(--text2,#bbb);border:1px solid var(--border,#333);padding:5px 10px;border-radius:99px;font:600 11px system-ui;cursor:pointer;opacity:.85";
+    b.title="A newer version is ready. Click to load it (AI jobs in progress keep running until you do)."; b.textContent="● Update ready";
+    b.onclick=()=>{ if(aiBusy() && !confirm("Yahia/Ziad are still working here — refreshing now stops them. Refresh anyway?")) return; go(true); }; document.body.appendChild(b); };
   // clean the ?v= from the address bar after a refresh
   try{ const u=new URL(location.href); if(u.searchParams.has("v")){ u.searchParams.delete("v"); history.replaceState(null,"",u.toString()); } }catch(_){}
-  setInterval(async()=>{ try{ const v=await ver(); if(v>running){ newer=v; showBar(); if(Date.now()-lastAct>10*60000) go(false); } }catch(_){} }, 120000);
+  setInterval(async()=>{ try{ const v=await ver(); if(v>running){ newer=v; showBar(); if(Date.now()-lastAct>30*60000) go(false); } }catch(_){} }, 300000);
   document.addEventListener("visibilitychange",()=>{ if(newer>running && document.visibilityState==="visible") go(false); });
 })();
 // Live status of AI agents per task (shown above the task's comment box).
