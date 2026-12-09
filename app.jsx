@@ -1073,6 +1073,8 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
   if(includeGhosts) {
     posts.forEach(p=>{
       if(p.is_routine || p.is_plan_parent || !p.due_history || !wasOwnerOf(p, userEmail, userRole)) return;
+      // Account managers: the late-and-moved marker only for a task still in their hands (Brief / request), never one the creative team has.
+      if(!ROLE_OWNED_STAGE[userRole] && !["planning","client_request"].includes(p.stage)) return;
       let hist = []; try { hist = Array.isArray(p.due_history) ? p.due_history : JSON.parse(p.due_history); } catch(e) { hist = []; }
       hist.forEach(h=>{
         if(!h || String(h.date).slice(0,10) !== date) return;
