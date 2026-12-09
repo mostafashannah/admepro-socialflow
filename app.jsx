@@ -8565,10 +8565,10 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
             none written (e.g. some AI-generated calendar ideas never got
             one), leaving admin/AM with no visible place to add one short of
             opening Edit. Now always shown, with an explicit empty state. */}
-        {!editing&&(post.description
+        {!editing&&((post.description||post.brief)
           ? <div style={{padding:14,background:"var(--surface2)",borderRadius:"var(--rs)",border:"1px solid var(--border)"}}>
               <p style={{fontSize:11,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.05em",marginBottom:6}}>Brief</p>
-              <BriefText text={post.description} style={{fontSize:13,color:"var(--text2)",lineHeight:1.6}}/>
+              <BriefText text={post.description||post.brief} style={{fontSize:13,color:"var(--text2)",lineHeight:1.6}}/>
             </div>
           : <div style={{padding:14,background:"var(--surface2)",borderRadius:"var(--rs)",border:"1px dashed var(--border2)"}}>
               <p style={{fontSize:11,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.05em",marginBottom:4}}>Brief</p>
