@@ -61360,7 +61360,9 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
       // How many to make: a number (or two/three/four) near "designs/images/options/visuals/posts…" in this comment,
       // or — for a follow-up like "make it with the products we have" — in this person's last few comments on the task.
       const _cnt=t=>{ const m=String(t||"").toLowerCase().match(/\b([2-4]|two|three|four|اتنين|تلاتة|ثلاثة|اربعة|أربعة)\b(?:\s+\w+){0,3}?\s*(designs?|images?|options?|visuals?|videos?|posts?|versions?|variations?|ideas?|صور|تصميمات|اختيارات|بوستات)/i); if(!m) return 0; const w={two:2,three:3,four:4,"اتنين":2,"تلاتة":3,"ثلاثة":3,"اربعة":4,"أربعة":4}; return Number(m[1])||w[m[1]]||0; };
-      let _n=_cnt(triggerContent);
+      // also "images 3 and 4", "image 2, 3 and 4", "both", "the rest"
+      const _cnt2=t=>{ const x=String(t||"").toLowerCase(); const m=x.match(/(?:designs?|images?|visuals?|options?|posts?|clips?|videos?|صور|تصميمات)\s+((?:\d\s*(?:,|and|&|و)\s*)+\d)/i); if(m) return Math.min(4,(m[1].match(/\d/g)||[]).length); if(/\bboth\b|الاتنين|الاثنين/.test(x)) return 2; return 0; };
+      let _n=_cnt(triggerContent)||_cnt2(triggerContent);
       if(!_n){ const mine=(data.comments||[]).filter(c=>c.post_id===post.id && c.author_email===user?.email).sort((a,b)=>new Date(b.created_date)-new Date(a.created_date)).slice(0,4); for(const c of mine){ _n=_cnt(c.content); if(_n) break; } }
       // Asked for N but wrote fewer prompts: ask once more for just the missing ones.
       if(_n>jobs.length && jobs.length){ try{
