@@ -1131,6 +1131,24 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     for (let i = 0; i < slots.length; i++) { const sl = slots[i]; const pp = posts.find(x=>x.id===sl.post_id)||{}; if (!pp.is_routine) continue;
       const key = String(pp.title||"").trim().toLowerCase()+"|"+sl.start_mins; if (seenRoutine.has(key)) { slots.splice(i--,1); } else seenRoutine.add(key); }
   }
+  // Blocks WITHOUT a real slot of their own (a "delivered here" block estimated back from the delivery time, or a task with
+  // no due time) go to the nearest free gap the same day so they don't sit on top of real tasks. Tasks with a due time never move.
+  {
+    const floating = sl => !sl.ghost && (sl.delivered_here || !((posts.find(x=>x.id===sl.post_id)||{}).due_time));
+    const fixedOnes = slots.filter(sl => !floating(sl)).map(sl => ({a:sl.start_mins, b:sl.end_mins}));
+    const dayA = WORKING_START*60, dayB = WORKING_END*60;
+    for (const sl of slots.filter(floating).sort((x,y)=>x.start_mins-y.start_mins)) {
+      const dur = Math.max(1, sl.end_mins - sl.start_mins);
+      const clash = st => fixedOnes.find(r => r.a < st+dur && r.b > st);
+      if (!clash(sl.start_mins)) { fixedOnes.push({a:sl.start_mins, b:sl.end_mins}); continue; }
+      // nearest free start (earlier or later) inside the day
+      let best = null;
+      for (const r of [{b:dayA}, ...fixedOnes]) { const st = r.b; if (st+dur <= dayB && !clash(st) && (best===null || Math.abs(st-sl.start_mins) < Math.abs(best-sl.start_mins))) best = st; }
+      for (const r of fixedOnes) { const st = r.a - dur; if (st >= dayA && !clash(st) && (best===null || Math.abs(st-sl.start_mins) < Math.abs(best-sl.start_mins))) best = st; }
+      if (best !== null) { sl.start_mins = best; sl.end_mins = best+dur; sl.start_time = minsToAmPm(best); sl.end_time = minsToAmPm(best+dur); }
+      fixedOnes.push({a:sl.start_mins, b:sl.end_mins});
+    }
+  }
   return slots;
 }
 
