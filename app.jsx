@@ -1248,6 +1248,19 @@ const stageRoleMatches = (roleNeeded, role) => role === roleNeeded
 // posts/tasks.
 // Who gets credit for finished design work: the designer who actually ran the timer on it most (e.g. an account manager
 // creates the task on her own name and a designer does it), else the person holding it.
+// Overlap check for a new task: returns null if free, else {title,start,end,free} (free = first open start that day, or null).
+function sfFindClash(posts, team, email, date, hhmm, dur) {
+  const role = ((team||[]).find(m=>m.email===email)||{}).role;
+  let busy=[]; try{ busy = generateDailySchedule(posts||[], email, date, role).filter(sl=>!sl.ghost && !sl.completed_today); }catch(_){ return null; }
+  const start = timeToMins(hhmm); if(start==null) return null; const end = start + (Number(dur)||60);
+  const hit = busy.find(sl=>start<sl.end_mins && end>sl.start_mins); if(!hit) return null;
+  const sorted = busy.map(sl=>[sl.start_mins, sl.end_mins]).sort((a,b)=>a[0]-b[0]);
+  const dayEnd = (typeof WORKING_END!=="undefined"?WORKING_END:20)*60;
+  let t = Math.max((typeof WORKING_START!=="undefined"?WORKING_START:10)*60, date===new Date().toISOString().slice(0,10) ? Math.ceil((new Date().getHours()*60+new Date().getMinutes())/15)*15 : 0);
+  for(const [a,b] of sorted){ if(t+(Number(dur)||60)<=a) break; if(b>t) t=b; }
+  const free = t+(Number(dur)||60)<=dayEnd ? t : null;
+  return {title:(posts.find(p=>p.id===hit.post_id)||{}).title||"another task", start:hit.start_mins, end:hit.end_mins, free};
+}
 function sfDesignCredit(post, timeEntries, me, teamList) {
   const by = {}; (timeEntries||[]).forEach(t=>{ if(t && t.post_id===post.id && t.user_email) by[t.user_email]=(by[t.user_email]||0)+(Number(t.total_seconds)||0)+(t.status==="active"&&t.started_at?Math.max(0,(Date.now()-parseSqlUtc(t.started_at).getTime())/1000):0); });
   const team = teamList || [];
@@ -9503,8 +9516,8 @@ function AddGenericTaskModal({open,onClose,projects,team,onAdd,onCreateProject,p
       title:f.title, project_id:projectId, client_id:clientId, client_name:clientName,
       description:f.description, assigned_to:f.assigned_to, due_date:f.due_date, priority:f.priority,
       stage:f.stage, platform:"", post_type:f.task_category==="other"?(f.other_category.trim()||"other"):f.task_category,
-    });
-    setSaving(false); onClose();
+    }).then(r=>{ if(r===false) throw "blocked"; }).then(()=>{ setSaving(false); onClose(); }, ()=>setSaving(false));
+    return;
   };
   return (
     <Modal open={open} onClose={onClose} title="New Task">
@@ -9786,10 +9799,11 @@ Return ONLY valid JSON (no markdown):
       // shown on the task card, platform stays the first one selected for
       // any code that only reads the old singular field.
       const plts = f.platforms.length ? f.platforms : [f.platform];
-      await onAdd({
+      const r = await onAdd({
         ...f, platform:plts[0], post_type:f.platform_types[plts[0]]||f.post_type,
         client_id:proj?.client_id||"", client_name:proj?.client_name||"",
       });
+      if(r===false){ setSaving(false); return; }
     }
     setSaving(false); onClose();
   };
@@ -57737,6 +57751,15 @@ function App() {
     // someone real to fall back to (see handleStageChange) instead of
     // auto-picking an arbitrary "first active account manager".
     if(!postData.created_by_email) postData = {...postData, created_by_email: currentUser?.email||""};
+    // No double booking: a task with a set time can't land on top of another task of the same person.
+    if(postData.assigned_to && postData.due_date && postData.due_time && !postData.is_routine) {
+      const clash = sfFindClash(data.posts, data.team, postData.assigned_to, String(postData.due_date).slice(0,10), postData.due_time, estimateDuration(postData));
+      if(clash) {
+        const who = (data.team.find(m=>m.email===postData.assigned_to)||{}).name || postData.assigned_to;
+        alert(`${who} already has "${clash.title}" at ${minsToAmPm(clash.start)}–${minsToAmPm(clash.end)}.\n\n`+(clash.free!=null?`First free time that day: ${minsToAmPm(clash.free)}. Change the time and try again.`:`No free slot left that day for ${estimateDuration(postData)} min. Pick another day or person.`));
+        return false;
+      }
+    }
     const local = {...postData, id:uid(), created_date:new Date().toISOString()};
     // Notify assignee
     if(postData.assigned_to && postData.assigned_to !== currentUser?.email) {
