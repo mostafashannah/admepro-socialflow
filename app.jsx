@@ -1086,8 +1086,10 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     if(p.is_routine) return;
     let cs={}; try{ cs = typeof p.coworker_since==="string" ? JSON.parse(p.coworker_since||"{}") : (p.coworker_since||{}); }catch(_){ cs={}; }
     const at = cs && cs._done && cs._done[userEmail] ? new Date(cs._done[userEmail]) : null;
-    if(!at || isNaN(at) || sfLocalDay(at)!==date || slots.some(sl=>sl.post_id===p.id)) return;
+    if(!at || isNaN(at) || sfLocalDay(at)!==date) return;
     const endM=Math.max(WORKING_START*60+15, Math.min(WORKING_END*60, at.getHours()*60+at.getMinutes()));
+    const _ex=slots.find(sl=>sl.post_id===p.id);
+    if(_ex){ const e2=Math.max(_ex.start_mins+15, Math.min(_ex.end_mins, endM)); Object.assign(_ex,{end_mins:e2, end_time:minsToAmPm(e2), duration_mins:e2-_ex.start_mins, completed_today:true, snapshot:true, overdue:false}); return; }
     const dur=Math.max(15, estimateDuration(p)||60); const stM=Math.max(WORKING_START*60, endM-dur);
     slots.push({post_id:p.id, start_mins:stM, end_mins:endM, start_time:minsToAmPm(stM), end_time:minsToAmPm(endM), duration_mins:endM-stM, completed_today:true, overdue:false, snapshot:true});
   });
@@ -7575,16 +7577,16 @@ function PostFinalPreview({post}) {
 
 // Task title edits in place (click it, type, Enter or click away to save, Esc to cancel) — like Trello.
 // Resume a held task: new due date + time, same person or someone else; blocked if it overlaps their other tasks.
-function SfResumeModal({post, team, onCancel, onResume}){
+function SfResumeModal({post, team, onCancel, onResume, toStageOverride, title}){
   let cs={}; try{ cs = typeof post.coworker_since==="string" ? JSON.parse(post.coworker_since||"{}") : (post.coworker_since||{}); }catch(_){ cs={}; }
-  const h = cs._hold||{}; const toStage = h.stage && h.stage!=="on_hold" ? h.stage : "planning";
+  const h = cs._hold||{}; const toStage = toStageOverride || (h.stage && h.stage!=="on_hold" ? h.stage : "planning");
   const [date,setDate]=useState(sfLocalDay()); const [time,setTime]=useState(post.due_time||h.due_time||"");
   const [who,setWho]=useState(h.worker||post.assigned_to||"");
   const people=(team||[]).filter(m=>m.status!=="inactive" && m.role!=="client");
   const go=()=>{
     if(!date||!time||!who){ alert("Pick the new due date, time and person."); return; }
     if(sfOverlapBlocked(who, date, time, h.est||estimateDuration(post), post.id)) return;
-    const ov={assigned_to:who, due_date:date, due_time:time};
+    const ov={assigned_to:who, due_date:date, due_time:time, assigned_to_extra:"[]", _picked:true};
     if(toStage==="design") ov.design_assigned_to=who; if(toStage==="content_creation") ov.content_assigned_to=who;
     delete cs._hold; ov.coworker_since=JSON.stringify(cs);
     onResume(ov, toStage);
@@ -7592,7 +7594,7 @@ function SfResumeModal({post, team, onCancel, onResume}){
   const lab={fontSize:12,fontWeight:600,color:"var(--text2)",display:"block",marginBottom:6};
   return ReactDOM.createPortal(<div onClick={onCancel} style={{position:"fixed",inset:0,background:"rgba(0,0,0,.5)",zIndex:9999,display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
     <div onClick={e=>e.stopPropagation()} style={{width:"min(440px,100%)",background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:20,display:"flex",flexDirection:"column",gap:14}}>
-      <div><p style={{fontWeight:800,fontSize:17,margin:0}}>Resume task</p><p style={{fontSize:12.5,color:"var(--text3)",margin:"4px 0 0"}}>It goes back to {STAGE_MAP[toStage]?.label||toStage} with a new slot. Time already worked before the hold stays counted.</p></div>
+      <div><p style={{fontWeight:800,fontSize:17,margin:0}}>{title||"Resume task"}</p><p style={{fontSize:12.5,color:"var(--text3)",margin:"4px 0 0"}}>It goes back to {STAGE_MAP[toStage]?.label||toStage} with a new slot. Time already worked before the hold stays counted.</p></div>
       <div style={{display:"flex",gap:10}}>
         <div style={{flex:1}}><label style={lab}>New due date</label><input type="date" value={date} onChange={e=>setDate(e.target.value)} style={inputSt}/></div>
         <div style={{flex:1}}><label style={lab}>Due time</label><input type="time" value={time} onChange={e=>setTime(e.target.value)} style={inputSt}/></div>
@@ -57580,6 +57582,7 @@ function App() {
     {key:"calendar", label:"Calendar", ico:Icons.calendar},
   ];
   const [selectedPost,setSelectedPost] = useState(null);
+  const [backPick,setBackPick] = useState(null);
   // Set when a team member clicks a job-application mention notification —
   // opens a single read-only application (no salary fields, no editing)
   // even if they lack hr.manage_recruitment, without exposing the rest of
@@ -60646,6 +60649,10 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
   const handleStageChange = async (post,newStage,overrides={}) => {
     // Always work from the newest saved copy, so an open card holding an old copy can't undo a handover/reassign.
     { const _latest=(data.posts||[]).find(p=>p.id===post?.id); if(_latest) post=_latest; }
+    // Back from review into Design/Content: ask who takes it and when (free time checked per person).
+    { const _oi=STAGES.findIndex(s=>s.key===post.stage), _ni=STAGES.findIndex(s=>s.key===newStage);
+      if(["design","content_creation"].includes(newStage) && _oi>-1 && _ni>-1 && _ni<_oi && post.stage!=="on_hold" && !overrides._picked && !overrides.assigned_to){
+        setBackPick({post, newStage}); return; } }
     // Team-leader approval: when someone with a team leader pushes their OWN work to Review /
     // Design Review, it waits for the leader first. The timer + delay freeze at the push time.
     if(!overrides._leaderOk && (data.posts.find(p=>p.id===post.id)||post).leader_review_status==="pending") {
@@ -60807,6 +60814,7 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       })(),
       project_id: overrides.project_id || post.project_id,
       ...(overrides.coworker_since!==undefined?{coworker_since:overrides.coworker_since}:{}),
+      ...(overrides.assigned_to_extra!==undefined?{assigned_to_extra:overrides.assigned_to_extra}:{}),
       ...(overrides.design_assigned_to?{design_assigned_to:overrides.design_assigned_to}:{}),
       ...(overrides.content_assigned_to?{content_assigned_to:overrides.content_assigned_to}:{}),
       revision_count: revisionCount,
@@ -62877,6 +62885,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
 
     {/* Toast */}
     {toast&&<Toast message={toast} onDone={()=>setToast(null)}/>}
+    {backPick&&<SfResumeModal post={backPick.post} team={data.team} toStageOverride={backPick.newStage} title={`Send back to ${STAGE_MAP[backPick.newStage]?.label||backPick.newStage}`} onCancel={()=>setBackPick(null)} onResume={(ov,toStage)=>{ const bp=backPick; setBackPick(null); handleStageChange(bp.post, toStage, ov); }}/>}
 
     {/* AI Chatbot — global floating bubble; hidden on home page where the full Pro workspace already shows */}
     {!isMobile && page!=="home" && !sidebarOpen && !nbOn() && <Chatbot
