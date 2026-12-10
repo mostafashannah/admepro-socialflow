@@ -1157,11 +1157,14 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
   //  · nothing is drawn after the day's end.
   {
     const keep = new Map(); const rank = x => (x.snapshot?3:0) + (x.completed_today?2:0);
-    for (const sl of slots) { if (sl.ghost) continue; const prev = keep.get(sl.post_id); if (!prev || rank(sl) > rank(prev)) keep.set(sl.post_id, sl); }
+    // A task sent back for another round keeps TWO blocks: the finished earlier round (green) and the new open round (blue).
+    const kOf = sl => { const pp=posts.find(x=>x.id===sl.post_id)||{}; const open=["design","content_creation"].includes(pp.stage) && !pp.leader_review_status;
+      return open ? sl.post_id+((sl.snapshot||sl.completed_today)?":done":":open") : sl.post_id; };
+    for (const sl of slots) { if (sl.ghost) continue; const k=kOf(sl); const prev = keep.get(k); if (!prev || rank(sl) > rank(prev)) keep.set(k, sl); }
     const seenRoutine = new Set();
     for (let i = slots.length-1; i >= 0; i--) {
       const sl = slots[i];
-      if (!sl.ghost && keep.get(sl.post_id) !== sl) { slots.splice(i,1); continue; }
+      if (!sl.ghost && keep.get(kOf(sl)) !== sl) { slots.splice(i,1); continue; }
       if (sl.start_mins >= WORKING_END*60) { slots.splice(i,1); continue; }
       if (sl.end_mins > WORKING_END*60) { sl.end_mins = WORKING_END*60; sl.end_time = minsToAmPm(sl.end_mins); sl.duration_mins = sl.end_mins - sl.start_mins; }
     }
