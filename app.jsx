@@ -7856,6 +7856,15 @@ function PostDetail({post,project,projects=[],team,comments,onClose,onStageChang
       holdIds.forEach(id=>{ const bp=(allPosts||[]).find(x=>x.id===id); if(bp) onEdit&&onEdit({...bp, stage:"on_hold"}); });
     }
     since[email]=d.toISOString();
+    // In Design/Content, if the task is still owned by the account team, the person added becomes the owner
+    // (the account manager is not doing the work, so it must not sit on their timeline too).
+    { const key = post.stage==="design" ? "design_assigned_to" : post.stage==="content_creation" ? "content_assigned_to" : null;
+      const ownerEmail = key ? (post[key]||post.assigned_to) : null;
+      const ownerRole = (team||[]).find(t=>t.email===ownerEmail)?.role;
+      if(key && ["admin","account_director","account_manager","account_executive"].includes(ownerRole)){
+        onEdit&&onEdit({...post, assigned_to:email, [key]:email, assigned_to_extra: JSON.stringify(current.filter(e=>e!==email && e!==ownerEmail)), coworker_since: JSON.stringify(since)});
+        return;
+      } }
     onEdit&&onEdit({...post, assigned_to_extra: JSON.stringify([...current, email]), coworker_since: JSON.stringify(since)});
   };
   const saveDueEdit = () => {
