@@ -60999,7 +60999,18 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
         setData(d=>({...d, posts:d.posts.map(x=>x.id===post.id?{...x, coworker_since:persistable.coworker_since}:x)}));
       }
       // Leaving Design/Content (e.g. sent to review): the work timer on it stops.
-      if(["design","content_creation"].includes(priorStage) && newStage!==priorStage){ try{ await pauseTimer(post.id); }catch(_){} }
+      if(["design","content_creation"].includes(priorStage) && newStage!==priorStage){ try{ await pauseTimer(post.id); }catch(_){}
+        // The person who did the work sent it on: their NEXT open task today starts its timer automatically.
+        try{
+          const _me=currentUser?.email; const _owner=(priorStage==="design"?post.design_assigned_to:post.content_assigned_to)||post.assigned_to;
+          if(_me && _owner===_me){
+            const _others=(data.posts||[]).map(x=>x.id===post.id?{...x, stage:newStage}:x);
+            const _next=generateDailySchedule(_others, _me, sfLocalDay(), currentUser?.role).filter(x=>!x.ghost && !x.completed_today && !x.snapshot && !x.held)
+              .map(x=>({x, p:_others.find(q=>q.id===x.post_id)})).filter(o=>o.p && !o.p.is_routine && ["design","content_creation"].includes(o.p.stage)).sort((a,b)=>a.x.start_mins-b.x.start_mins)[0];
+            if(_next){ setTimeout(()=>{ const _has=(data.timeEntries||[]).some(t=>t.post_id===_next.p.id && t.user_email===_me); (_has?resumeTimer:startTimer)(_next.p.id, true); setToast(` Timer started on "${_next.p.title}"`); }, 800); }
+          }
+        }catch(_){}
+      }
       await ue("Post", post.id, {...persistable, stage:newStage});
       await ce("Comment",[{post_id:post.id,author_name:comment.author_name,type:"stage_change",content:comment.content}]);
       syncPostToTrello(post.id);
@@ -61714,13 +61725,13 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
     } catch(e) { /* best-effort — a failed reply just means silence, not a broken thread */ }
   };
 
-  const startTimer = async (postId) => {
+  const startTimer = async (postId, _skipOrder) => {
     // Rule: a task can't be started while an EARLIER task on today's timeline is still open —
     // it must be sent to review (or put on hold by the account team) first. Routines don't count.
     try {
       const _me=currentUser?.email, _day=sfLocalDay();
       const _tgt=(data.posts||[]).find(p=>p.id===postId);
-      if(_me && _tgt && !_tgt.is_routine){
+      if(!_skipOrder && _me && _tgt && !_tgt.is_routine){
         const _sl=generateDailySchedule(data.posts||[], _me, _day, currentUser?.role).filter(x=>!x.ghost && !x.completed_today && !x.snapshot && !x.held);
         const _mine=_sl.find(x=>x.post_id===postId);
         if(_mine){
@@ -61770,13 +61781,13 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
     setToast(" Timer paused");
   };
 
-  const resumeTimer = async (postId) => {
+  const resumeTimer = async (postId, _skipOrder) => {
     // Rule: a task can't be started while an EARLIER task on today's timeline is still open —
     // it must be sent to review (or put on hold by the account team) first. Routines don't count.
     try {
       const _me=currentUser?.email, _day=sfLocalDay();
       const _tgt=(data.posts||[]).find(p=>p.id===postId);
-      if(_me && _tgt && !_tgt.is_routine){
+      if(!_skipOrder && _me && _tgt && !_tgt.is_routine){
         const _sl=generateDailySchedule(data.posts||[], _me, _day, currentUser?.role).filter(x=>!x.ghost && !x.completed_today && !x.snapshot && !x.held);
         const _mine=_sl.find(x=>x.post_id===postId);
         if(_mine){
