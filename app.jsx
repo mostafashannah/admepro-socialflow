@@ -46702,6 +46702,10 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                   <div style={{overflow:"hidden"}}>
                     <p style={{fontSize:13,fontWeight:800,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{member.name}{member.email===currentUser?.email?" (You)":""}</p>
                     <p style={{fontSize:10,fontWeight:600,color:"var(--text3)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{member.title||ROLES[member.role]?.label||""}</p>
+                    {(()=>{ // Approved WFH / day off for this day → small label so everyone knows
+                      const lr=(window.__sfData?.leaveRequests||[]).find(r=>r.status==="approved" && (r.is_company_wide || r.team_member_id===member.id) && String(r.start_date||"").slice(0,10)<=dateStr && String(r.end_date||r.start_date||"").slice(0,10)>=dateStr);
+                      if(!lr) return null; const wfh=lr.type==="wfh";
+                      return <span style={{display:"inline-block",marginTop:2,fontSize:10,fontWeight:800,padding:"1px 7px",borderRadius:6,background:wfh?"#dbeafe":"#fee2e2",color:wfh?"#1d4ed8":"#b91c1c"}}>{wfh?"🏠 Working from home":lr.type==="personal_leave"?"Personal leave":"🌴 Off today"}</span>; })()}
                     {(()=>{ // Planned (slots on the lane) vs tracked (timers) for this day; over 8h planned = overbooked
                       const plan=memberSlots.filter(sl=>!sl.ghost).reduce((a,sl)=>a+Math.max(0,sl.end_mins-sl.start_mins),0)/60;
                       const trk=(timeEntries||[]).filter(t=>t.user_email===member.email && String(t.date||"").slice(0,10)===dateStr).reduce((a,t)=>a+(Number(t.total_seconds)||0)+(t.status==="active"&&t.started_at?Math.max(0,(Date.now()-parseSqlUtc(t.started_at).getTime())/1000):0),0)/3600;
