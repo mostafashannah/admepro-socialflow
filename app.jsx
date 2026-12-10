@@ -60963,6 +60963,9 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       // have — closes off this entire class of bug instead of patching it
       // field by field every time something new falls through.
       const {id, created_at, created_date, ...persistable} = updatedPost;
+      // People fields go out only when this move changed them — a screen that hasn't seen a handover yet
+      // (e.g. the designer uploading a file) must not write the previous person back.
+      ["assigned_to","design_assigned_to","content_assigned_to","assigned_to_extra"].forEach(k=>{ if((persistable[k]||null)===(post[k]||null)) delete persistable[k]; });
       await ue("Post", post.id, {...persistable, stage:newStage});
       await ce("Comment",[{post_id:post.id,author_name:comment.author_name,type:"stage_change",content:comment.content}]);
       syncPostToTrello(post.id);
