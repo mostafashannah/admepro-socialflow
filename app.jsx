@@ -61715,6 +61715,20 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
   };
 
   const startTimer = async (postId) => {
+    // Rule: a task can't be started while an EARLIER task on today's timeline is still open —
+    // it must be sent to review (or put on hold by the account team) first. Routines don't count.
+    try {
+      const _me=currentUser?.email, _day=sfLocalDay();
+      const _tgt=(data.posts||[]).find(p=>p.id===postId);
+      if(_me && _tgt && !_tgt.is_routine){
+        const _sl=generateDailySchedule(data.posts||[], _me, _day, currentUser?.role).filter(x=>!x.ghost && !x.completed_today && !x.snapshot && !x.held);
+        const _mine=_sl.find(x=>x.post_id===postId);
+        if(_mine){
+          const _prev=_sl.filter(x=>x.post_id!==postId && x.start_mins<_mine.start_mins).map(x=>(data.posts||[]).find(p=>p.id===x.post_id)).find(p=>p && !p.is_routine && ["design","content_creation"].includes(p.stage));
+          if(_prev){ alert(`Finish "${_prev.title}" first — send it to review (or ask the account manager to put it on hold) before starting this task.`); return; }
+        }
+      }
+    } catch(_){}
     const now = new Date();
     const dateStr = now.toISOString().split('T')[0];
     const startedAt = now.toISOString();
@@ -61757,6 +61771,20 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
   };
 
   const resumeTimer = async (postId) => {
+    // Rule: a task can't be started while an EARLIER task on today's timeline is still open —
+    // it must be sent to review (or put on hold by the account team) first. Routines don't count.
+    try {
+      const _me=currentUser?.email, _day=sfLocalDay();
+      const _tgt=(data.posts||[]).find(p=>p.id===postId);
+      if(_me && _tgt && !_tgt.is_routine){
+        const _sl=generateDailySchedule(data.posts||[], _me, _day, currentUser?.role).filter(x=>!x.ghost && !x.completed_today && !x.snapshot && !x.held);
+        const _mine=_sl.find(x=>x.post_id===postId);
+        if(_mine){
+          const _prev=_sl.filter(x=>x.post_id!==postId && x.start_mins<_mine.start_mins).map(x=>(data.posts||[]).find(p=>p.id===x.post_id)).find(p=>p && !p.is_routine && ["design","content_creation"].includes(p.stage));
+          if(_prev){ alert(`Finish "${_prev.title}" first — send it to review (or ask the account manager to put it on hold) before starting this task.`); return; }
+        }
+      }
+    } catch(_){}
     const resumedAt = new Date().toISOString();
     setData(d => ({
       ...d,
