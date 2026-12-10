@@ -1314,7 +1314,13 @@ function sfContentCredit(post, timeEntries, me, teamList) {
 }
 function sfOverlapBlocked(email, date, hhmm, dur, excludeId){
   try{
-    const D=window.__sfData||{}; if(!email||!date||!hhmm) return false;
+    const D=window.__sfData||{}; if(!email||!date) return false;
+    // Part-time member on one of their days off: nothing can be booked on that day.
+    { const m=(D.team||[]).find(t=>t.email===email);
+      if(m && m.employment_type==="part_time"){ let wd=[]; try{ wd=Array.isArray(m.work_days)?m.work_days:JSON.parse(m.work_days||"[]"); }catch(_){ wd=[]; }
+        const dow=new Date(String(date).slice(0,10)+"T00:00:00").getDay();
+        if(wd.length && !wd.map(Number).includes(dow)){ alert(`${m.name} is off on ${["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][dow]}s (part-time). Pick one of their working days.`); return true; } } }
+    if(!hhmm) return false;
     const posts=(D.posts||[]).filter(p=>p.id!==excludeId);
     const clash=sfFindClash(posts, D.team, email, String(date).slice(0,10), hhmm, dur);
     if(!clash) return false;
@@ -46742,7 +46748,12 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                     <p style={{fontSize:10,fontWeight:600,color:"var(--text3)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{member.title||ROLES[member.role]?.label||""}</p>
                     {(()=>{ // Approved WFH / day off for this day → small label so everyone knows
                       const lr=(window.__sfData?.leaveRequests||[]).find(r=>r.status==="approved" && (r.is_company_wide || r.team_member_id===member.id) && String(r.start_date||"").slice(0,10)<=dateStr && String(r.end_date||r.start_date||"").slice(0,10)>=dateStr);
-                      if(!lr) return null; const wfh=lr.type==="wfh";
+                      if(!lr){ // part-time member's day off
+                        let wd=[]; try{ wd=Array.isArray(member.work_days)?member.work_days:JSON.parse(member.work_days||"[]"); }catch(_){ wd=[]; }
+                        if(member.employment_type==="part_time" && wd.length && !wd.map(Number).includes(new Date(dateStr+"T00:00:00").getDay()))
+                          return <span style={{display:"inline-block",marginTop:2,fontSize:10,fontWeight:800,padding:"1px 7px",borderRadius:6,background:"#fee2e2",color:"#b91c1c"}}>🚫 Day off (part-time)</span>;
+                        return null; }
+                      const wfh=lr.type==="wfh";
                       return <span style={{display:"inline-block",marginTop:2,fontSize:10,fontWeight:800,padding:"1px 7px",borderRadius:6,background:wfh?"#dbeafe":"#fee2e2",color:wfh?"#1d4ed8":"#b91c1c"}}>{wfh?"🏠 Working from home":lr.type==="personal_leave"?"Personal leave":"🌴 Off today"}</span>; })()}
                     {(()=>{ // Planned (slots on the lane) vs tracked (timers) for this day; over 8h planned = overbooked
                       const plan=memberSlots.filter(sl=>!sl.ghost).reduce((a,sl)=>a+Math.max(0,sl.end_mins-sl.start_mins),0)/60;
@@ -58077,6 +58088,8 @@ function App() {
     // someone real to fall back to (see handleStageChange) instead of
     // auto-picking an arbitrary "first active account manager".
     if(!postData.created_by_email) postData = {...postData, created_by_email: currentUser?.email||""};
+    // Part-time day off: nothing can be added on that day for them.
+    if(postData.assigned_to && postData.due_date && !postData.is_routine && sfOverlapBlocked(postData.assigned_to, postData.due_date, null, 0, null)) return;
     // No double booking: a task with a set time can't land on top of another task of the same person.
     if(postData.assigned_to && postData.due_date && postData.due_time && !postData.is_routine) {
       const clash = sfFindClash(data.posts, data.team, postData.assigned_to, String(postData.due_date).slice(0,10), postData.due_time, estimateDuration(postData));
