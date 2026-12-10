@@ -1312,14 +1312,21 @@ function sfContentCredit(post, timeEntries, me, teamList) {
   if (me?.email && me.role==="content_creator") return me.email;
   return post.content_assigned_to || post.assigned_to || "";
 }
+// Is this member off on this day? part-time day off, or approved vacation / personal leave / company day off (WFH is NOT off).
+function sfMemberOff(m, date){
+  if(!m||!date) return null; const day=String(date).slice(0,10);
+  const lr=(window.__sfData?.leaveRequests||[]).find(r=>r.status==="approved" && r.type!=="wfh" && (r.is_company_wide || r.team_member_id===m.id) && String(r.start_date||"").slice(0,10)<=day && String(r.end_date||r.start_date||"").slice(0,10)>=day);
+  if(lr) return lr.type==="personal_leave" ? "on personal leave" : "on vacation";
+  if(m.employment_type==="part_time"){ let wd=[]; try{ wd=Array.isArray(m.work_days)?m.work_days:JSON.parse(m.work_days||"[]"); }catch(_){ wd=[]; }
+    if(wd.length && !wd.map(Number).includes(new Date(day+"T00:00:00").getDay())) return "off (part-time day off)"; }
+  return null;
+}
 function sfOverlapBlocked(email, date, hhmm, dur, excludeId){
   try{
     const D=window.__sfData||{}; if(!email||!date) return false;
-    // Part-time member on one of their days off: nothing can be booked on that day.
-    { const m=(D.team||[]).find(t=>t.email===email);
-      if(m && m.employment_type==="part_time"){ let wd=[]; try{ wd=Array.isArray(m.work_days)?m.work_days:JSON.parse(m.work_days||"[]"); }catch(_){ wd=[]; }
-        const dow=new Date(String(date).slice(0,10)+"T00:00:00").getDay();
-        if(wd.length && !wd.map(Number).includes(dow)){ alert(`${m.name} is off on ${["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][dow]}s (part-time). Pick one of their working days.`); return true; } } }
+    // Day off (part-time day off or approved vacation/leave): nothing can be booked on that day.
+    { const m=(D.team||[]).find(t=>t.email===email); const off=sfMemberOff(m, date);
+      if(off){ alert(`${m.name} is ${off} on ${String(date).slice(0,10)}. Pick another day or person.`); return true; } }
     if(!hhmm) return false;
     const posts=(D.posts||[]).filter(p=>p.id!==excludeId);
     const clash=sfFindClash(posts, D.team, email, String(date).slice(0,10), hhmm, dur);
@@ -46740,7 +46747,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
               </div>
             );
             return (
-              <div key={member.email} style={{display:"flex",alignItems:"center",padding:"14px 16px",borderBottom:"1px solid var(--border)",gap:10}}>
+              <div key={member.email} style={{display:"flex",alignItems:"center",padding:"14px 16px",borderBottom:"1px solid var(--border)",gap:10,...(sfMemberOff(member,dateStr)?{opacity:0.45,background:"repeating-linear-gradient(135deg,transparent 0 10px,rgba(127,127,127,.12) 10px 20px)"}:{})}}>
                 <MemberHoverCard member={member} slots={lanedSlots} dateStr={dateStr} members={timelineMembers} style={{width:nameColW,flexShrink:0,position:"sticky",left:0,marginLeft:-16,paddingLeft:16,alignSelf:"stretch",zIndex:4,display:"flex",alignItems:"center",gap:10,background:"var(--surface)",zIndex:3}}>
                   <span style={{position:"relative",display:"inline-flex",flexShrink:0,paddingBottom:2}}><Avatar name={member.name} size={30} role={member.role} photoUrl={member.avatar_url}/><MemberRatingBadge member={member}/></span>
                   <div style={{overflow:"hidden"}}>
