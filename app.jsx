@@ -46712,21 +46712,26 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
             const lanedSlots = (()=>{
               const isFixed = sl => !!(sl.completed_today||sl.snapshot||sl.ghost||sl.held);
               const occ = []; const out = [];
-              const place = (sl)=>{
+              const place = (sl, keep)=>{
                 let st=sl.start_mins, en=sl.end_mins; const dur=Math.max(15,en-st);
                 for(let guard=0; guard<20; guard++){
                   const cover = occ.find(o=>o.s<=st && o.e>st);
-                  if(cover){ st=cover.e; if(en<=st) en=st+(isFixed(sl)?Math.min(dur,30):dur); continue; }
+                  if(cover){ st=cover.e; if(keep||en<=st) en=st+(isFixed(sl)?Math.min(dur,30):dur); continue; }
                   const inside = occ.filter(o=>o.s>st && o.s<en).sort((a,b)=>a.s-b.s)[0];
-                  if(inside){ if(inside.s-st>=15){ en=inside.s; } else { st=inside.e; en=Math.max(en, st+15); continue; } }
+                  if(inside){ if(keep){ if(inside.s-st>=dur){ en=st+dur; } else { st=inside.e; en=st+dur; continue; } }
+                    else if(inside.s-st>=15){ en=inside.s; } else { st=inside.e; en=Math.max(en, st+15); continue; } }
                   break;
                 }
                 en=Math.min(en, WORKING_END*60); if(en<=st) en=Math.min(WORKING_END*60, st+15);
                 occ.push({s:st,e:en});
                 out.push({...sl, start_mins:st, end_mins:en, start_time:minsToAmPm(st), end_time:minsToAmPm(en), lane:0});
               };
-              memberSlots.filter(isFixed).sort((a,b)=>a.start_mins-b.start_mins).forEach(place);
-              memberSlots.filter(sl=>!isFixed(sl)).sort((a,b)=>a.start_mins-b.start_mins).forEach(place);
+              memberSlots.filter(isFixed).sort((a,b)=>a.start_mins-b.start_mins).forEach(sl=>place(sl,false));
+              // Tasks with their own due time keep their slot; a task with no set time (e.g. sent back to design)
+              // goes into the first empty gap after them — it never pushes a timed task.
+              const _hasTime = sl => !!((posts||[]).find(p=>p.id===sl.post_id)?.due_time);
+              memberSlots.filter(sl=>!isFixed(sl) && _hasTime(sl)).sort((a,b)=>a.start_mins-b.start_mins).forEach(sl=>place(sl,false));
+              memberSlots.filter(sl=>!isFixed(sl) && !_hasTime(sl)).sort((a,b)=>a.start_mins-b.start_mins).forEach(sl=>place(sl,true));
               return out.sort((a,b)=>a.start_mins-b.start_mins);
             })();
             const laneCount = Math.max(1, lanesEnd.length);
