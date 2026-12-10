@@ -791,6 +791,7 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     if (!p.is_routine && p.leader_review_status === "pending") {
       const sub = p.stage==="design" ? (p.design_assigned_to||p.assigned_to) : p.stage==="content_creation" ? (p.content_assigned_to||p.assigned_to) : p.assigned_to;
       const subDay = p.leader_review_at ? new Date(parseSqlUtc(p.leader_review_at).getTime()+2*3600000).toISOString().slice(0,10) : null;
+      if (p.leader_reviewer === userEmail && sub !== userEmail) return false; // the approving leader never gets it on her lane
       const inIt = sub === userEmail || parseJ(p.assigned_to_extra||"[]").includes(userEmail) || parseJ(p.task_steps||"[]").some(st=>st&&st.email===userEmail);
       if (inIt && (subDay === date || (p.due_date && String(p.due_date).slice(0,10) === date))) { awaitingIds.add(p.id); return true; }   // the day they submitted it AND its due day
       return false;
@@ -46733,6 +46734,8 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
               const occ = []; const out = [];
               const place = (sl, keep)=>{
                 let st=sl.start_mins, en=sl.end_mins; const dur=Math.max(15,en-st);
+                if(!keep && isFixed(sl)){ const prevEnd=Math.max(0,...occ.filter(o=>o.s<=st && o.e>st).map(o=>o.e)); if(prevEnd>st) st=Math.min(prevEnd, en-15);
+                  occ.push({s:st,e:en}); out.push({...sl, start_mins:st, end_mins:en, start_time:minsToAmPm(st), end_time:minsToAmPm(en), lane:0}); return; }
                 for(let guard=0; guard<20; guard++){
                   const cover = occ.find(o=>o.s<=st && o.e>st);
                   if(cover){ st=cover.e; if(keep||en<=st) en=st+(isFixed(sl)?Math.min(dur,30):dur); continue; }
