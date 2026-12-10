@@ -47,6 +47,24 @@ if(!$body){
   echo json_encode(["error"=>"Invalid JSON body"]);
   exit;
 }
+// Old chat history can hold a thinking block whose text was lost (saved without "thinking"). The API rejects the whole
+// request for that, so the chat stops working for good. Repair it: keep the block (with empty text) if it has its
+// signature, otherwise drop it.
+if (!empty($body['messages']) && is_array($body['messages'])) {
+  foreach ($body['messages'] as $__mi => $__m) {
+    if (!is_array($__m) || !isset($__m['content']) || !is_array($__m['content'])) continue;
+    $__c = [];
+    foreach ($__m['content'] as $__b) {
+      if (is_array($__b) && ($__b['type'] ?? '') === 'thinking') {
+        if (empty($__b['signature'])) continue;
+        if (!isset($__b['thinking']) || !is_string($__b['thinking'])) $__b['thinking'] = '';
+      }
+      $__c[] = $__b;
+    }
+    if (!$__c) $__c = [['type' => 'text', 'text' => '…']];
+    $body['messages'][$__mi]['content'] = $__c;
+  }
+}
 // Decoding to arrays turns an empty {} into [] — the API rejects "properties": [] in a tool schema. Put objects back.
 if (!empty($body['tools']) && is_array($body['tools'])) {
   $__fixSch = function ($sch) use (&$__fixSch) {
