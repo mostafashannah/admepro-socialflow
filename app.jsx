@@ -46747,7 +46747,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
               </div>
             );
             return (
-              <div key={member.email} style={{display:"flex",alignItems:"center",padding:"14px 16px",borderBottom:"1px solid var(--border)",gap:10,...(sfMemberOff(member,dateStr)?{opacity:0.45,background:"repeating-linear-gradient(135deg,transparent 0 10px,rgba(127,127,127,.12) 10px 20px)"}:{})}}>
+              <div key={member.email} style={{display:"flex",alignItems:"center",padding:"14px 16px",borderBottom:"1px solid var(--border)",gap:10}}>
                 <MemberHoverCard member={member} slots={lanedSlots} dateStr={dateStr} members={timelineMembers} style={{width:nameColW,flexShrink:0,position:"sticky",left:0,marginLeft:-16,paddingLeft:16,alignSelf:"stretch",zIndex:4,display:"flex",alignItems:"center",gap:10,background:"var(--surface)",zIndex:3}}>
                   <span style={{position:"relative",display:"inline-flex",flexShrink:0,paddingBottom:2}}><Avatar name={member.name} size={30} role={member.role} photoUrl={member.avatar_url}/><MemberRatingBadge member={member}/></span>
                   <div style={{overflow:"hidden"}}>
@@ -46769,7 +46769,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                   </div>
                   <button onClick={(e)=>{e.stopPropagation();toggleRow(member.email);}} title="Stack (collapse) this timeline" style={{marginLeft:"auto",flexShrink:0,width:22,height:22,borderRadius:6,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text3)",cursor:"pointer",fontSize:11,lineHeight:1}}>▾</button>
                 </MemberHoverCard>
-                <div style={{position:"relative",flex:1,height:rowH,background:"var(--surface2)",borderRadius:10,cursor:(isAM&&onQuickAdd)?"copy":"default",
+                <div style={{position:"relative",flex:1,height:rowH,background:sfMemberOff(member,dateStr)?"repeating-linear-gradient(135deg,var(--surface2) 0 10px,rgba(127,127,127,.22) 10px 20px)":"var(--surface2)",borderRadius:10,cursor:sfMemberOff(member,dateStr)?"not-allowed":(isAM&&onQuickAdd)?"copy":"default",
                   backgroundImage:`repeating-linear-gradient(to right, var(--border) 0, var(--border) 1px, transparent 1px, transparent ${100/(WORKING_END-WORKING_START)}%)`}}
                   onClick={(isAM&&onQuickAdd)?(e)=>{
                     const rect = e.currentTarget.getBoundingClientRect();
