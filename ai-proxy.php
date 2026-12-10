@@ -48,16 +48,14 @@ if(!$body){
   exit;
 }
 // Old chat history can hold a thinking block whose text was lost (saved without "thinking"). The API rejects the whole
-// request for that, so the chat stops working for good. Repair it: keep the block (with empty text) if it has its
-// signature, otherwise drop it.
+// request for that, so the chat stops working for good. Repair it: drop any thinking block that has no text or signature.
 if (!empty($body['messages']) && is_array($body['messages'])) {
   foreach ($body['messages'] as $__mi => $__m) {
     if (!is_array($__m) || !isset($__m['content']) || !is_array($__m['content'])) continue;
     $__c = [];
     foreach ($__m['content'] as $__b) {
       if (is_array($__b) && ($__b['type'] ?? '') === 'thinking') {
-        if (empty($__b['signature'])) continue;
-        if (!isset($__b['thinking']) || !is_string($__b['thinking'])) $__b['thinking'] = '';
+        if (empty($__b['signature']) || !isset($__b['thinking']) || !is_string($__b['thinking']) || $__b['thinking'] === '') continue;
       }
       $__c[] = $__b;
     }
