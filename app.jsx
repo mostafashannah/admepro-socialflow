@@ -894,6 +894,8 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     // (no brief, no plan) — it only starts occupying a real time slot once
     // an AM actually moves it forward to Brief (planning).
     if (["published","scheduled","approved","rejected","client_request","on_hold"].includes(p.stage)) return false;
+    // Shared task: this person already pressed "I'm done with my part" — it's finished for them (drawn as a done block below).
+    try{ const _c=typeof p.coworker_since==="string"?JSON.parse(p.coworker_since||"{}"):(p.coworker_since||{}); if(_c && _c._done && _c._done[userEmail]) return false; }catch(_){}
     if (p.due_date) {
       // Deliberately does NOT roll an unfinished past-due task onto TODAY's
       // view anymore — it stays visible on its own original due_date's
@@ -1079,6 +1081,16 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
       });
     });
   }
+  // Shared task, my part finished: a green block on that day ending when I pressed "done with my part".
+  posts.forEach(p=>{
+    if(p.is_routine) return;
+    let cs={}; try{ cs = typeof p.coworker_since==="string" ? JSON.parse(p.coworker_since||"{}") : (p.coworker_since||{}); }catch(_){ cs={}; }
+    const at = cs && cs._done && cs._done[userEmail] ? new Date(cs._done[userEmail]) : null;
+    if(!at || isNaN(at) || sfLocalDay(at)!==date || slots.some(sl=>sl.post_id===p.id)) return;
+    const endM=Math.max(WORKING_START*60+15, Math.min(WORKING_END*60, at.getHours()*60+at.getMinutes()));
+    const dur=Math.max(15, estimateDuration(p)||60); const stM=Math.max(WORKING_START*60, endM-dur);
+    slots.push({post_id:p.id, start_mins:stM, end_mins:endM, start_time:minsToAmPm(stM), end_time:minsToAmPm(endM), duration_mins:endM-stM, completed_today:true, overdue:false, snapshot:true});
+  });
   // Held tasks: on the day it was put on hold, the person who was working on it keeps an amber block that ends at the
   // hold time (counted like finished work). Not shown on any other day.
   posts.forEach(p=>{
@@ -26069,6 +26081,11 @@ function TaskFlowPanel({post, team=[], allPosts=[], currentUser, onEdit, canEdit
   const doneMap = sinceObj._done||{};
   const working = ["planning","content_creation","design"].includes(post.stage) && post.leader_review_status!=="pending";
   const finishMine = ()=>{
+    try{ const _at=new Date().toISOString();
+      ((window.__sfData||{}).timeEntries||[]).filter(t=>t.post_id===post.id && t.user_email===me && t.status==="active").forEach(t=>{
+        const el=Math.max(0,Math.floor((Date.now()-parseSqlUtc(t.started_at).getTime())/1000));
+        ue("TimeEntry", t.id, {status:"paused", paused_at:_at, total_seconds:(Number(t.total_seconds)||0)+el}).catch(()=>{}); t.status="paused"; t.total_seconds=(Number(t.total_seconds)||0)+el; });
+    }catch(_){}
     const nd={...doneMap,[me]:new Date().toISOString()}; const ns={...sinceObj,_done:nd};
     const allDone = crew.every(e=>nd[e]);
     if(!allDone){ onEdit&&onEdit({...post, coworker_since:JSON.stringify(ns)}); return; }
@@ -61166,6 +61183,10 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
         if((_b.assigned_to_extra||null)!==(updatedPost.assigned_to_extra||null)) o.assigned_to_extra=updatedPost.assigned_to_extra||null;
         if((_b.content_assigned_to||null)!==(updatedPost.content_assigned_to||null)) o.content_assigned_to=updatedPost.content_assigned_to||null;
         if((_b.design_assigned_to||null)!==(updatedPost.design_assigned_to||null)) o.design_assigned_to=updatedPost.design_assigned_to||null;
+        // Shared-task / coworker / leader-review fields were never saved by Edit ("I'm done with my part" was lost on reload).
+        ["coworker_since","task_steps","leader_review_status","leader_review_at","leader_review_to","leader_reviewer","leader_review_note","stage"].forEach(k=>{
+          const a=_b[k]; const b=updatedPost[k]; const ns=v=>v==null?null:(typeof v==="string"?v:JSON.stringify(v));
+          if(b!==undefined && ns(a)!==ns(b)) o[k]=(typeof b==="object"&&b!==null)?JSON.stringify(b):b; });
         return o; })()),
       scheduled_date: updatedPost.scheduled_date||null,
       scheduled_time: updatedPost.scheduled_time||null,
