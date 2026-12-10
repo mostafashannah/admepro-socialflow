@@ -61021,6 +61021,13 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       }
       // Leaving Design/Content (e.g. sent to review): the work timer on it stops.
       if(["design","content_creation"].includes(priorStage) && newStage!==priorStage){ try{ await pauseTimer(post.id); }catch(_){}
+        // Also stop anyone ELSE's timer still running on it (e.g. the account manager moved the designer's task to review).
+        try{ const _at=new Date().toISOString();
+          const _run=(data.timeEntries||[]).filter(t=>t.post_id===post.id && t.status==="active" && t.user_email!==currentUser?.email);
+          _run.forEach(t=>{ const el=Math.max(0,Math.floor((Date.now()-parseSqlUtc(t.started_at).getTime())/1000)); const tot=(Number(t.total_seconds)||0)+el;
+            ue("TimeEntry", t.id, {status:"paused", paused_at:_at, total_seconds:tot}).catch(()=>{}); });
+          if(_run.length) setData(d=>({...d, timeEntries:(d.timeEntries||[]).map(t=>_run.some(r=>r.id===t.id)?{...t, status:"paused", paused_at:_at, total_seconds:(Number(t.total_seconds)||0)+Math.max(0,Math.floor((Date.now()-parseSqlUtc(t.started_at).getTime())/1000))}:t)}));
+        }catch(_){}
         // The person who did the work sent it on: their NEXT open task today starts its timer automatically.
         try{
           const _me=currentUser?.email; const _owner=(priorStage==="design"?post.design_assigned_to:post.content_assigned_to)||post.assigned_to;
