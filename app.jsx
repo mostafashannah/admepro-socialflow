@@ -60648,7 +60648,9 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
 
   const handleStageChange = async (post,newStage,overrides={}) => {
     // Always work from the newest saved copy, so an open card holding an old copy can't undo a handover/reassign.
-    { const _latest=(data.posts||[]).find(p=>p.id===post?.id); if(_latest) post=_latest; }
+    // Take only the PEOPLE fields from the newest saved copy (so an old card can't undo a handover) —
+    // everything else (e.g. a file just uploaded into design_assets) comes from the post passed in.
+    { const _latest=(data.posts||[]).find(p=>p.id===post?.id); if(_latest) post={...post, assigned_to:_latest.assigned_to, design_assigned_to:_latest.design_assigned_to, content_assigned_to:_latest.content_assigned_to, assigned_to_extra:_latest.assigned_to_extra}; }
     // Back from review into Design/Content: ask who takes it and when (free time checked per person).
     { const _oi=STAGES.findIndex(s=>s.key===post.stage), _ni=STAGES.findIndex(s=>s.key===newStage);
       if(["design","content_creation"].includes(newStage) && _oi>-1 && _ni>-1 && _ni<_oi && post.stage!=="on_hold" && !overrides._picked && !overrides.assigned_to){
