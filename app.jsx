@@ -1008,6 +1008,13 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
         if(actual > 0) dur = Math.min(actual, est*3);
       }
     }
+    // Moved to review on this day (by anyone): the block ends at that moment.
+    if(completedToday && dur===est && post.coworker_since){
+      try{ const _c = typeof post.coworker_since==="string" ? JSON.parse(post.coworker_since) : post.coworker_since;
+        const _s = _c && _c._sent ? new Date(_c._sent) : null;
+        if(_s && !isNaN(_s) && sfLocalDay(_s)===date){ const actual=(_s.getHours()*60+_s.getMinutes())-cursor; if(actual>0) dur=Math.min(actual, est); }
+      }catch(_){}
+    }
     // A FROZEN historical snapshot wins over both the live estimate AND the
     // real-elapsed override above, UNLESS this is that same fresh (<=2h)
     // live completion the override just handled — leave that one alone so
@@ -60969,6 +60976,12 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       // People fields go out only when this move changed them — a screen that hasn't seen a handover yet
       // (e.g. the designer uploading a file) must not write the previous person back.
       ["assigned_to","design_assigned_to","content_assigned_to","assigned_to_extra"].forEach(k=>{ if((persistable[k]||null)===(post[k]||null)) delete persistable[k]; });
+      // Moved into a review step: remember the moment, so that day's block ends there (not at its planned end).
+      if(["internal_review","design_review","client_approval"].includes(newStage) && newStage!==priorStage){
+        let _cs={}; try{ const raw=persistable.coworker_since; _cs = typeof raw==="string" ? JSON.parse(raw||"{}") : (raw||{}); }catch(_){ _cs={}; }
+        _cs._sent=new Date().toISOString(); persistable.coworker_since=JSON.stringify(_cs);
+        setData(d=>({...d, posts:d.posts.map(x=>x.id===post.id?{...x, coworker_since:persistable.coworker_since}:x)}));
+      }
       // Leaving Design/Content (e.g. sent to review): the work timer on it stops.
       if(["design","content_creation"].includes(priorStage) && newStage!==priorStage){ try{ await pauseTimer(post.id); }catch(_){} }
       await ue("Post", post.id, {...persistable, stage:newStage});
