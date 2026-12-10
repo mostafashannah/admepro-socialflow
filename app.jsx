@@ -1579,6 +1579,7 @@ function serverLogout() {
 }
 const SB_HEADERS = {
   "Content-Type": "application/json",
+  "X-SF-Client": "2",
   "apikey": SB_KEY,
   "Authorization": `Bearer ${SB_KEY}`,
   // Read at request time (getter), so it follows login/logout without rebuilding this object.

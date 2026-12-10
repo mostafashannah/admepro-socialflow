@@ -19,7 +19,7 @@ require_once __DIR__ . '/config.php';
 header('Content-Type: application/json');
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, apikey, Authorization, Prefer, X-SF-Session');
+header('Access-Control-Allow-Headers: Content-Type, apikey, Authorization, Prefer, X-SF-Session, X-SF-Client');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
@@ -316,6 +316,11 @@ try {
         $body = sfHashPasswordField($table, $body);
         if ($TEAM) $body = rpTeamCheckWrite($pdo, $TEAM, $table, 'PATCH', $id, $body);
         if ($CLIENT) $body = rpClientCheckWrite($pdo, $CLIENT, $table, 'PATCH', $id, $body);
+        // Old app copies left open (no X-SF-Client header) can't change who a task belongs to:
+        // they were writing the previous person back over handovers.
+        if ($table === 'posts' && empty($_SERVER['HTTP_X_SF_CLIENT'])) {
+            unset($body['assigned_to'], $body['design_assigned_to'], $body['content_assigned_to'], $body['assigned_to_extra']);
+        }
         if (!$body) { echo json_encode([]); exit; }
         $sets = [];
         $bind = [':id' => $id];
