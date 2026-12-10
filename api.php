@@ -321,6 +321,16 @@ try {
         if ($table === 'posts' && empty($_SERVER['HTTP_X_SF_CLIENT'])) {
             unset($body['assigned_to'], $body['design_assigned_to'], $body['content_assigned_to'], $body['assigned_to_extra']);
         }
+        // Audit: record every change of who a task belongs to (who did it, from which app copy).
+        if ($table === 'posts' && (isset($body['assigned_to']) || isset($body['design_assigned_to']) || isset($body['content_assigned_to']))) {
+            try {
+                $old = $pdo->prepare("SELECT assigned_to, design_assigned_to, stage FROM posts WHERE id = ?"); $old->execute([$id]); $o = $old->fetch(PDO::FETCH_ASSOC) ?: [];
+                if (($body['assigned_to'] ?? $o['assigned_to'] ?? null) !== ($o['assigned_to'] ?? null) || ($body['design_assigned_to'] ?? $o['design_assigned_to'] ?? null) !== ($o['design_assigned_to'] ?? null)) {
+                    $d = 'post ' . $id . ' | ' . ($o['assigned_to'] ?? '') . ' -> ' . ($body['assigned_to'] ?? '=') . ' | design ' . ($o['design_assigned_to'] ?? '') . ' -> ' . ($body['design_assigned_to'] ?? '=') . ' | stage ' . ($o['stage'] ?? '') . ' -> ' . ($body['stage'] ?? '=') . ' | fields ' . implode(',', array_keys($body)) . ' | client ' . ($_SERVER['HTTP_X_SF_CLIENT'] ?? 'old');
+                    $pdo->prepare("INSERT INTO activity_logs (id, action, category, details, status, performed_by) VALUES (UUID(), 'Assignee changed', 'assign_audit', :d, 'success', :u)")->execute([':d' => $d, ':u' => (string)($AUTH['session']['email'] ?? ($AUTH['kind'] ?? '?'))]);
+                }
+            } catch (Throwable $e) {}
+        }
         if (!$body) { echo json_encode([]); exit; }
         $sets = [];
         $bind = [':id' => $id];
