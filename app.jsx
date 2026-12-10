@@ -46752,13 +46752,13 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                   <span style={{position:"relative",display:"inline-flex",flexShrink:0,paddingBottom:2}}><Avatar name={member.name} size={30} role={member.role} photoUrl={member.avatar_url}/><MemberRatingBadge member={member}/></span>
                   <div style={{overflow:"hidden"}}>
                     <p style={{fontSize:13,fontWeight:800,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{member.name}{member.email===currentUser?.email?" (You)":""}</p>
-                    <p style={{fontSize:10,fontWeight:600,color:"var(--text3)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{member.title||ROLES[member.role]?.label||""}</p>
+                    <p style={{...(sfMemberOff(member,dateStr)?{display:"none"}:{}),fontSize:10,fontWeight:600,color:"var(--text3)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{member.title||ROLES[member.role]?.label||""}</p>
                     {(()=>{ // Approved WFH / day off for this day → small label so everyone knows
                       const lr=(window.__sfData?.leaveRequests||[]).find(r=>r.status==="approved" && (r.is_company_wide || r.team_member_id===member.id) && String(r.start_date||"").slice(0,10)<=dateStr && String(r.end_date||r.start_date||"").slice(0,10)>=dateStr);
                       if(!lr){ // part-time member's day off
                         let wd=[]; try{ wd=Array.isArray(member.work_days)?member.work_days:JSON.parse(member.work_days||"[]"); }catch(_){ wd=[]; }
                         if(member.employment_type==="part_time" && wd.length && !wd.map(Number).includes(new Date(dateStr+"T00:00:00").getDay()))
-                          return <span style={{display:"inline-block",marginTop:2,fontSize:10,fontWeight:800,padding:"1px 7px",borderRadius:6,background:"#fee2e2",color:"#b91c1c"}}>🚫 Day off (part-time)</span>;
+                          return <span style={{display:"inline-block",fontSize:10,fontWeight:800,padding:"0 6px",borderRadius:6,background:"#fee2e2",color:"#b91c1c",whiteSpace:"nowrap"}}>🚫 Day off</span>;
                         return null; }
                       const wfh=lr.type==="wfh";
                       return <span style={{display:"inline-block",marginTop:2,fontSize:10,fontWeight:800,padding:"1px 7px",borderRadius:6,background:wfh?"#dbeafe":"#fee2e2",color:wfh?"#1d4ed8":"#b91c1c"}}>{wfh?"🏠 Working from home":lr.type==="personal_leave"?"Personal leave":"🌴 Off today"}</span>; })()}
@@ -46789,6 +46789,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                     // didn't line up 1:1 with where the click actually
                     // happened (long member-row tables, horizontal scroll,
                     // etc.). Fixed viewport coords can't drift like that.
+                    if(sfMemberOff(member,dateStr)) return; // day off: nothing can be added
                     setAddMenuSlot(prev=>prev?.key===slotKey?null:{
                       key:slotKey, leftPct, clientX:e.clientX, clientY:e.clientY,
                       assigned_to: member.email,
