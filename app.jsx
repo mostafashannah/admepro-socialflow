@@ -46693,13 +46693,29 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
             // drawing them on top of each other, stack overlapping ones into
             // separate lanes, greedy-interval-scheduling style, and grow the
             // row to fit however many lanes deep it gets.
-            const lanesEnd = [];
-            const lanedSlots = [...memberSlots].sort((a,b)=>a.start_mins-b.start_mins).map(slot=>{
-              let lane = lanesEnd.findIndex(end=>end<=slot.start_mins);
-              if(lane===-1){ lane = lanesEnd.length; lanesEnd.push(slot.end_mins); }
-              else lanesEnd[lane] = slot.end_mins;
-              return {...slot, lane};
-            });
+            // ONE lane per person. Done / frozen blocks keep their place; an open task that collides with
+            // them starts after them (its due end stays), so nothing is drawn on top of anything else.
+            const lanesEnd = [0];
+            const lanedSlots = (()=>{
+              const isFixed = sl => !!(sl.completed_today||sl.snapshot||sl.ghost||sl.held);
+              const occ = []; const out = [];
+              const place = (sl)=>{
+                let st=sl.start_mins, en=sl.end_mins; const dur=Math.max(15,en-st);
+                for(let guard=0; guard<20; guard++){
+                  const cover = occ.find(o=>o.s<=st && o.e>st);
+                  if(cover){ st=cover.e; if(en<=st) en=st+(isFixed(sl)?Math.min(dur,30):dur); continue; }
+                  const inside = occ.filter(o=>o.s>st && o.s<en).sort((a,b)=>a.s-b.s)[0];
+                  if(inside){ if(inside.s-st>=15){ en=inside.s; } else { st=inside.e; en=Math.max(en, st+15); continue; } }
+                  break;
+                }
+                en=Math.min(en, WORKING_END*60); if(en<=st) en=Math.min(WORKING_END*60, st+15);
+                occ.push({s:st,e:en});
+                out.push({...sl, start_mins:st, end_mins:en, start_time:minsToAmPm(st), end_time:minsToAmPm(en), lane:0});
+              };
+              memberSlots.filter(isFixed).sort((a,b)=>a.start_mins-b.start_mins).forEach(place);
+              memberSlots.filter(sl=>!isFixed(sl)).sort((a,b)=>a.start_mins-b.start_mins).forEach(place);
+              return out.sort((a,b)=>a.start_mins-b.start_mins);
+            })();
             const laneCount = Math.max(1, lanesEnd.length);
             const laneH = 66; // tall enough that three text lines never clip, even with larger device fonts
             const rowH = laneCount*laneH + (laneCount-1)*3;
