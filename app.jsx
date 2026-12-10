@@ -1002,7 +1002,8 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     if(completedToday && completedAt) {
       const compDate = parseSqlUtc(completedAt);
       const minsSinceCompletion = (Date.now() - compDate.getTime()) / 60000;
-      if(minsSinceCompletion >= 0 && minsSinceCompletion <= 120) {
+      // Finished on this same day: the block ends at the moment it was sent on (shorter if early).
+      if(minsSinceCompletion >= 0 && compDate.toISOString().split("T")[0] === date) {
         const actual = (compDate.getHours()*60 + compDate.getMinutes()) - cursor;
         if(actual > 0) dur = Math.min(actual, est*3);
       }
