@@ -46746,7 +46746,10 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
               memberSlots.filter(isFixed).sort((a,b)=>a.start_mins-b.start_mins).forEach(sl=>place(sl,false));
               // Tasks with their own due time keep their slot; a task with no set time (e.g. sent back to design)
               // goes into the first empty gap after them — it never pushes a timed task.
-              const _hasTime = sl => !!((posts||[]).find(p=>p.id===sl.post_id)?.due_time);
+              const _hasTime = sl => { const p=(posts||[]).find(x=>x.id===sl.post_id); if(!p?.due_time) return false;
+                // a task that came back for another round gives way to tasks still on their first slot
+                let h=[]; try{ const r=p.stage==="content_creation"?p.content_completed_dates:p.design_completed_dates; h=r?(Array.isArray(r)?r:JSON.parse(r)):[]; }catch(_){ h=[]; }
+                return !(h.length || Number(p.revision_count)>0); };
               memberSlots.filter(sl=>!isFixed(sl) && _hasTime(sl)).sort((a,b)=>a.start_mins-b.start_mins).forEach(sl=>place(sl,false));
               memberSlots.filter(sl=>!isFixed(sl) && !_hasTime(sl)).sort((a,b)=>a.start_mins-b.start_mins).forEach(sl=>place(sl,true));
               return out.sort((a,b)=>a.start_mins-b.start_mins);
@@ -46927,7 +46930,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                           <div style={{display:"flex",flexDirection:"column",minWidth:0,flex:1,lineHeight:1.2,gap:2}}>
                             <span style={{fontSize:12,lineHeight:1.2,color:"#fff",fontWeight:800,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{post?.title}</span>
                             {widthPct>8&&<span style={{fontSize:11,lineHeight:1.2,color:"#fff",opacity:0.9,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{slot.start_time}–{slot.end_time}{slot.ghost?` · moved to ${fmtDate(slot.ghost_to)}`:""}{slot.delivered_here?` · due ${fmtDate(slot.due_was)}`:""}{slot.carried?" · carried over":""}{post?.projected?" · planned (repeats)":""}{post?.is_routine?` · 🔁 ${routineCounts(post).done}/${routineCounts(post).total}`:""}{slot.overdue?" · OVERDUE":slot.completed_today?" · Done":""}</span>}
-                            {widthPct>12&&(slot.ghost ? <span style={{fontSize:11,lineHeight:1.2,fontWeight:800,color:"#fff",fontFamily:"monospace",whiteSpace:"nowrap"}}>⏸ Delayed {(()=>{const t=Math.max(0,slot.ghost_delay_secs||0);return `${String(Math.floor(t/3600)).padStart(2,"0")}:${String(Math.floor(t%3600/60)).padStart(2,"0")}:${String(t%60).padStart(2,"0")}`;})()}</span> : (post?.leader_review_status==="pending"&&!slot.completed_today&&!slot.snapshot) ? <span style={{fontSize:11,lineHeight:1.2,fontWeight:800,color:"#fff",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>⏳ Waiting {((team||[]).find(m=>m.email===post.leader_reviewer)?.name||"leader").split(" ")[0]} review</span> : post&&postDelayInfo(post, dateStr) ? <DelayBadge post={post} light asOf={dateStr}/> : post&&(!slot.completed_today && postTimerInfo(post)) ? <LiveTimerBadge post={post} light/> : <span style={{fontSize:10.5,lineHeight:1.2,color:"#fff",opacity:0.8,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{[post?.client_name, stage?.label].filter(Boolean).join(" · ")}</span>)}
+                            {widthPct>12&&(slot.ghost ? <span style={{fontSize:11,lineHeight:1.2,fontWeight:800,color:"#fff",fontFamily:"monospace",whiteSpace:"nowrap"}}>⏸ Delayed {(()=>{const t=Math.max(0,slot.ghost_delay_secs||0);return `${String(Math.floor(t/3600)).padStart(2,"0")}:${String(Math.floor(t%3600/60)).padStart(2,"0")}:${String(t%60).padStart(2,"0")}`;})()}</span> : (post?.leader_review_status==="pending"&&!slot.completed_today&&!slot.snapshot) ? <span style={{fontSize:11,lineHeight:1.2,fontWeight:800,color:"#fff",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>⏳ Waiting {((team||[]).find(m=>m.email===post.leader_reviewer)?.name||"leader").split(" ")[0]} review</span> : post&&postDelayInfo(post, dateStr) ? <DelayBadge post={post} light asOf={dateStr}/> : post&&(!slot.completed_today && postTimerInfo(post) && (timeEntries||[]).some(t=>t.post_id===post.id && t.user_email===member.email)) ? <LiveTimerBadge post={post} light/> : <span style={{fontSize:10.5,lineHeight:1.2,color:"#fff",opacity:0.8,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{[post?.client_name, stage?.label].filter(Boolean).join(" · ")}</span>)}
                           </div>
                         </div>
                       </div>
@@ -60726,7 +60729,14 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
     const priorStageOwnerEmail = newStage==="content_creation" ? (post.content_assigned_to || post.assigned_to)
       : ["design","internal_review","design_review"].includes(newStage) ? post.assigned_to
       : null;
+    // Same stage (e.g. a file added) keeps whoever has it now; moving INTO Design/Content keeps that stage's
+    // existing owner. Only otherwise does it fall back to the creator — this was silently handing designers'
+    // tasks back to the account manager on every file upload.
+    const keepOwnerEmail = newStage===priorStage ? post.assigned_to
+      : newStage==="design" ? post.design_assigned_to
+      : newStage==="content_creation" ? post.content_assigned_to : null;
     const assignee = overrides.assigned_to ? data.team.find(m=>m.email===overrides.assigned_to)
+      : (keepOwnerEmail && data.team.find(m=>m.email===keepOwnerEmail)) ? data.team.find(m=>m.email===keepOwnerEmail)
       : (wentBackward && priorStageOwnerEmail) ? data.team.find(m=>m.email===priorStageOwnerEmail)
       : post.created_by_email ? data.team.find(m=>m.email===post.created_by_email)
       : null;
