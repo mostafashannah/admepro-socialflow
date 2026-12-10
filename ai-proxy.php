@@ -47,6 +47,17 @@ if(!$body){
   echo json_encode(["error"=>"Invalid JSON body"]);
   exit;
 }
+// Decoding to arrays turns an empty {} into [] — the API rejects "properties": [] in a tool schema. Put objects back.
+if (!empty($body['tools']) && is_array($body['tools'])) {
+  $__fixSch = function ($sch) use (&$__fixSch) {
+    if (!is_array($sch)) return $sch;
+    if (array_key_exists('properties', $sch)) { $p = []; foreach ((array)$sch['properties'] as $k => $v) $p[$k] = $__fixSch($v); $sch['properties'] = (object)$p; }
+    if (isset($sch['items']) && is_array($sch['items'])) $sch['items'] = $__fixSch($sch['items']);
+    if (array_key_exists('required', $sch) && !$sch['required']) unset($sch['required']);
+    return $sch;
+  };
+  foreach ($body['tools'] as $__i => $__t) { if (is_array($__t) && isset($__t['input_schema'])) $body['tools'][$__i]['input_schema'] = $__fixSch($__t['input_schema']); }
+}
 
 function sfAnthropicCall(array $body, string $key) {
   $payload = json_encode($body);
