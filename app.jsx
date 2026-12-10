@@ -1309,7 +1309,7 @@ const stageRoleMatches = (roleNeeded, role) => role === roleNeeded
 // Overlap check for a new task: returns null if free, else {title,start,end,free} (free = first open start that day, or null).
 function sfFindClash(posts, team, email, date, hhmm, dur) {
   const role = ((team||[]).find(m=>m.email===email)||{}).role;
-  let busy=[]; try{ busy = generateDailySchedule(posts||[], email, date, role).filter(sl=>!sl.ghost && !sl.completed_today); }catch(_){ return null; }
+  let busy=[]; try{ busy = generateDailySchedule(posts||[], email, date, role).filter(sl=>!sl.ghost); }catch(_){ return null; }
   const start = timeToMins(hhmm); if(start==null) return null; const end = start + (Number(dur)||60);
   const hit = busy.find(sl=>start<sl.end_mins && end>sl.start_mins); if(!hit) return null;
   const sorted = busy.map(sl=>[sl.start_mins, sl.end_mins]).sort((a,b)=>a[0]-b[0]);
@@ -58129,6 +58129,15 @@ function App() {
     if(!postData.created_by_email) postData = {...postData, created_by_email: currentUser?.email||""};
     // Part-time day off: nothing can be added on that day for them.
     if(postData.assigned_to && postData.due_date && !postData.is_routine && sfOverlapBlocked(postData.assigned_to, postData.due_date, null, 0, null)) return;
+    if(postData.assigned_to && postData.due_date && !postData.due_time && !postData.is_routine) {
+      const _d=String(postData.due_date).slice(0,10), _dur=estimateDuration(postData);
+      const _role=(data.team.find(m=>m.email===postData.assigned_to)||{}).role;
+      let _busy=[]; try{ _busy=generateDailySchedule(data.posts, postData.assigned_to, _d, _role).filter(sl=>!sl.ghost).map(sl=>[sl.start_mins, sl.end_mins]).sort((a,b)=>a[0]-b[0]); }catch(_){}
+      let t=WORKING_START*60; if(_d===sfLocalDay()){ const n=new Date(); t=Math.max(t, Math.ceil((n.getHours()*60+n.getMinutes())/15)*15); }
+      for(const [a,b] of _busy){ if(t+_dur<=a) break; if(b>t) t=b; }
+      if(t+_dur<=DELAY_WINDOW.to*60){ const e=t+_dur; postData={...postData, due_time:`${String(Math.floor(e/60)).padStart(2,"0")}:${String(e%60).padStart(2,"0")}`}; }
+      else { alert(`${(data.team.find(m=>m.email===postData.assigned_to)||{}).name||"They"} have no free time left on ${_d}. Pick another day or person.`); return; }
+    }
     // No double booking: a task with a set time can't land on top of another task of the same person.
     if(postData.assigned_to && postData.due_date && postData.due_time && !postData.is_routine) {
       const clash = sfFindClash(data.posts, data.team, postData.assigned_to, String(postData.due_date).slice(0,10), postData.due_time, estimateDuration(postData));
