@@ -1050,6 +1050,8 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
         if(!h || typeof h!=="object" || !h.due_date || String(h.due_date).slice(0,10)!==date || h.by!==userEmail) return;
         let st = h.start_mins, en = h.end_mins;
         if(st==null || en==null) { const dur = Number(h.duration_mins)>0 ? Number(h.duration_mins) : 60; const dm = timeToMins(p.due_time); st = Math.max(WORKING_START*60, Math.min((dm==null?WORKING_START*60+dur:dm)-dur, WORKING_END*60-dur)); en = st+dur; }
+        // Finished EARLY on its own day: the block ends at the moment it was sent on (not the planned end).
+        if(h.at && String(h.date||"").slice(0,10)===date){ const _a=new Date(h.at); if(!isNaN(_a)){ const _am=_a.getHours()*60+_a.getMinutes(); if(_am>st && _am<en) en=Math.max(st+15,_am); } }
         // Delivered on a later day than it was due: that day's block stretches to where the delay froze (9 PM), since it stayed late all day.
         const _lateDelivery = h.date && String(h.date).slice(0,10) > String(h.due_date).slice(0,10) && en < DELAY_WINDOW.to*60;
         slots.push({post_id:p.id, start_mins:st, end_mins:en, start_time:minsToAmPm(st), end_time:minsToAmPm(en), duration_mins:en-st, completed_today:true, overdue:false, snapshot:true, stretch_to:_lateDelivery ? DELAY_WINDOW.to*60 : null});
@@ -60966,6 +60968,8 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       // People fields go out only when this move changed them — a screen that hasn't seen a handover yet
       // (e.g. the designer uploading a file) must not write the previous person back.
       ["assigned_to","design_assigned_to","content_assigned_to","assigned_to_extra"].forEach(k=>{ if((persistable[k]||null)===(post[k]||null)) delete persistable[k]; });
+      // Leaving Design/Content (e.g. sent to review): the work timer on it stops.
+      if(["design","content_creation"].includes(priorStage) && newStage!==priorStage){ try{ await pauseTimer(post.id); }catch(_){} }
       await ue("Post", post.id, {...persistable, stage:newStage});
       await ce("Comment",[{post_id:post.id,author_name:comment.author_name,type:"stage_change",content:comment.content}]);
       syncPostToTrello(post.id);
