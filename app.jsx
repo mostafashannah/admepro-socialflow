@@ -7731,7 +7731,9 @@ function PostDetail({post,project,projects=[],team,comments,onClose,onStageChang
   const handleHold = () => {
     if(post.stage==="on_hold"){ setResumeOpen(true); return; }
     // Remember when it was held, by whom it was being worked on and in which stage — used for the timeline block and for Resume.
-    const worker = post.stage==="design" ? (post.design_assigned_to||post.assigned_to) : post.stage==="content_creation" ? (post.content_assigned_to||post.assigned_to) : post.assigned_to;
+    // The worker is whoever ran the timer on it (newest entry), else the stage owner.
+    const _te=(window.__sfData?.timeEntries||[]).filter(t=>t.post_id===post.id).sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")))[0];
+    const worker = _te?.user_email || (post.stage==="design" ? (post.design_assigned_to||post.assigned_to) : post.stage==="content_creation" ? (post.content_assigned_to||post.assigned_to) : post.assigned_to);
     let cs={}; try{ cs = typeof post.coworker_since==="string" ? JSON.parse(post.coworker_since||"{}") : (post.coworker_since||{}); }catch(_){ cs={}; }
     cs._hold = {at:new Date().toISOString(), day:sfLocalDay(), stage:post.stage, worker, due_time:post.due_time||"", est:estimateDuration(post), by:currentUser?.email||""};
     onStageChange(post, "on_hold", {coworker_since: JSON.stringify(cs)});
