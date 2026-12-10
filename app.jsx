@@ -1356,7 +1356,7 @@ function sfDesignCredit(post, timeEntries, me, teamList) {
   const by = {}; (timeEntries||[]).forEach(t=>{ if(t && t.post_id===post.id && t.user_email) by[t.user_email]=(by[t.user_email]||0)+(Number(t.total_seconds)||0)+(t.status==="active"&&t.started_at?Math.max(0,(Date.now()-parseSqlUtc(t.started_at).getTime())/1000):0); });
   const team = teamList || [];
   const designer = e => { const m=team.find(x=>x.email===e); return m ? isDesignerRole(m.role) : false; };
-  const top = Object.entries(by).filter(([e,v])=>v>60 && designer(e)).sort((a,b)=>b[1]-a[1])[0];
+  const top = Object.entries(by).filter(([e,v])=>v>0 && designer(e)).sort((a,b)=>b[1]-a[1])[0];
   if (top) return top[0];
   if (me?.email && isDesignerRole(me.role)) return me.email;
   return post.assigned_to || post.design_assigned_to || "";
