@@ -61068,12 +61068,14 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       platforms: updatedPost.platforms,
       post_type: updatedPost.post_type,
       priority: updatedPost.priority,
-      assigned_to: updatedPost.assigned_to,
-      assigned_to_extra: updatedPost.assigned_to_extra||null,
-      // The stage owners — "Hand over" changes these; without saving them the
-      // new owner looked right until the next reload, then reverted.
-      content_assigned_to: updatedPost.content_assigned_to||null,
-      design_assigned_to: updatedPost.design_assigned_to||null,
+      // People fields are sent ONLY when this edit changed them, so a screen holding an old copy
+      // can't write the previous person back over a handover made elsewhere.
+      ...((()=>{ const _b=data.posts.find(p=>p.id===updatedPost.id)||{}; const o={};
+        if(_b.assigned_to!==updatedPost.assigned_to) o.assigned_to=updatedPost.assigned_to;
+        if((_b.assigned_to_extra||null)!==(updatedPost.assigned_to_extra||null)) o.assigned_to_extra=updatedPost.assigned_to_extra||null;
+        if((_b.content_assigned_to||null)!==(updatedPost.content_assigned_to||null)) o.content_assigned_to=updatedPost.content_assigned_to||null;
+        if((_b.design_assigned_to||null)!==(updatedPost.design_assigned_to||null)) o.design_assigned_to=updatedPost.design_assigned_to||null;
+        return o; })()),
       scheduled_date: updatedPost.scheduled_date||null,
       scheduled_time: updatedPost.scheduled_time||null,
       due_date: updatedPost.due_date||null,
