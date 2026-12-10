@@ -60562,6 +60562,8 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
   };
 
   const handleStageChange = async (post,newStage,overrides={}) => {
+    // Always work from the newest saved copy, so an open card holding an old copy can't undo a handover/reassign.
+    { const _latest=(data.posts||[]).find(p=>p.id===post?.id); if(_latest) post=_latest; }
     // Team-leader approval: when someone with a team leader pushes their OWN work to Review /
     // Design Review, it waits for the leader first. The timer + delay freeze at the push time.
     if(!overrides._leaderOk && (data.posts.find(p=>p.id===post.id)||post).leader_review_status==="pending") {
