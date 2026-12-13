@@ -21543,6 +21543,7 @@ function IntegErrorBadge({integ, logs, onUpdate}) {
 function ClientIntegrationsSubTab({client, integrations, integrationLogs, currentUser, onAdd, onUpdate, onDelete, onRetry}) {
   const [showWizard, setShowWizard] = useState(false);
   const [editIntegration, setEditIntegration] = useState(null);
+  const [reconnectMode, setReconnectMode] = useState(false);
   const [showTrello, setShowTrello] = useState(false);
   const [editTrello, setEditTrello] = useState(null);
   const isAdmin = currentUser?.role==="admin";
@@ -21596,6 +21597,7 @@ function ClientIntegrationsSubTab({client, integrations, integrationLogs, curren
                 <button onClick={()=>onUpdate({...integ, status: integ.status==="active"?"inactive":"active"})} disabled={!isAdmin} style={{padding:"5px 12px",borderRadius:99,fontSize:11,fontWeight:700,border:"1px solid var(--border)",background:"var(--surface2)",color:"var(--text2)",cursor:isAdmin?"pointer":"not-allowed",opacity:isAdmin?1:0.5}}>
                   {integ.status==="active"?"Disable":"Enable"}
                 </button>
+                {canEdit&&SF_OAUTH_START[integ.app_key]&&<button onClick={()=>{ if(sfOpenReconnect(integ.app_key)){ setEditIntegration(integ); setReconnectMode(true); setShowWizard(true); } }} title="Reconnect (sign in again)" style={{height:30,padding:"0 10px",borderRadius:8,border:"1px solid #3b82f655",background:"#3b82f614",color:"#3b82f6",fontWeight:700,fontSize:11.5,cursor:"pointer"}}>Reconnect</button>}
                 {canEdit&&(
                   <button onClick={()=>{ if(integ.app_key==="trello"){ setEditTrello(integ); setShowTrello(true); } else { setEditIntegration(integ); setShowWizard(true); } }} title="Edit" style={{width:30,height:30,borderRadius:8,border:"1px solid var(--border)",background:"var(--surface2)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}>
                     <Ico d={Icons.edit} size={13} stroke="var(--text2)"/>
@@ -21622,7 +21624,8 @@ function ClientIntegrationsSubTab({client, integrations, integrationLogs, curren
       {showWizard&&(
         <IntegrationWizard
           open
-          onClose={()=>{setShowWizard(false);setEditIntegration(null);}}
+          onClose={()=>{setShowWizard(false);setEditIntegration(null);setReconnectMode(false);}}
+          reconnect={reconnectMode}
           currentUser={currentUser}
           clients={[client]}
           existingIntegration={editIntegration}
@@ -33362,8 +33365,11 @@ function VarChips({onInsert}) {
 }
 
 // ── Integration Wizard ──
-function IntegrationWizard({open, onClose, onSave, existingIntegration, currentUser, clients=[]}) {
-  const [step, setStep] = useState(1);
+// Reconnect: the login page for apps that connect by signing in (opened straight from the click so popups aren't blocked).
+const SF_OAUTH_START = {instagram:"/meta-oauth-start.php", facebook:"/fb-oauth-start.php", linkedin:"/linkedin-oauth-start.php", tiktok:"/tiktok-oauth-start.php"};
+function sfOpenReconnect(appKey){ const u=SF_OAUTH_START[appKey]; if(!u) return false; const w=window.open(u+"?t="+Date.now(), appKey==="linkedin"?"linkedin_oauth":appKey==="tiktok"?"tiktok_oauth":"meta_oauth", "width=600,height=700"); if(!w){ alert("Popup blocked — please allow popups for this site."); return false; } return true; }
+function IntegrationWizard({open, onClose, onSave, existingIntegration, currentUser, clients=[], reconnect=false}) {
+  const [step, setStep] = useState(reconnect ? 2 : 1);
   const [webTest, setWebTest] = useState(null);
   const TOTAL_STEPS = 5;
 
@@ -34080,6 +34086,7 @@ function IntegrationWizard({open, onClose, onSave, existingIntegration, currentU
 function IntegrationsPage({integrations, integrationLogs, currentUser, clients=[], onAdd, onUpdate, onDelete, onRetry}) {
   const [showWizard, setShowWizard] = useState(false);
   const [editIntegration, setEditIntegration] = useState(null);
+  const [reconnectMode, setReconnectMode] = useState(false);
   const [selLogs, setSelLogs] = useState(null);
 
   const toggle = (integ) => onUpdate({...integ, status: integ.status==="active"?"inactive":"active"});
@@ -34190,6 +34197,7 @@ function IntegrationsPage({integrations, integrationLogs, currentUser, clients=[
                   {integ.status==="error"&&<button title="Retry" onClick={()=>onRetry(integ)} style={{padding:6,borderRadius:6,background:"#f59e0b22",border:"1px solid #f59e0b44",color:"#f59e0b"}}>
                     <Ico d={Icons.refresh} size={13} stroke="#f59e0b"/>
                   </button>}
+                  {SF_OAUTH_START[integ.app_key]&&<button title="Reconnect (sign in again)" onClick={()=>{ if(sfOpenReconnect(integ.app_key)){ setEditIntegration(integ); setReconnectMode(true); setShowWizard(true); } }} style={{padding:"4px 10px",borderRadius:6,border:"1px solid #3b82f655",background:"#3b82f614",color:"#3b82f6",fontWeight:700,fontSize:11.5,cursor:"pointer"}}>Reconnect</button>}
                   <button title="Edit" onClick={()=>{setEditIntegration(integ);setShowWizard(true);}} style={{padding:6,borderRadius:6,background:"var(--surface2)",border:"1px solid var(--border)",color:"var(--text2)"}}>
                     <Ico d={Icons.edit} size={13}/>
                   </button>
@@ -34229,7 +34237,8 @@ function IntegrationsPage({integrations, integrationLogs, currentUser, clients=[
       {showWizard&&(
         <IntegrationWizard
           open
-          onClose={()=>{setShowWizard(false);setEditIntegration(null);}}
+          onClose={()=>{setShowWizard(false);setEditIntegration(null);setReconnectMode(false);}}
+          reconnect={reconnectMode}
           currentUser={currentUser}
           clients={clients}
           existingIntegration={editIntegration}
