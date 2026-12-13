@@ -15884,8 +15884,8 @@ function ClientDetailPage({client,projects,posts,assets,onBack,onPostClick,onAdd
     <div style={{display:"flex",flexDirection:"column",gap:20,maxWidth:"100%"}} className="fade-in">
       {nbOn()&&<NbHeaderSlot><span style={{color:"#A6A6A6"}}>/</span><button onClick={onBack} style={{fontSize:15,fontWeight:700,color:"#000",whiteSpace:"nowrap"}}>{client.name}</button></NbHeaderSlot>}
       <div style={{display:"flex",alignItems:"center",gap:8}}>
-        <button onClick={onBack} style={{fontSize:13,fontWeight:700,color:"var(--text2)",display:"flex",alignItems:"center",gap:4,padding:"6px 12px 6px 8px",borderRadius:99,border:"1px solid var(--border)",background:"var(--surface)",cursor:"pointer"}}>
-          <Ico d={Icons.chevL} size={14}/> Back to Clients
+        <button onClick={onBack} style={{display:"flex",alignItems:"center",gap:6,fontSize:13,fontWeight:700,color:"var(--text2)",background:"none",border:"none",cursor:"pointer",width:"fit-content"}}>
+          <Ico d={Icons.chevL} size={15} stroke="var(--text2)"/> Back to Clients
         </button>
         <span style={{color:"var(--border2)"}}>/</span>
         <span style={{fontSize:13,fontWeight:700}}>{client.name}</span>
