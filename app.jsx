@@ -13903,7 +13903,9 @@ function ClientsPage({clients,projects,posts,onAdd,onSelect,currentUser,onToggle
                       const tip = ok?"Connected & working":recon?"Needs reconnect — open Integrations":bad?"Connected but last run failed — check Integrations":"Not connected";
                       const bg = ok?"#10b98114":recon?"#3b82f614":bad?"#f59e0b14":"transparent";
                       return (
-                        <span key={p} title={`${p}: ${tip}`} style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:9,fontWeight:700,letterSpacing:"0.06em",textTransform:"uppercase",color:col,background:bg,border:`1px solid ${ok?"#10b98155":recon?"#3b82f655":bad?"#f59e0b55":"var(--border2)"}`,borderRadius:6,padding:"2px 6px"}}>
+                        <span key={p} title={`${p}: ${tip}${recon&&SF_OAUTH_START[p]?" (click to reconnect)":""}`}
+                          onClick={recon&&SF_OAUTH_START[p]?(e=>{ e.stopPropagation(); const integ=ints[0]; if(integ && sfOpenReconnect(p)) window.dispatchEvent(new CustomEvent("sf-reconnect",{detail:integ})); }):undefined}
+                          style={{cursor:recon&&SF_OAUTH_START[p]?"pointer":undefined,display:"inline-flex",alignItems:"center",gap:4,fontSize:9,fontWeight:700,letterSpacing:"0.06em",textTransform:"uppercase",color:col,background:bg,border:`1px solid ${ok?"#10b98155":recon?"#3b82f655":bad?"#f59e0b55":"var(--border2)"}`,borderRadius:6,padding:"2px 6px"}}>
                           <span style={{width:6,height:6,borderRadius:"50%",background:ok?"#10b981":recon?"#3b82f6":bad?"#f59e0b":"var(--border2)"}}/>
                           {PLT_ICON[p]||p}
                         </span>
@@ -57609,6 +57611,8 @@ function App() {
   ];
   const [selectedPost,setSelectedPost] = useState(null);
   const [backPick,setBackPick] = useState(null);
+  const [reconInteg,setReconInteg] = useState(null);
+  React.useEffect(()=>{ const h=e=>setReconInteg(e.detail||null); window.addEventListener("sf-reconnect",h); return ()=>window.removeEventListener("sf-reconnect",h); },[]);
   // Set when a team member clicks a job-application mention notification —
   // opens a single read-only application (no salary fields, no editing)
   // even if they lack hr.manage_recruitment, without exposing the rest of
@@ -62922,6 +62926,9 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
 
     {/* Toast */}
     {toast&&<Toast message={toast} onDone={()=>setToast(null)}/>}
+    {reconInteg&&<IntegrationWizard open reconnect existingIntegration={reconInteg} currentUser={currentUser} clients={data.clients||[]}
+      onClose={()=>setReconInteg(null)}
+      onSave={async(d)=>{ await updateIntegration({...reconInteg, ...d, status:"active"}); setReconInteg(null); setToast(" Reconnected"); }}/>}
     {backPick&&<SfResumeModal post={backPick.post} team={data.team} toStageOverride={backPick.newStage} title={`Send back to ${STAGE_MAP[backPick.newStage]?.label||backPick.newStage}`} onCancel={()=>setBackPick(null)} onResume={(ov,toStage)=>{ const bp=backPick; setBackPick(null); handleStageChange(bp.post, toStage, ov); }}/>}
 
     {/* AI Chatbot — global floating bubble; hidden on home page where the full Pro workspace already shows */}
