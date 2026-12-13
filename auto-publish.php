@@ -327,7 +327,8 @@ foreach ($due as $post) {
     $runUpd->execute([
         ':now'    => $now->format('Y-m-d H:i:s'),
         ':status' => $ok ? 'success' : 'error',
-        ':msg'    => $ok ? "Published post {$post['id']}" : "Failed to publish post {$post['id']}",
+        // Keep the platform's own reason (e.g. "token expired") so the app can tell "needs reconnect" from other failures.
+        ':msg'    => $ok ? "Published post {$post['id']}" : mb_substr("Failed to publish post {$post['id']}: " . (is_string($resp['error']['message'] ?? null) ? $resp['error']['message'] : (is_string($resp['error'] ?? null) ? $resp['error'] : json_encode($resp))), 0, 480),
         ':errinc' => $ok ? 0 : 1,
         ':errzero' => $ok ? 0 : 1,   // same value, separate name: PDO with native prepares forbids reusing one named parameter
         ':iid'    => $integration['id'],
