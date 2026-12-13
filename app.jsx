@@ -5019,9 +5019,9 @@ function PChip({platform,xs,connected}) {
     }}>
       {PLT_ICON[platform]||platform}
       {connected!==undefined&&(
-        <span title={connected?"Connected":"Not connected"} style={{
+        <span title={connected==="reconnect"?"Needs reconnect":connected==="error"?"Connected but last run failed":connected?"Connected":"Not connected"} style={{
           position:"absolute",top:-3,right:-3,width:8,height:8,borderRadius:"50%",
-          background:connected?"#10b981":"#ef4444",border:"1.5px solid var(--surface)",
+          background:connected==="reconnect"?"#3b82f6":connected==="error"?"#f59e0b":connected?"#10b981":"#ef4444",border:"1.5px solid var(--surface)",
         }}/>
       )}
     </span>
@@ -15959,8 +15959,13 @@ function ClientDetailPage({client,projects,posts,assets,onBack,onPostClick,onAdd
         </div>
         <div className="nb-pchips" style={{display:"flex",gap:6,flexWrap:"wrap"}}>
           {normPlatforms([...(client.platforms||[]), ...((integrations||[]).some(i=>i.app_key==="website" && i.client_id===client.id) ? ["website"] : [])]).map(p=>{
-            const isConnected = (integrations||[]).some(i=>i.app_key===p && i.status==="active" && (i.client_id===client.id || !i.client_id));
-            return <PChip key={p} platform={p} connected={isConnected}/>;
+            const _mine = (integrations||[]).filter(i=>i.app_key===p && (i.client_id===client.id || !i.client_id));
+            const _act = _mine.filter(i=>i.status==="active");
+            const _auth = i => /token|expired|session|oauth|re-?connect|re-?auth|permission|authori[sz]|\b190\b/i.test(String(i.last_run_message||""));
+            const state = _act.some(i=>i.last_run_status!=="error") ? true
+              : (_act.some(i=>_auth(i)) || (_mine.length && !_act.length)) ? "reconnect"
+              : _act.length ? "error" : false;
+            return <PChip key={p} platform={p} connected={state}/>;
           })}
         </div>
       </div>
@@ -21515,10 +21520,12 @@ function IntegErrorBadge({integ, logs, onUpdate}) {
   const lastOk = Math.max(0, ...(logs||[]).filter(l=>l.status==="success").map(ts));
   const errs = (logs||[]).filter(l=>l.status==="error" && ts(l)>lastOk && !hidden.includes(l.id)).sort((a,b)=>ts(b)-ts(a));
   if(!errs.length) return null;
+  // Latest error is a login problem (expired / invalidated session, Meta code 190) → it needs a reconnect, not a fix.
+  const recon = /OAuthException|\b190\b|access token|session|expired|re-?auth|re-?connect/i.test(String(errs[0].error||""));
   const nice = (raw) => { try { const j = JSON.parse(raw); const e = j.error; return typeof e==="string" ? e : (e?.error_user_msg||e?.message||JSON.stringify(e||j)); } catch(_) { return String(raw||"Unknown error"); } };
   return (
     <div style={{position:"relative"}}>
-      <button type="button" onClick={()=>setOpen(o=>!o)} title="Show error details" style={{cursor:"pointer",padding:"2px 8px",borderRadius:99,background:"#ef444422",border:"1px solid #ef444444",fontSize:10,fontWeight:700,color:"#ef4444"}}>{errs.length} error{errs.length!==1?"s":""}</button>
+      <button type="button" onClick={()=>setOpen(o=>!o)} title={recon?"The login expired — press Reconnect":"Show error details"} style={{cursor:"pointer",padding:"2px 8px",borderRadius:99,background:recon?"#3b82f622":"#ef444422",border:recon?"1px solid #3b82f644":"1px solid #ef444444",fontSize:10,fontWeight:700,color:recon?"#3b82f6":"#ef4444"}}>{recon?"Needs reconnect":<>{errs.length} error{errs.length!==1?"s":""}</>}</button>
       {open&&(
         <div style={{position:"absolute",top:"130%",left:0,zIndex:30,width:380,maxWidth:"80vw",background:"var(--surface)",border:"1px solid var(--border2)",borderRadius:10,padding:12,boxShadow:"0 8px 28px var(--shadow)"}}>
           <p style={{fontSize:11,fontWeight:800,color:"var(--text2)",marginBottom:8}}>Error details</p>
