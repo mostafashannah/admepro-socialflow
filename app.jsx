@@ -13896,7 +13896,8 @@ function ClientsPage({clients,projects,posts,onAdd,onSelect,currentUser,onToggle
                       const ints = mine.filter(i=>i.app_key===p);
                       const ok = ints.some(i=>i.status==="active" && i.last_run_status!=="error");
                       // Needs reconnect (connection itself broken / expired) = blue; connected but its last run failed = amber.
-                      const recon = !ok && ints.length>0 && !ints.some(i=>i.status==="active");
+                      const _authErr = i => /token|expired|session|oauth|re-?connect|re-?auth|permission|authori[sz]|code\s*190|#190|invalid.*access/i.test(String(i.last_run_message||""));
+                      const recon = !ok && ints.length>0 && (!ints.some(i=>i.status==="active") || ints.some(i=>i.status==="active" && i.last_run_status==="error" && _authErr(i)));
                       const bad = !ok && !recon && ints.some(i=>i.status==="active");
                       const col = ok?"#10b981":recon?"#3b82f6":bad?"#f59e0b":"var(--text3)";
                       const tip = ok?"Connected & working":recon?"Needs reconnect — open Integrations":bad?"Connected but last run failed — check Integrations":"Not connected";
