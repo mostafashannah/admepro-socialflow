@@ -13895,12 +13895,15 @@ function ClientsPage({clients,projects,posts,onAdd,onSelect,currentUser,onToggle
                     return keys.map(p=>{
                       const ints = mine.filter(i=>i.app_key===p);
                       const ok = ints.some(i=>i.status==="active" && i.last_run_status!=="error");
-                      const bad = !ok && ints.some(i=>i.status==="active"||i.status==="error");
-                      const col = ok?"#10b981":bad?"#f59e0b":"var(--text3)";
-                      const tip = ok?"Connected & working":bad?"Connected but failing — check Integrations":"Not connected";
+                      // Needs reconnect (connection itself broken / expired) = blue; connected but its last run failed = amber.
+                      const recon = !ok && ints.length>0 && !ints.some(i=>i.status==="active");
+                      const bad = !ok && !recon && ints.some(i=>i.status==="active");
+                      const col = ok?"#10b981":recon?"#3b82f6":bad?"#f59e0b":"var(--text3)";
+                      const tip = ok?"Connected & working":recon?"Needs reconnect — open Integrations":bad?"Connected but last run failed — check Integrations":"Not connected";
+                      const bg = ok?"#10b98114":recon?"#3b82f614":bad?"#f59e0b14":"transparent";
                       return (
-                        <span key={p} title={`${p}: ${tip}`} style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:9,fontWeight:700,letterSpacing:"0.06em",textTransform:"uppercase",color:ok||bad?col:"var(--text3)",background:ok?"#10b98114":bad?"#f59e0b14":"var(--surface)",border:`1px solid ${ok?"#10b98155":bad?"#f59e0b55":"var(--border2)"}`,borderRadius:6,padding:"2px 6px"}}>
-                          <span style={{width:6,height:6,borderRadius:"50%",background:ok?"#10b981":bad?"#f59e0b":"var(--border2)"}}/>
+                        <span key={p} title={`${p}: ${tip}`} style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:9,fontWeight:700,letterSpacing:"0.06em",textTransform:"uppercase",color:col,background:bg,border:`1px solid ${ok?"#10b98155":recon?"#3b82f655":bad?"#f59e0b55":"var(--border2)"}`,borderRadius:6,padding:"2px 6px"}}>
+                          <span style={{width:6,height:6,borderRadius:"50%",background:ok?"#10b981":recon?"#3b82f6":bad?"#f59e0b":"var(--border2)"}}/>
                           {PLT_ICON[p]||p}
                         </span>
                       );
