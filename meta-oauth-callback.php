@@ -144,11 +144,12 @@ $longToken = $longResp['access_token'] ?? $shortToken;
 // short-lived token, before giving up.
 if ($err) {
     $err0 = $err;
-    foreach ([['https://graph.instagram.com/me', $longToken], ['https://graph.instagram.com/me', $shortToken]] as [$__u, $__t]) {
-        [$meResp, $err] = ig_get($__u . '?' . http_build_query(['fields' => 'id,user_id,username,account_type', 'access_token' => $__t]));
+    foreach ([['https://graph.instagram.com/me', $longToken, 'id,user_id,username,account_type'], ['https://graph.instagram.com/me', $shortToken, 'id,user_id,username,account_type'],
+              ['https://graph.instagram.com/me', $longToken, 'id,username'], ['https://graph.instagram.com/' . rawurlencode((string)$igUserId), $longToken, 'id,username']] as [$__u, $__t, $__f]) {
+        [$meResp, $err] = ig_get($__u . '?' . http_build_query(['fields' => $__f, 'access_token' => $__t]));
         if (!$err) { if ($__t === $shortToken) $longToken = $shortToken; break; }
     }
-    if ($err) finish(false, ['error' => 'Could not fetch Instagram account info: ' . $err0 . ' — make sure this is an Instagram Business or Creator account.']);
+    if ($err) finish(false, ['error' => 'Could not fetch Instagram account info: ' . $err0 . ' — Instagram accepted the login but will not share the account — if the Meta app is not live, add this Instagram account as an Instagram Tester (Meta developer dashboard → App roles) and accept the invite in Instagram.']);
 }
 
 $accountId = $meResp['id'] ?? $igUserId;
