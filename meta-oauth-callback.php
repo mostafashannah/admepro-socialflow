@@ -12,7 +12,9 @@
 require_once __DIR__ . '/config.php';
 
 function redact_secrets($str) {
-    return preg_replace('/((?:client_secret|access_token)=)[^&"\s]+/', '$1[REDACTED]', (string)$str);
+    $str = preg_replace('/((?:client_secret|access_token)=)[^&"\s]+/', '$1[REDACTED]', (string)$str);
+    // also tokens inside JSON replies, e.g. "access_token": "IGAA..."
+    return preg_replace('/("(?:access_token|client_secret|refresh_token)"\s*:\s*")[^"]+/', '$1[REDACTED]', $str);
 }
 
 function ig_post($url, $fields) {
