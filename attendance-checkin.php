@@ -24,6 +24,16 @@ $ip = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? 
 $ip = trim(explode(',', $ip)[0]);
 $in = $_SERVER['REQUEST_METHOD'] === 'POST' ? (json_decode(file_get_contents('php://input'), true) ?: []) : [];
 $act = $in['action'] ?? 'status';
+// Office computer by ACCOUNT: whenever the set account (e.g. Eyad on the office iMac) uses SocialFlow from a Mac desktop
+// browser, its current IP is learned as the office IP — so a provider/network change is picked up automatically.
+// Set with: INSERT INTO sf_attendance_cfg (k,v) VALUES ('anchor_email','<email>') ON DUPLICATE KEY UPDATE v=VALUES(v)
+try {
+    $__ae = strtolower(trim((string)cfg($pdo, 'anchor_email', '')));
+    $__ua = (string)($_SERVER['HTTP_USER_AGENT'] ?? '');
+    if ($__ae !== '' && $__ae === $email && $ip !== '' && stripos($__ua, 'Macintosh') !== false && !preg_match('/iPhone|iPad|Mobile/i', $__ua)) {
+        $pdo->prepare("INSERT INTO sf_office_ips (ip, source) VALUES (?, 'anchor') ON DUPLICATE KEY UPDATE last_seen = CURRENT_TIMESTAMP")->execute([$ip]);
+    }
+} catch (Throwable $e) {}
 
 // ── office computer (Eyad's iMac) and admin settings ──
 if ($act === 'anchor') {
