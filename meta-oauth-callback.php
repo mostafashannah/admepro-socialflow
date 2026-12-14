@@ -140,8 +140,15 @@ $longToken = $longResp['access_token'] ?? $shortToken;
     'fields'       => 'id,user_id,username,account_type',
     'access_token' => $longToken,
 ]));
+// The pinned API version can be retired by Meta ("Unsupported request"); retry without a version, then with the
+// short-lived token, before giving up.
 if ($err) {
-    finish(false, ['error' => 'Could not fetch Instagram account info: ' . $err]);
+    $err0 = $err;
+    foreach ([['https://graph.instagram.com/me', $longToken], ['https://graph.instagram.com/me', $shortToken]] as [$__u, $__t]) {
+        [$meResp, $err] = ig_get($__u . '?' . http_build_query(['fields' => 'id,user_id,username,account_type', 'access_token' => $__t]));
+        if (!$err) { if ($__t === $shortToken) $longToken = $shortToken; break; }
+    }
+    if ($err) finish(false, ['error' => 'Could not fetch Instagram account info: ' . $err0 . ' — make sure this is an Instagram Business or Creator account.']);
 }
 
 $accountId = $meResp['id'] ?? $igUserId;
