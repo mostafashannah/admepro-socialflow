@@ -112,7 +112,9 @@ $redirectUri = $origin . '/meta-oauth-callback.php';
     'code'          => $code,
 ]);
 if ($err || empty($tokenResp['access_token'])) {
-    finish(false, ['error' => 'Token exchange failed: ' . ($err ?: 'no access_token in response')]);
+    // Show Instagram's own reason (e.g. code already used, redirect mismatch, account not allowed) instead of a generic line.
+    $igWhy = is_array($tokenResp) ? ($tokenResp['error_message'] ?? ($tokenResp['error']['message'] ?? ($tokenResp['error_description'] ?? ''))) : '';
+    finish(false, ['error' => 'Token exchange failed: ' . ($err ?: ($igWhy !== '' ? $igWhy : 'no access_token in response'))]);
 }
 $shortToken = $tokenResp['access_token'];
 $igUserId   = $tokenResp['user_id'] ?? '';
