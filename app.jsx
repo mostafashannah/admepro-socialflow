@@ -58521,6 +58521,15 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
   const toggleHideClient = async (id, currentStatus) => {
     const cl = data.clients.find(c=>c.id===id);
     const newStatus = currentStatus==="hidden" ? "active" : "hidden";
+    if(newStatus==="hidden"){
+      // Archiving: nothing of theirs may go out — every scheduled post goes On Hold and every integration is disabled.
+      const _sched=(data.posts||[]).filter(p=>p.client_id===id && p.stage==="scheduled");
+      const _ints=(data.integrations||[]).filter(i=>i.client_id===id && i.status==="active");
+      if(!confirm(`Archive ${cl?.name||"this client"}?\n\n• ${_sched.length} scheduled post(s) will be put On Hold (they will NOT be published)\n• ${_ints.length} integration(s) will be disabled\n\nRestoring the client later does not turn these back on — re-enable them yourself.`)) return;
+      for(const p of _sched){ await ue("Post", p.id, {stage:"on_hold"}).catch(()=>{}); }
+      if(_sched.length) setData(d=>({...d, posts:d.posts.map(p=>_sched.some(x=>x.id===p.id)?{...p,stage:"on_hold"}:p)}));
+      for(const i of _ints){ try{ await updateIntegration({...i, status:"inactive"}); }catch(_){} }
+    }
     setData(d=>({...d, clients:d.clients.map(c=>c.id===id?{...c,status:newStatus}:c)}));
     await ue("Client", id, {status:newStatus}).catch(()=>{});
     logActivity(newStatus==="hidden"?"Client Hidden":"Client Restored","clients",cl?.name||id,"success","",currentUser?.email||"admin");
