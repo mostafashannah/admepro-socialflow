@@ -107,15 +107,58 @@ function ig_create_container($v, $ig_user_id, $access_token, $media_url, $captio
 // a parent container of media_type=CAROUSEL references all the child ids
 // and carries the actual caption; that parent is what actually gets
 // polled and published, same as a normal single-image post.
+// Instagram only takes JPEG photos. For a PNG/WebP/HEIC file in our own storage, make a JPEG copy next to it
+// (once; reused afterwards) and return its public URL. Anything else is returned unchanged.
+function ig_jpeg_url($url) {
+    $path = (string)parse_url((string)$url, PHP_URL_PATH);
+    if (!preg_match('/\.(png|webp|heic|heif|gif|bmp|tiff?)$/i', $path) || !defined('STORAGE_ROOT') || !function_exists('imagecreatefromstring')) return $url;
+    if (!preg_match('#^/?storage/public/([^?]+)$#', $path, $m)) return $url;
+    $root = realpath(STORAGE_ROOT); $src = realpath(STORAGE_ROOT . '/' . urldecode($m[1]));
+    if (!$root || !$src || strpos($src, $root) !== 0 || !is_file($src)) return $url;
+    $dst = preg_replace('/\.[a-z0-9]+$/i', '', $src) . '.ig.jpg';
+    if (!is_file($dst)) {
+        $img = @imagecreatefromstring((string)file_get_contents($src)); if (!$img) return $url;
+        $w = imagesx($img); $h = imagesy($img);
+        $bg = imagecreatetruecolor($w, $h); imagefill($bg, 0, 0, imagecolorallocate($bg, 255, 255, 255)); imagecopy($bg, $img, 0, 0, 0, 0, $w, $h);
+        imagejpeg($bg, $dst, 92); imagedestroy($img); imagedestroy($bg);
+        if (!is_file($dst)) return $url;
+    }
+    $relDst = substr($dst, strlen($root) + 1);
+    $u = parse_url((string)$url);
+    return ($u['scheme'] ?? 'https') . '://' . ($u['host'] ?? '') . '/storage/public/' . str_replace('%2F', '/', rawurlencode($relDst));
+}
 function ig_publish_carousel($v, $ig_user_id, $access_token, $caption, $image_urls) {
     $image_urls = array_slice($image_urls, 0, 10); // Instagram's own carousel limit
     $children = [];
+    $videoKids = [];
     foreach ($image_urls as $url) {
-        [$code, $resp] = ig_create_container($v, $ig_user_id, $access_token, $url, null, null, null, true);
+        // A video slide must be sent as a VIDEO (video_url) — sending it as image_url makes Instagram reject the
+        // whole carousel with "The image format is not supported".
+        $isVideo = (bool)preg_match('/\.(mp4|mov|m4v)$/i', (string)parse_url((string)$url, PHP_URL_PATH));
+        if ($isVideo) {
+            [$code, $resp] = meta_curl("https://graph.instagram.com/{$v}/{$ig_user_id}/media",
+                ['video_url' => $url, 'media_type' => 'VIDEO', 'is_carousel_item' => 'true', 'access_token' => $access_token], 120);
+        } else {
+            [$code, $resp] = ig_create_container($v, $ig_user_id, $access_token, ig_jpeg_url($url), null, null, null, true);
+        }
         if ($code !== 200 || empty($resp['id'])) {
             return [$code ?: 502, ['error' => 'Failed to create carousel slide container', 'detail' => $resp]];
         }
         $children[] = $resp['id'];
+        if ($isVideo) $videoKids[] = $resp['id'];
+    }
+    // Video slides take time to process — wait until each is FINISHED before building the carousel (up to ~4 min).
+    foreach ($videoKids as $kid) {
+        $kid_ep = "https://graph.instagram.com/{$v}/{$kid}?" . http_build_query(['fields' => 'status_code,status', 'access_token' => $access_token]);
+        $done = false;
+        for ($i = 0; $i < 48; $i++) {
+            sleep(5);
+            [, $kr] = meta_curl_get($kid_ep);
+            $ks = $kr['status_code'] ?? null;
+            if ($ks === 'FINISHED') { $done = true; break; }
+            if ($ks === 'ERROR') return [502, ['error' => 'Instagram failed to process a video slide', 'detail' => $kr]];
+        }
+        if (!$done) return [504, ['error' => 'A video slide was still processing on Instagram — try publishing again in a few minutes']];
     }
 
     $container_ep = "https://graph.instagram.com/{$v}/{$ig_user_id}/media";
@@ -132,7 +175,7 @@ function ig_publish_carousel($v, $ig_user_id, $access_token, $caption, $image_ur
     $status_ep = "https://graph.instagram.com/{$v}/{$resp['id']}?" . http_build_query([
         'fields' => 'status_code,status', 'access_token' => $access_token,
     ]);
-    for ($i = 0; $i < 12; $i++) {
+    for ($i = 0; $i < ($videoKids ? 40 : 12); $i++) {
         usleep(($i === 0 ? 500 : 1500) * 1000);
         [, $statusResp] = meta_curl_get($status_ep);
         $status = $statusResp['status_code'] ?? null;
