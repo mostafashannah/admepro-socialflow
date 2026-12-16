@@ -39478,6 +39478,7 @@ function MySalaryCareer({member}){
   })(); return ()=>{live=false;}; },[member.id]);
   if(st.loading) return <div style={{padding:40,display:"flex",justifyContent:"center"}}><Spinner size={28}/></div>;
   const paidBy={}; st.payments.forEach(p=>{ paidBy[p.expense_id]=(paidBy[p.expense_id]||0)+Number(p.amount||0); });
+  const paidOn={}; st.payments.forEach(p=>{ const d=String(p.date||p.created_at||"").slice(0,10); if(d && (!paidOn[p.expense_id]||d>paidOn[p.expense_id])) paidOn[p.expense_id]=d; }); // actual transfer date
   const rows=st.salary.map(e=>{ const total=Number(e.outstanding_total_payable??e.amount??0); const paid=e.outstanding_kind==="team_member"?Math.min(paidBy[e.id]||0,total):total; return {...e,total,paid,left:Math.max(0,total-paid)}; });
   const totalPaid=rows.reduce((a,r)=>a+r.paid,0), owed=rows.reduce((a,r)=>a+r.left,0);
   const yr=new Date().getFullYear(); const paidYear=rows.filter(r=>String(r.date||"").startsWith(String(yr))).reduce((a,r)=>a+r.paid,0);
@@ -39504,7 +39505,8 @@ function MySalaryCareer({member}){
         <div style={card}>{head("Salary payments")}
           {rows.length===0?<p style={{padding:20,color:"var(--text3)",fontSize:13}}>No salary payments recorded yet.</p>:rows.map((r,i)=>(
             <div key={r.id} style={{padding:"12px 18px",borderTop:i?"1px solid var(--border)":"none",display:"flex",alignItems:"center",gap:12}}>
-              <div style={{flex:1,minWidth:0}}><p style={{fontWeight:600,fontSize:14}}>{r.salary_month?mon(r.salary_month):(r.description||"Salary")}</p><p style={{fontSize:12,color:"var(--text3)"}}>{r.date?new Date(r.date).toLocaleDateString("en-US",{day:"numeric",month:"short",year:"numeric"}):""}{r.left>0?` · ${money(r.paid)} of ${money(r.total)} transferred`:""}</p></div>
+              <div style={{flex:1,minWidth:0}}><p style={{fontWeight:600,fontSize:14}}>{r.salary_month?mon(r.salary_month):(r.description||"Salary")}</p><p style={{fontSize:12,color:"var(--text3)"}}>{(()=>{ const f=d=>new Date(String(d).slice(0,10)+"T00:00:00").toLocaleDateString("en-US",{day:"numeric",month:"short",year:"numeric"});
+                const pd=paidOn[r.id]; return r.date ? (pd && pd!==String(r.date).slice(0,10) ? `Payroll ${f(r.date)} · Paid ${f(pd)}` : (pd?`Paid ${f(pd)}`:`Payroll ${f(r.date)}`)) : (pd?`Paid ${f(pd)}`:""); })()}{r.left>0?` · ${money(r.paid)} of ${money(r.total)} transferred`:""}</p></div>
               <Badge label={r.left<=0?"Paid":r.paid>0?"Partly paid":"Owed"} color={r.left<=0?"#10b981":r.paid>0?"#f59e0b":"#ef4444"} xs/>
               <b style={{fontSize:14,whiteSpace:"nowrap"}}>{money(r.total)}</b></div>))}
         </div>
