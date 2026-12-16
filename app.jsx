@@ -39490,11 +39490,12 @@ function MySalaryCareer({member}){
   return (
     <div style={{display:"flex",flexDirection:"column",gap:20}} className="fade-in">
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",border:"1px solid var(--border)",borderRadius:12,overflow:"hidden"}}>
-        {[["Monthly salary",(()=>{ // still on probation (start date + probation months, incl. extensions) → the probation salary applies
+        {[...(()=>{ // on probation (start date + probation months, incl. extensions) → show the probation salary as its own field
             const ps=Number(member.probation_salary)||0, pm=Number(member.probation_months)||0;
             const sd=member.start_date||(member.created_at?String(member.created_at).slice(0,10):null);
-            if(ps>0 && pm>0 && sd){ const end=new Date(String(sd).slice(0,10)+"T00:00:00"); end.setMonth(end.getMonth()+pm); if(new Date()<end) return money(ps)+" (probation)"; }
-            return member.salary?money(member.salary):"—"; })()],[`Paid in ${yr}`,money(paidYear)],["Paid all time",money(totalPaid)],["Still owed to you",money(owed)]].map(([l,v],i)=>(
+            if(ps>0 && pm>0 && sd){ const end=new Date(String(sd).slice(0,10)+"T00:00:00"); end.setMonth(end.getMonth()+pm);
+              if(new Date()<end) return [[`Probation salary · until ${end.toLocaleDateString("en-US",{day:"numeric",month:"short",year:"numeric"})}`,money(ps)]]; }
+            return []; })(), ["Monthly salary"+((Number(member.probation_salary)||0)>0?" (after probation)":""),member.salary?money(member.salary):"—"],[`Paid in ${yr}`,money(paidYear)],["Paid all time",money(totalPaid)],["Still owed to you",money(owed)]].map(([l,v],i)=>(
           <div key={l} style={{padding:"16px 20px",borderLeft:i?"1px solid var(--border)":"none"}}><p style={{fontSize:13,color:"var(--text3)",fontWeight:500}}>{l}</p><p style={{fontSize:26,fontWeight:700,letterSpacing:"-0.02em",marginTop:6,color:l==="Still owed to you"&&owed>0?"#E11900":"var(--text)"}}>{v}</p></div>))}
       </div>
       {pending.length>0&&<div style={card}>{head("Being prepared")}{pending.map((r,i)=>(
