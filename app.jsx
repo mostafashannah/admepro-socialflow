@@ -23529,6 +23529,7 @@ function TeamMemberHistoryTab({member, team=[], canEdit, currentUser, onUpdateTe
   const [showAdd, setShowAdd] = useState(false);
   const [emailingId, setEmailingId] = useState(null);
   const [emailedIds, setEmailedIds] = useState(new Set());
+  const [emailLog, setEmailLog] = useState([]); // this member's sent emails (email_logs), to show "Email sent on …" per event
   const [showFormPreview, setShowFormPreview] = useState(false);
   const blankForm = () => ({event_type:"salary_raise", title:"", previous_value:member.salary?String(member.salary):"", new_value:"", amount:"", deduction_mode:"fixed", deduction_days:"", promo_salary:"", ext_months:"1", ext_salary_mode:"same", ext_salary:"", effective_date:new Date().toISOString().slice(0,10), notes:""});
   const [form, setForm] = useState(blankForm);
@@ -23540,6 +23541,7 @@ function TeamMemberHistoryTab({member, team=[], canEdit, currentUser, onUpdateTe
       setEvents(res.entities||[]);
       setLoading(false);
     }).catch(()=>setLoading(false));
+    if(member.email) qe("EmailLog", {to: member.email}, "-sent_at", 300).then(r=>setEmailLog(r.entities||[])).catch(()=>{});
   };
   useEffect(()=>{ load(); },[member.id]);
 
@@ -23672,7 +23674,7 @@ function TeamMemberHistoryTab({member, team=[], canEdit, currentUser, onUpdateTe
       if(e.event_type==="terminate") { try { absence = await computeFirst3MonthsAbsence(member, e.effective_date); } catch(_){} }
       const html = EMAIL_TEMPLATES.careerEvent(member.name, e.event_type==="terminate" ? {...e, payrollMember: member, salaryRaises: events.filter(ev=>ev.event_type==="salary_raise"), extEvents: events.filter(ev=>ev.event_type==="extend_probation"), payrollContact, absence} : e.event_type==="extend_probation" ? {...e, probationSalary: Number(e.amount)>0 ? Number(e.amount) : Number(member.probation_salary)||0} : e);
       const ok = await sendEmail(member.email, subject, html);
-      if(ok) setEmailedIds(s=>new Set([...s, e.id]));
+      if(ok){ setEmailedIds(s=>new Set([...s, e.id])); setEmailLog(l=>[{to:member.email, subject, status:"sent", sent_at:new Date().toISOString()}, ...l]); }
       else alert("Email failed to send.");
 
       // Termination is significant enough to also loop in the member's
@@ -23737,6 +23739,14 @@ function TeamMemberHistoryTab({member, team=[], canEdit, currentUser, onUpdateTe
                     {e.amount!=null&&e.amount!==""&&<p style={{fontSize:12,color:"var(--text2)",marginTop:4}}>Amount: <strong style={{color:"var(--text)"}}>EGP {Number(e.amount).toLocaleString()}</strong></p>}
                     {e.notes&&<p style={{fontSize:12,color:"var(--text3)",marginTop:4,lineHeight:1.5}}>{e.notes}</p>}
                     <p style={{fontSize:11,color:"var(--text3)",marginTop:4}}>{e.effective_date?fmtDate(e.effective_date):""}{e.recorded_by?` · Recorded by ${e.recorded_by}`:""}</p>
+                    {(()=>{ // Email record for this event: matched by its subject in the email log, sent after the event was recorded
+                      const key = ({salary_raise:"salary has been updated", promotion:"promotion", bonus:"received a bonus", commission:"earned a commission", deduction:"Salary deduction", warning:"Formal notice", demotion:"role change", extend_probation:"probation period has been extended"})[e.event_type] || (e.title||"");
+                      const after = new Date(String(e.created_date||e.created_at||e.effective_date||"1970-01-01").replace(" ","T")).getTime()-60000;
+                      const hits = (emailLog||[]).filter(l=>key && String(l.subject||"").toLowerCase().includes(String(key).toLowerCase()) && new Date(String(l.sent_at||"").replace(" ","T")).getTime()>=after);
+                      const okHit = hits.find(l=>l.status==="sent"); const bad = !okHit && hits[0];
+                      return <p style={{fontSize:11,fontWeight:700,marginTop:3,color:okHit?"#05944F":bad?"#E11900":"var(--text3)"}}>
+                        {okHit?`✉ Email sent ${fmtDate(okHit.sent_at)} ${new Date(String(okHit.sent_at).replace(" ","T")).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}${hits.filter(l=>l.status==="sent").length>1?` (${hits.filter(l=>l.status==="sent").length}×)`:""}`:bad?`✉ Email failed ${fmtDate(bad.sent_at)}`:"✉ No email sent yet"}
+                      </p>; })()}
                   </div>
                 </div>
               );
