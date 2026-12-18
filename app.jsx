@@ -1331,6 +1331,12 @@ function sfContentCredit(post, timeEntries, me, teamList) {
   return post.content_assigned_to || post.assigned_to || "";
 }
 // Is this member off on this day? part-time day off, or approved vacation / personal leave / company day off (WFH is NOT off).
+// Small cached thumbnail (thumb.php) for files in our own storage; anything else is returned unchanged.
+function sfThumb(url, w=480){ try{ const u=new URL(String(url||""), window.location.origin); if(u.origin===window.location.origin && u.pathname.startsWith("/storage/public/")) return `/thumb.php?w=${w}&u=${encodeURIComponent(u.pathname)}`; }catch(_){} return url; }
+// Video tile: shows a still frame from thumb.php; if the server can't make one, falls back to the video itself.
+function SfVidThumb({src, style}){ const [fail,setFail]=React.useState(false); const t=sfThumb(src,480);
+  if(fail || t===src) return <video src={src+"#t=0.1"} muted playsInline preload="metadata" style={style}/>;
+  return <img src={t} loading="lazy" decoding="async" onError={()=>setFail(true)} style={style} alt=""/>; }
 function sfMemberOff(m, date){
   if(!m||!date) return null; const day=String(date).slice(0,10);
   const lr=(window.__sfData?.leaveRequests||[]).find(r=>r.status==="approved" && r.type!=="wfh" && (r.is_company_wide || r.team_member_id===m.id) && String(r.start_date||"").slice(0,10)<=day && String(r.end_date||r.start_date||"").slice(0,10)>=day);
@@ -6806,10 +6812,10 @@ function DesignAssetGrid({post, onStageChange, onView, onRemove, onForward, canF
                 <span style={{position:"absolute",top:3,left:3,minWidth:18,height:18,padding:"0 4px",borderRadius:9,background:"rgba(0,0,0,0.65)",color:"#fff",fontSize:10,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",zIndex:1}}>{i+1}</span>
               )}
               {isImage?
-                <img src={asset.url||asset.data} onClick={()=>onView&&onView({url:asset.url||asset.data, name:asset.name})} style={{width:"100%",height:"100%",objectFit:"cover",cursor:onView?"zoom-in":"default"}} alt={asset.name}/>
+                <img src={sfThumb(asset.url||asset.data)} loading="lazy" decoding="async" onError={e=>{ const o=asset.url||asset.data; if(e.currentTarget.src.indexOf("/thumb.php")>-1) e.currentTarget.src=o; }} onClick={()=>onView&&onView({url:asset.url||asset.data, name:asset.name})} style={{width:"100%",height:"100%",objectFit:"cover",cursor:onView?"zoom-in":"default"}} alt={asset.name}/>
               :isVideo?
                 <div onClick={()=>onView&&onView({url:asset.url||asset.data, name:asset.name})} style={{position:"relative",width:"100%",height:"100%",cursor:onView?"pointer":"default"}}>
-                  <video src={(asset.url||asset.data)+"#t=0.1"} muted playsInline preload="metadata" style={{width:"100%",height:"100%",objectFit:"cover",pointerEvents:"none"}}/>
+                  <SfVidThumb src={asset.url||asset.data} style={{width:"100%",height:"100%",objectFit:"cover",pointerEvents:"none"}}/>
                   <div style={{position:"absolute",inset:0,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(0,0,0,0.15)"}}><div style={{width:34,height:34,borderRadius:"50%",background:"rgba(0,0,0,0.55)",display:"flex",alignItems:"center",justifyContent:"center"}}><Ico d={Icons.play} size={14} stroke="#fff"/></div></div>
                 </div>
               :asset.type==="link"?<a href={asset.url} target="_blank" rel="noreferrer" style={{textAlign:"center",padding:8,textDecoration:"none",display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
