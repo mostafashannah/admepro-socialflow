@@ -62271,6 +62271,11 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
                       return pg==="tasks"?(acct||hp("clients.manage")):(pg==="clients"||pg==="projects")?hp("clients.manage"):pg==="leads"?hp("crm.leads"):["invoices","subscriptions","finance"].includes(pg)?hp("finance.full"):adm; }}/>;
                     return <button onClick={click} style={{height:40,padding:"0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14,whiteSpace:"nowrap",margin:"0 6px"}}>{cfg?cfg[0]:"+ New post"}</button>; })()}
                 </>}
+                {isMobile&&nbOn()&&(()=>{ // phone: the page's main "add" button (it's hidden in the new design and only shown in the desktop header)
+                  const MOB={clients:"New Client",projects:"New Project",leads:"Add Lead",growth:"Add Lead",subscriptions:"New Subscription",invoices:"New Invoice",finance:"Add Transaction",templates:"New Template"};
+                  const lbl=MOB[page]; if(!lbl) return null;
+                  return <button aria-label={"Mobile "+lbl} title={lbl} onClick={()=>{ const el=document.querySelector(`[aria-label="${lbl}"]`); if(el) el.click(); }}
+                    style={{width:40,height:40,borderRadius:"50%",background:"#000",color:"#fff",fontSize:22,fontWeight:500,lineHeight:"40px",flexShrink:0}}>+</button>; })()}
                 {/* Notifications dropdown */}
                 <NotifBell notifications={data.notifications} currentUser={currentUser} onNavigate={setPage} circle={isMobile}/>
               </div>
