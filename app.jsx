@@ -46765,7 +46765,10 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
             </div>
           </div>
           {[...timelineMembers.filter(m=>!(collapsedRows||{})[m.email]), ...timelineMembers.filter(m=>!!(collapsedRows||{})[m.email])].map(member=>{ // stacked (collapsed) people sink to the bottom, above the AI agents
-            const memberSlots = generateDailySchedule(posts, member.email, dateStr, member.role, true).map(slot=>{
+            const _dayOff = sfMemberOff(member, dateStr);
+            const memberSlots = generateDailySchedule(posts, member.email, dateStr, member.role, true)
+              .filter(sl=>!_dayOff || sl.completed_today || sl.snapshot) // day off: no open/late tasks on the lane (only work actually done that day)
+              .map(slot=>{
               const ov = (scheduleOverrides||[]).find(o=>o.post_id===slot.post_id && o.user_email===member.email && o.date===dateStr);
               if(!ov) return slot;
               const dur = slot.end_mins - slot.start_mins;
