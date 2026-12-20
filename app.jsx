@@ -60874,16 +60874,16 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       // returned, even though it's genuinely active work again now. Gets
       // re-stamped fresh the next time it actually leaves the stage for
       // real (see the condition just above each of these).
-      content_completed_at: (priorStage==="content_creation" && newStage!=="content_creation") ? (overrides.completed_at||new Date().toISOString()) : (newStage==="content_creation" ? null : post.content_completed_at),
-      design_completed_at: (priorStage==="design" && newStage!=="design") ? (overrides.completed_at||new Date().toISOString()) : (newStage==="design" ? null : post.design_completed_at),
+      content_completed_at: (priorStage==="content_creation" && newStage!=="content_creation" && newStage!=="on_hold") ? (overrides.completed_at||new Date().toISOString()) : (newStage==="content_creation" ? null : post.content_completed_at),
+      design_completed_at: (priorStage==="design" && newStage!=="design" && newStage!=="on_hold") ? (overrides.completed_at||new Date().toISOString()) : (newStage==="design" ? null : post.design_completed_at),
       // Accumulates EVERY distinct day this task was actually finished —
       // unlike the single _completed_at timestamp above (which gets
       // overwritten/cleared each time the task cycles through the stage
       // again), this never gets cleared, so a task finished yesterday, sent
       // back, and finished again today shows as completed work on BOTH
       // days on the Timeline (see generateDailySchedule), not just today.
-      content_completed_dates: (priorStage==="content_creation" && newStage!=="content_creation") ? appendCompletedDate(post.content_completed_dates, post, sfContentCredit(post, data?.timeEntries, currentUser, data?.team), overrides.completed_at) : post.content_completed_dates,
-      design_completed_dates: (priorStage==="design" && newStage!=="design") ? appendCompletedDate(post.design_completed_dates, post, sfDesignCredit(post, data?.timeEntries, currentUser, data?.team), overrides.completed_at) : post.design_completed_dates,
+      content_completed_dates: (priorStage==="content_creation" && newStage!=="content_creation" && newStage!=="on_hold") ? appendCompletedDate(post.content_completed_dates, post, sfContentCredit(post, data?.timeEntries, currentUser, data?.team), overrides.completed_at) : post.content_completed_dates,
+      design_completed_dates: (priorStage==="design" && newStage!=="design" && newStage!=="on_hold") ? appendCompletedDate(post.design_completed_dates, post, sfDesignCredit(post, data?.timeEntries, currentUser, data?.team), overrides.completed_at) : post.design_completed_dates,
       // Remembers whatever stage this was ACTUALLY in right before landing
       // on Client Approval — used by trello-webhook.php's "comments only +
       // sync approval moves" mode to send a rejected/bounced-back card to
