@@ -13,7 +13,7 @@ if (!$LC['nurture_on']) { echo date('c') . " nurture: switched off in Settings\n
 $sendHours = (int)$now->format('G') >= $LC['hour_from'] && (int)$now->format('G') < $LC['hour_to'] && !in_array((int)$now->format('w'), [5, 6], true);
 $capFile = sys_get_temp_dir() . "/sf_nurture_wa_$today.txt"; $sentToday = (int)@file_get_contents($capFile); $CAP = $LC['daily_cap'];
 $adm = $pdo->query("SELECT id FROM clients WHERE LOWER(TRIM(name)) = 'admepro'")->fetchAll(PDO::FETCH_COLUMN);
-$leads = $pdo->query("SELECT id, name, phone, email, notes, tags, client_id, client_name, company FROM leads WHERE status = 'no_answer' AND (converted IS NULL OR converted = 0)")->fetchAll(PDO::FETCH_ASSOC);
+$leads = $pdo->query("SELECT id, name, phone, email, notes, tags, client_id, client_name, company FROM leads WHERE status = 'no_answer' AND (converted IS NULL OR converted = 0) AND created_at >= '" . (defined('LEADS_RULES_FROM') ? LEADS_RULES_FROM : '2026-12-20') . "'")->fetchAll(PDO::FETCH_ASSOC);
 $upd = $pdo->prepare("UPDATE leads SET tags = ? WHERE id = ?");
 $days = fn($from) => (int)floor((strtotime($today) - strtotime($from)) / 86400);
 $log = [];
