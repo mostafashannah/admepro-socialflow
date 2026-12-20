@@ -612,60 +612,39 @@ try {
              ORDER BY team_member_id, work_date"
         );
         $lateStmt->execute([':thresh' => $threshold]);
-        // Bucketed by (member, calendar month the lateness ACTUALLY
-        // happened in) — not by whichever month this import/reconciliation
-        // pass happens to run in. Personal Leave hours are a non-shiftable
-        // monthly pool (see monthly-leave-reset-cron.php): a late check-in
-        // from a month that's already ended and reset has no live pool of
-        // its own left to draw from, so charging it against a LATER
-        // month's fresh allowance was wrong — a genuinely unrelated month
-        // getting drained by attendance data that only just got processed.
-        // Only the current calendar month draws from the live Personal
-        // Leave pool; a past month's late arrivals go straight to vacation
-        // days, same as what happens once a month's own pool runs out.
+        // Tiered late policy (per late check-in, in date order):
+        //   after the start time up to +1h  → 1 h of Personal Leave if available, otherwise 2 h of vacation
+        //   later than that (and beyond)    → 2 h of Personal Leave if available, otherwise 4 h of vacation
+        // Personal Leave is the live pool of the CURRENT month only; a late arrival from an earlier month
+        // (already reset) goes straight to vacation.
         $currentMonthKey = date('Y-m');
-        $byMemberMonth = [];
-        foreach ($lateStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        [$th, $tm] = array_map('intval', explode(':', substr($threshold, 0, 5)) + [0, 0]);
+        $tier2From = sprintf('%02d:%02d', $th + 1, $tm);   // e.g. 11:00 start → 12:00
+        $rowsAll = $lateStmt->fetchAll(PDO::FETCH_ASSOC);
+        $ci = $pdo->prepare("SELECT check_in FROM attendance_records WHERE id = ?");
+        $mark = $pdo->prepare("UPDATE attendance_records SET late_deducted = 1 WHERE id = ?");
+        $mRow = $pdo->prepare("SELECT personal_leave_hours_total, personal_leave_hours_used FROM team_members WHERE id = ?");
+        foreach ($rowsAll as $row) {
+            $ci->execute([$row['id']]); $checkIn = substr((string)$ci->fetchColumn(), 0, 5);
+            $tier2 = $checkIn > $tier2From;
+            $plNeed = $tier2 ? 2 : 1; $vacHours = $tier2 ? 4 : 2;
             $monthKey = substr((string)$row['work_date'], 0, 7);
-            $byMemberMonth[$row['team_member_id']][$monthKey][] = $row['id'];
-        }
-        foreach ($byMemberMonth as $tid => $byMonth) {
-            foreach ($byMonth as $monthKey => $ids) {
-                $groups = intdiv(count($ids), $triggerCount);
-                if ($groups <= 0) continue;
-                $toMark = array_slice($ids, 0, $groups * $triggerCount);
-                $placeholders = implode(',', array_fill(0, count($toMark), '?'));
-                $pdo->prepare("UPDATE attendance_records SET late_deducted = 1 WHERE id IN ($placeholders)")->execute($toMark);
-
-                $totalHours = $groups * $deductHours;
-                $isCurrentMonth = $monthKey === $currentMonthKey;
-                $fromPersonalLeave = 0;
-                $remainingHours = $totalHours;
-                if ($isCurrentMonth) {
-                    // Comes out of THIS month's live Personal Leave hours
-                    // FIRST — only the remainder, once that pool is
-                    // exhausted, spills over into an actual vacation day.
-                    $memberRow = $pdo->prepare("SELECT personal_leave_hours_total, personal_leave_hours_used FROM team_members WHERE id = ?");
-                    $memberRow->execute([$tid]);
-                    $m = $memberRow->fetch(PDO::FETCH_ASSOC) ?: [];
-                    $plTotal = floatval($m['personal_leave_hours_total'] ?? 4);
-                    $plUsed = floatval($m['personal_leave_hours_used'] ?? 0);
-                    $plAvailable = max(0, $plTotal - $plUsed);
-                    $fromPersonalLeave = min($plAvailable, $totalHours);
-                    $remainingHours = $totalHours - $fromPersonalLeave;
-                }
-
-                if ($fromPersonalLeave > 0) {
-                    $pdo->prepare("UPDATE team_members SET personal_leave_hours_used = COALESCE(personal_leave_hours_used,0) + ? WHERE id = ?")->execute([$fromPersonalLeave, $tid]);
-                    logLeaveCreditEvent($pdo, $tid, 'personal_leave_hours', $fromPersonalLeave, 'late_arrival', $monthKey.'-01');
-                }
-                if ($remainingHours > 0) {
-                    $deductDays = $remainingHours / 8;
-                    $pdo->prepare("UPDATE team_members SET vacation_days_used = COALESCE(vacation_days_used,0) + ? WHERE id = ?")->execute([$deductDays, $tid]);
-                    logLeaveCreditEvent($pdo, $tid, 'vacation_days', $deductDays, $isCurrentMonth ? 'late_arrival_spillover' : 'late_arrival_past_month', $monthKey.'-01');
-                }
-                $rulesDeducted['late'] += $groups;
+            $tid = $row['team_member_id'];
+            $mark->execute([$row['id']]);
+            $plAvailable = 0;
+            if ($monthKey === $currentMonthKey) {
+                $mRow->execute([$tid]); $m = $mRow->fetch(PDO::FETCH_ASSOC) ?: [];
+                $plAvailable = max(0, floatval($m['personal_leave_hours_total'] ?? 4) - floatval($m['personal_leave_hours_used'] ?? 0));
             }
+            if ($plAvailable >= $plNeed) {
+                $pdo->prepare("UPDATE team_members SET personal_leave_hours_used = COALESCE(personal_leave_hours_used,0) + ? WHERE id = ?")->execute([$plNeed, $tid]);
+                logLeaveCreditEvent($pdo, $tid, 'personal_leave_hours', $plNeed, 'late_arrival', $row['work_date']);
+            } else {
+                $deductDays = $vacHours / 8;
+                $pdo->prepare("UPDATE team_members SET vacation_days_used = COALESCE(vacation_days_used,0) + ? WHERE id = ?")->execute([$deductDays, $tid]);
+                logLeaveCreditEvent($pdo, $tid, 'vacation_days', $deductDays, $monthKey === $currentMonthKey ? 'late_arrival_spillover' : 'late_arrival_past_month', $row['work_date']);
+            }
+            $rulesDeducted['late'] += 1;
         }
     }
 
