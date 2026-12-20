@@ -24,12 +24,13 @@ function nurture_directors(PDO $pdo): array {
 /** Called by the Pro WhatsApp webhook for a NON-team number. Returns true when it was a lead Karim is following up (handled here). */
 function nurture_on_reply(PDO $pdo, string $from, string $text): bool {
     $d = preg_replace('/\D/', '', $from); if (strlen($d) < 8) return false;
-    $st = $pdo->prepare("SELECT id, name, phone, tags, assigned_to, status FROM leads WHERE REPLACE(REPLACE(REPLACE(phone,'+',''),' ',''),'-','') = ? AND status = 'no_answer' AND tags LIKE '%nurture:%' ORDER BY created_at DESC LIMIT 1");
+    $st = $pdo->prepare("SELECT id, name, phone, tags, assigned_to, status FROM leads WHERE REPLACE(REPLACE(REPLACE(phone,'+',''),' ',''),'-','') = ? AND status IN ('no_answer','closed_lost') ORDER BY created_at DESC LIMIT 1");
     $st->execute([$d]); $lead = $st->fetch(PDO::FETCH_ASSOC);
     if (!$lead) return false;
     $tags = nurture_tags($lead);
     try { $pdo->prepare("INSERT INTO customer_messages (client_id, client_name, channel, customer_id, customer_name, direction, message_text, sent_by, thread_status) VALUES ('', 'admepro', 'whatsapp', ?, ?, 'in', ?, 'customer', 'open')")->execute(['+' . $d, $lead['name'], $text]); } catch (Throwable $e) {}
-    if (preg_match(NURTURE_STOP_RE, $text)) {
+    $wasStatus = $lead['status']; $byKarim = in_array(true, array_map(fn($t) => str_starts_with((string)$t, 'nurture:'), $tags), true);
+    if ($byKarim && preg_match(NURTURE_STOP_RE, $text)) {
         $new = nurture_without($tags, ['nurture:', 'na_since:']); $new[] = 'nurture_stop';
         $pdo->prepare("UPDATE leads SET status = 'dead', tags = ? WHERE id = ?")->execute([json_encode($new, JSON_UNESCAPED_UNICODE), $lead['id']]);
         nurture_note($pdo, $lead['id'], 'status_change', "Replied \"$text\" to Karim's follow-up — moved to Dead and won't be messaged again.");
@@ -37,8 +38,9 @@ function nurture_on_reply(PDO $pdo, string $from, string $text): bool {
         return true;
     }
     $new = nurture_without($tags, ['nurture:', 'na_since:', 'attempts:', 'noreply3', 'reset:']); $new[] = 'reset:' . date('Y-m-d H:i:s');
-    $pdo->prepare("UPDATE leads SET status = 'contacted', tags = ? WHERE id = ?")->execute([json_encode($new, JSON_UNESCAPED_UNICODE), $lead['id']]);
-    nurture_note($pdo, $lead['id'], 'status_change', "Came back! Replied to Karim's follow-up: \"" . mb_substr($text, 0, 300) . "\" — moved to Contacted and sent to the account director to assign.");
+    // Rule: a Lost / No answer lead that writes again comes back as NEW.
+    $pdo->prepare("UPDATE leads SET status = 'new', tags = ? WHERE id = ?")->execute([json_encode($new, JSON_UNESCAPED_UNICODE), $lead['id']]);
+    nurture_note($pdo, $lead['id'], 'status_change', "Came back! Sent a new message while in " . ($wasStatus === 'closed_lost' ? 'Lost' : 'No answer') . ": \"" . mb_substr($text, 0, 300) . "\" — moved to New and sent to the account director to assign.");
     foreach (nurture_directors($pdo) as $dr) {
         try { $pdo->prepare("INSERT INTO notifications (id, recipient_email, title, message, type, is_read, link_type, link_id) VALUES (UUID(), ?, ?, ?, 'info', 0, 'page', 'growth_leads')")
                   ->execute([$dr['email'], "Lead is back: {$lead['name']}", "Replied to Karim's follow-up: \"" . mb_substr($text, 0, 160) . "\". Assign it to an account manager."]); } catch (Throwable $e) {}
