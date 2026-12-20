@@ -140,7 +140,14 @@ try {
     require_once __DIR__ . '/reply-bot-lib.php'; // assignLeadRotation(), lead_phone_lock(), lead_find_open_by_phone()
     // One person = one lead: if this phone already has an OPEN lead (same owner scope) the new submission is added to it, not created again.
     $phoneLock = lead_phone_lock($pdo, $phone);
-    if ($dup = lead_find_open_by_phone($pdo, $phone, $siteClient['client_id'] ?? null, $siteClient['client_name'] ?? null)) {
+    // A Lost lead with this phone (same owner scope) fills the form again → it comes back as New instead of a duplicate.
+    if (!($dupOpen = lead_find_open_by_phone($pdo, $phone, $siteClient['client_id'] ?? null, $siteClient['client_name'] ?? null))) {
+        $d9 = substr(preg_replace('/\D/', '', $phone), -9);
+        if (strlen($d9) >= 8) { $lq = $pdo->prepare("SELECT id, name, phone, email, notes, assigned_to FROM leads WHERE REPLACE(REPLACE(REPLACE(phone,'+',''),' ',''),'-','') LIKE ? AND status = 'closed_lost' AND " . ($siteClient ? "client_id = ?" : "(((client_name IS NULL OR client_name = '') AND (client_id IS NULL OR client_id = '')) OR LOWER(TRIM(client_name)) = 'admepro')") . " ORDER BY created_at DESC LIMIT 1");
+            $lq->execute($siteClient ? ['%' . $d9, (string)$siteClient['client_id']] : ['%' . $d9]); $dupOpen = $lq->fetch(PDO::FETCH_ASSOC) ?: null; }
+    }
+    if ($dupOpen) lead_revive_if_closed($pdo, (string)$dupOpen['id'], 'the website form', (string)$notes);
+    if ($dup = $dupOpen) {
         $again = "\n\n— Website form again (" . ($form ?: 'n/a') . ($siteClient ? ', ' . $siteClient['site'] : '') . ($page ? ", $page" : '') . ")" . ($notes !== '' ? ":\n$notes" : '') . ($briefUrl ? "\nBrief file: $briefUrl" : '');
         try { $pdo->prepare("UPDATE leads SET notes = :n, email = COALESCE(NULLIF(email, ''), :e) WHERE id = :id")->execute([':n' => mb_substr((string)$dup['notes'] . $again, 0, 60000), ':e' => $email ?: null, ':id' => $dup['id']]); }
         catch (Throwable $e) { try { $pdo->prepare("UPDATE leads SET notes = :n WHERE id = :id")->execute([':n' => mb_substr((string)$dup['notes'] . $again, 0, 60000), ':id' => $dup['id']]); } catch (Throwable $e2) {} }

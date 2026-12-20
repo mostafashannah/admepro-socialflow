@@ -464,6 +464,27 @@ function lead_phone_lock(PDO $pdo, string $phone): ?string {
 function lead_phone_unlock(PDO $pdo, ?string $name): void {
     if ($name) { try { $pdo->query("SELECT RELEASE_LOCK(" . $pdo->quote($name) . ")")->fetchColumn(); } catch (\Throwable $e) {} }
 }
+// Rule: a lead in Lost or No answer that gets in touch again (message, DM, website form) comes back as NEW,
+// with a fresh try count, and the account directors are told to assign it. Returns true when it revived the lead.
+function lead_revive_if_closed(PDO $pdo, string $leadId, string $how, string $text = ''): bool {
+    try {
+        $q = $pdo->prepare("SELECT id, name, phone, status, tags, assigned_to FROM leads WHERE id = ?"); $q->execute([$leadId]); $l = $q->fetch(PDO::FETCH_ASSOC);
+        if (!$l || !in_array($l['status'], ['no_answer', 'closed_lost'], true)) return false;
+        $tags = json_decode((string)($l['tags'] ?? ''), true); $tags = is_array($tags) ? $tags : [];
+        $tags = array_values(array_filter($tags, fn($t) => !preg_match('/^(nurture:|na_since:|attempts:|noreply3|reset:)/', (string)$t)));
+        $tags[] = 'reset:' . date('Y-m-d H:i:s');
+        $pdo->prepare("UPDATE leads SET status = 'new', tags = ? WHERE id = ?")->execute([json_encode($tags, JSON_UNESCAPED_UNICODE), $leadId]);
+        $was = $l['status'] === 'closed_lost' ? 'Lost' : 'No answer';
+        $msg = "Came back via $how while in $was" . ($text !== '' ? ': "' . mb_substr($text, 0, 300) . '"' : '') . ' — moved to New.';
+        try { $pdo->prepare("INSERT INTO lead_activities (id, lead_id, type, content, author_name) VALUES (UUID(), ?, 'status_change', ?, 'System')")->execute([$leadId, $msg]); } catch (Throwable $e) {}
+        foreach ($pdo->query("SELECT email FROM team_members WHERE role = 'account_director' AND (status IS NULL OR status <> 'inactive')")->fetchAll(PDO::FETCH_COLUMN) as $em) {
+            try { $pdo->prepare("INSERT INTO notifications (id, recipient_email, title, message, type, is_read, link_type, link_id) VALUES (UUID(), ?, ?, ?, 'info', 0, 'page', 'growth_leads')")
+                      ->execute([$em, "Lead is back: {$l['name']}", $msg . ' Assign it to an account manager.']); } catch (Throwable $e) {}
+        }
+        return true;
+    } catch (Throwable $e) { error_log('[lead_revive] ' . $e->getMessage()); return false; }
+}
+
 function lead_find_open_by_phone(PDO $pdo, string $phone, ?string $clientId, ?string $clientName, int $days = 30): ?array {
     $d = substr(preg_replace('/\D/', '', $phone), -9); if (strlen($d) < 8) return null;
     $own = $clientName === null || trim($clientName) === '' || strtolower(trim($clientName)) === 'admepro';
@@ -510,6 +531,7 @@ function maybeCreateLeadFromMessage(PDO $pdo, string $channel, string $customerI
         $dupe = $pdo->prepare("SELECT id, name, phone, notes, tags, assigned_to FROM leads WHERE notes LIKE :tag LIMIT 1");
         $dupe->execute([':tag' => "%{$tag}%"]);
         if ($existing = $dupe->fetch(PDO::FETCH_ASSOC)) {
+            lead_revive_if_closed($pdo, (string)$existing['id'], $channel === 'instagram' ? 'Instagram' : ucfirst((string)$channel), (string)$text);
             // Already captured this sender before, but they may not have shared a phone
             // number yet at that point (e.g. first message was just "what are your
             // services", phone came a few messages later in the same thread) — backfill
@@ -792,6 +814,7 @@ function maybeCaptureClientContact(PDO $pdo, string $channel, string $customerId
         $dupe = $pdo->prepare("SELECT id, phone FROM leads WHERE client_id = :cid AND notes LIKE :tag LIMIT 1");
         $dupe->execute([':cid' => $clientId, ':tag' => "%{$tag}%"]);
         if ($existing = $dupe->fetch(PDO::FETCH_ASSOC)) {
+            lead_revive_if_closed($pdo, (string)$existing['id'], $channel === 'instagram' ? 'Instagram' : ucfirst((string)$channel), (string)$text);
             if (empty($existing['phone'])) {
                 $pdo->prepare("UPDATE leads SET phone = :phone WHERE id = :id")->execute([':phone' => $phone, ':id' => $existing['id']]);
             }
