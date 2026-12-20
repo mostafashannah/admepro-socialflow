@@ -30,10 +30,12 @@ function ar_on_probation(array $m, string $date): bool { $e = ar_probation_end($
 
 function ar_ensure_tables(PDO $pdo): void {
     static $done = false; if ($done) return; $done = true;
-    $pdo->exec("CREATE TABLE IF NOT EXISTS sf_salary_deductions (
+    // The app's database user can't create tables; the table is created once by an admin (see setup SQL). Never fail here.
+    try { $pdo->query("SELECT 1 FROM sf_salary_deductions LIMIT 1"); return; } catch (Throwable $e) {}
+    try { $pdo->exec("CREATE TABLE IF NOT EXISTS sf_salary_deductions (
         id CHAR(36) PRIMARY KEY, team_member_id CHAR(36) NOT NULL, work_date DATE NOT NULL, hours DECIMAL(8,2) NOT NULL,
         amount DECIMAL(12,2) NOT NULL, reason VARCHAR(80) NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        KEY (team_member_id, work_date))");
+        KEY (team_member_id, work_date))"); } catch (Throwable $e) { error_log('sf_salary_deductions missing: ' . $e->getMessage()); }
 }
 
 function ar_log(PDO $pdo, array $m, string $type, float $amount, string $reason, string $date): void {
