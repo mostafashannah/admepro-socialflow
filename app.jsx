@@ -57201,7 +57201,10 @@ function CheckinSettingsPanel({team=[]}){
     <input value={loc} onChange={e=>setLoc(e.target.value)} placeholder="30.05, 31.23" style={{width:"100%",padding:9,borderRadius:10,border:"1px solid var(--border)",margin:"4px 0 10px",background:"var(--bg)",color:"var(--text)"}}/>
     <label style={{fontSize:12,fontWeight:600}}>Attendance source per member</label>
     <div style={{maxHeight:220,overflowY:"auto",border:"1px solid var(--border)",borderRadius:10,margin:"4px 0 10px"}}>
-      {team.filter(m=>m.status!=="inactive"&&m.email).sort((x,y)=>String(x.name).localeCompare(String(y.name))).map(m=>{ const em=String(m.email).toLowerCase(); const on=(cfg?.members||[]).includes(em);
+      {team.filter(m=>m.status!=="inactive"&&m.email&&!CLIENT_ROLES.includes(m.role)&&m.role!=="client"
+          // members with no attendance tracking (freelance / exempt from the attendance policy) don't belong here — unless still switched on, so they can be switched off
+          &&((m.employment_type!=="freelance"&&!Number(m.attendance_policy_exempt))||(cfg?.members||[]).includes(String(m.email).toLowerCase())))
+        .sort((x,y)=>String(x.name).localeCompare(String(y.name))).map(m=>{ const em=String(m.email).toLowerCase(); const on=(cfg?.members||[]).includes(em);
         return <div key={m.id||em} style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"7px 10px",borderBottom:"1px solid var(--border)",fontSize:13}}>
           <span>{m.name}</span>
           <div style={{display:"flex",borderRadius:99,border:"1px solid var(--border)",overflow:"hidden"}}>
