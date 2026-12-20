@@ -25,8 +25,19 @@ $utcNow = gmdate('Y-m-d H:i:s');
 $utcDate = gmdate('Y-m-d');
 
 $members = []; $allMembers = [];
-foreach ($pdo->query("SELECT email, name, role FROM team_members WHERE status = 'active'")->fetchAll(PDO::FETCH_ASSOC) as $m) {
+// Nobody gets an automatic timer on a day they're off: company weekend / holiday, a part-time member's day off,
+// or an approved vacation / company day off covering today.
+$__rules = []; try { $__r = $pdo->query("SELECT attendance_rules FROM app_settings LIMIT 1")->fetchColumn(); $__rules = $__r ? (json_decode($__r, true) ?: []) : []; } catch (Throwable $e) {}
+$__dowJs = (int)$now->format('w');
+$__companyOff = in_array($__dowJs, array_map('intval', (array)($__rules['weekendDays'] ?? [5, 6])), true)
+    || in_array($today, array_map(fn($h) => is_array($h) ? ($h['date'] ?? '') : $h, $__rules['holidays'] ?? []), true);
+$__onLeave = [];
+try { $__lq = $pdo->prepare("SELECT r.team_member_id, r.is_company_wide FROM leave_requests r WHERE r.status = 'approved' AND r.type <> 'wfh' AND r.type <> 'personal_leave' AND r.start_date <= ? AND COALESCE(r.end_date, r.start_date) >= ?");
+      $__lq->execute([$today, $today]); foreach ($__lq->fetchAll(PDO::FETCH_ASSOC) as $__l) { if (!empty($__l['is_company_wide'])) $__companyOff = true; else $__onLeave[$__l['team_member_id']] = 1; } } catch (Throwable $e) {}
+foreach ($pdo->query("SELECT id, email, name, role, employment_type, work_days FROM team_members WHERE status = 'active'")->fetchAll(PDO::FETCH_ASSOC) as $m) {
     $allMembers[strtolower($m['email'])] = $m;
+    if ($__companyOff || isset($__onLeave[$m['id']])) continue;
+    if (($m['employment_type'] ?? '') === 'part_time') { $__wd = json_decode((string)($m['work_days'] ?? ''), true); if (is_array($__wd) && $__wd && !in_array($__dowJs, array_map('intval', $__wd), true)) continue; }
     if (isset($OWNED[$m['role']])) $members[strtolower($m['email'])] = $m;
 }
 
