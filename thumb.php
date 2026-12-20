@@ -16,17 +16,26 @@ $dst = $dir . '/' . sha1($src . '|' . filemtime($src) . '|' . $w) . '.jpg';
 $isVideo = (bool)preg_match('/\.(mp4|mov|m4v|webm)$/i', $src);
 
 if (!is_file($dst)) {
+    // Make one thumbnail at a time (server-wide) so a page full of new files can't eat all the memory.
+    $lk = @fopen($dir . '/.lock', 'c');
+    if ($lk) { flock($lk, LOCK_EX); }
+    clearstatcache();
+}
+if (!is_file($dst)) {
     $img = null;
     if ($isVideo) {
         $ff = trim((string)@shell_exec('command -v ffmpeg 2>/dev/null'));
         if ($ff !== '') {
             $tmp = $dst . '.tmp.jpg';
-            @shell_exec(escapeshellarg($ff) . ' -y -loglevel error -ss 0.5 -i ' . escapeshellarg($src) . ' -frames:v 1 -vf ' . escapeshellarg('scale=' . $w . ':-2') . ' ' . escapeshellarg($tmp) . ' 2>/dev/null');
+            @shell_exec('timeout 20 ' . escapeshellarg($ff) . ' -threads 1 -y -loglevel error -ss 0.5 -i ' . escapeshellarg($src) . ' -frames:v 1 -vf ' . escapeshellarg('scale=' . $w . ':-2') . ' ' . escapeshellarg($tmp) . ' 2>/dev/null');
             if (is_file($tmp) && filesize($tmp) > 0) { rename($tmp, $dst); }
         }
         if (!is_file($dst)) { http_response_code(404); exit; }   // no ffmpeg: the page falls back to the video itself
     } else {
         if (!function_exists('imagecreatefromstring')) { header('Location: ' . $u); exit; }
+        $sz = @getimagesize($src);
+        // Very large images (over 40 megapixels) would need hundreds of MB to decode: send the original instead.
+        if (!$sz || ($sz[0] * $sz[1]) > 40000000) { header('Location: ' . $u); exit; }
         $img = @imagecreatefromstring((string)file_get_contents($src));
         if (!$img) { header('Location: ' . $u); exit; }
         $ow = imagesx($img); $oh = imagesy($img);
