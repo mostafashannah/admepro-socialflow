@@ -17,7 +17,14 @@ function ar_member(PDO $pdo, string $id): array {
 function ar_probation_end(array $m): ?string {
     $start = $m['start_date'] ?? null; $months = (int)($m['probation_months'] ?? 0);
     if (!$start || $months <= 0) return null;
-    return date('Y-m-d', strtotime(substr($start, 0, 10) . " +{$months} months"));
+    $end = date('Y-m-d', strtotime(substr($start, 0, 10) . " +{$months} months"));
+    // "End Probation" career event ends it earlier.
+    global $pdo;
+    if ($pdo instanceof PDO && !empty($m['id'])) { try {
+        $q = $pdo->prepare("SELECT MIN(effective_date) FROM team_member_events WHERE team_member_id = ? AND event_type = 'end_probation' AND effective_date IS NOT NULL AND effective_date <> ''");
+        $q->execute([$m['id']]); $ep = $q->fetchColumn(); if ($ep && substr($ep, 0, 10) < $end) $end = substr($ep, 0, 10);
+    } catch (Throwable $e) {} }
+    return $end;
 }
 function ar_on_probation(array $m, string $date): bool { $e = ar_probation_end($m); return $e !== null && $date < $e; }
 

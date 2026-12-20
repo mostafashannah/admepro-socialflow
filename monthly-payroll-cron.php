@@ -187,6 +187,10 @@ foreach ($members as $m) {
     $probationEndDate = null;
     if ($startDate && $probationMonths > 0 && $probationSalary > 0) {
         $probationEndDate = date('Y-m-d', strtotime($startDate . " +{$probationMonths} months"));
+        // "End Probation" career event: probation ends on that date instead (full salary from then on).
+        $epq = $pdo->prepare("SELECT MIN(effective_date) FROM team_member_events WHERE team_member_id = ? AND event_type = 'end_probation' AND effective_date IS NOT NULL AND effective_date <> ''");
+        $epq->execute([$m['id']]); $ep = $epq->fetchColumn();
+        if ($ep && substr($ep, 0, 10) < $probationEndDate) $probationEndDate = substr($ep, 0, 10);
     }
 
     $baseSalary = proratedMonthlySalary($fullSalary, $events, $year, $month, $startDay, $endDay, $daysInMonth, $probationEndDate, $probationSalary, $ext);

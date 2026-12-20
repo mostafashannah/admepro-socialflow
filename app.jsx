@@ -23322,6 +23322,7 @@ const TEAM_EVENT_TYPES = [
   {key:"promotion", label:"Promotion", color:"#8b5cf6", prevLabel:"Previous Title", newLabel:"New Title"},
   {key:"bonus", label:"Bonus", color:"#f59e0b"},
   {key:"commission", label:"Commission", color:"#06b6d4"},
+  {key:"end_probation", label:"End Probation", color:"#05944F", prevLabel:"Probation was until", newLabel:"Ended on"},
   {key:"extend_probation", label:"Extend Probation", color:"#0ea5e9", prevLabel:"Old end date", newLabel:"New end date", noInputs:true},
   {key:"deduction", label:"Deduction", color:"#ef4444"},
   {key:"warning", label:"Warning", color:"#ef4444"},
@@ -39499,7 +39500,9 @@ function MySalaryCareer({member}){
         {[...(()=>{ // on probation (start date + probation months, incl. extensions) → show the probation salary as its own field
             const ps=Number(member.probation_salary)||0, pm=Number(member.probation_months)||0;
             const sd=member.start_date||(member.created_at?String(member.created_at).slice(0,10):null);
-            if(ps>0 && pm>0 && sd){ const end=new Date(String(sd).slice(0,10)+"T00:00:00"); end.setMonth(end.getMonth()+pm);
+            if(ps>0 && pm>0 && sd){ let end=new Date(String(sd).slice(0,10)+"T00:00:00"); end.setMonth(end.getMonth()+pm);
+              const ep=(st.events||[]).filter(e=>e.event_type==="end_probation"&&e.effective_date).map(e=>String(e.effective_date).slice(0,10)).sort()[0];
+              if(ep && new Date(ep+"T00:00:00")<end) end=new Date(ep+"T00:00:00");
               if(new Date()<end) return [[`Probation salary · until ${end.toLocaleDateString("en-US",{day:"numeric",month:"short",year:"numeric"})}`,money(ps)]]; }
             return []; })(), ["Monthly salary"+((Number(member.probation_salary)||0)>0?" (after probation)":""),member.salary?money(member.salary):"—"],[`Paid in ${yr}`,money(paidYear)],["Paid all time",money(totalPaid)],["Still owed to you",money(owed)]].map(([l,v],i)=>(
           <div key={l} style={{padding:"16px 20px",borderLeft:i?"1px solid var(--border)":"none"}}><p style={{fontSize:13,color:"var(--text3)",fontWeight:500}}>{l}</p><p style={{fontSize:26,fontWeight:700,letterSpacing:"-0.02em",marginTop:6,color:l==="Still owed to you"&&owed>0?"#E11900":"var(--text)"}}>{v}</p></div>))}
