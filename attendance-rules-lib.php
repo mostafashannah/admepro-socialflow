@@ -31,8 +31,8 @@ function ar_ensure_tables(PDO $pdo): void {
 
 function ar_log(PDO $pdo, array $m, string $type, float $amount, string $reason, string $date): void {
     try {
-        $pdo->prepare("INSERT INTO leave_credit_events (id, team_member_id, member_name, credit_type, amount, month_key, work_date, reason) VALUES (UUID(), ?, ?, ?, ?, ?, ?, ?)")
-            ->execute([$m['id'], $m['name'] ?? '', $type, $amount, substr($date, 0, 7), $date, $reason]);
+        $pdo->prepare("INSERT INTO leave_credit_events (id, team_member_id, credit_type, amount, month_key, work_date, reason) VALUES (UUID(), ?, ?, ?, ?, ?, ?)")
+            ->execute([$m['id'], $type, $amount, substr($date, 0, 7), $date, $reason]);
     } catch (Throwable $e) {}
 }
 
