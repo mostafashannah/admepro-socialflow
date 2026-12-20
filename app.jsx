@@ -57125,6 +57125,7 @@ function AttendanceGate({currentUser, team=[]}){
   const URL_=window.location.origin+"/attendance-checkin.php";
   const [s,setS]=useState(null), [choice,setChoice]=useState(false), [note,setNote]=useState(""), [busy,setBusy]=useState(false), [msg,setMsg]=useState("");
   const [later,setLater]=useState(false);   // pop-up closed with "Later" → only the small button stays
+  const [notice,setNotice]=useState(null);  // what the rules did at check-in / check-out (late, early, extra time, WFH)
   const [admin,setAdmin]=useState(()=>__sfBootHash==="#checkin-settings"||window.location.hash==="#checkin-settings"), [cfg,setCfg]=useState(null), [ips,setIps]=useState(""), [loc,setLoc]=useState("");
   const post=async(b)=>{ const r=await fetch(URL_,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}); return r.json(); };
   const load=async()=>{ try{ const r=await fetch(URL_); setS(await r.json()); }catch(_){} };
@@ -57138,12 +57139,18 @@ function AttendanceGate({currentUser, team=[]}){
   
   const gps=()=>new Promise(res=>{ if(!navigator.geolocation) return res({}); navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lng:p.coords.longitude}),()=>res({}),{timeout:8000,enableHighAccuracy:true}); });
   const checkin=async(mode)=>{ setBusy(true); setMsg(""); try{ const g=mode==="office"?await gps():{}; const r=await post({action:"checkin",mode,note,...g});
-    if(r.need_choice) setChoice(true); else if(r.ok){ setChoice(false); setNote(""); await load(); } else setMsg(r.error||"Error"); }catch(_){ setMsg("Network error"); } setBusy(false); };
+    if(r.need_choice){ setChoice(true); setS(x=>({...x, wfh_left: r.wfh_left ?? x?.wfh_left})); } else if(r.ok){ setChoice(false); setNote(""); if(r.messages&&r.messages.length) setNotice({title:"Checked in · "+r.check_in, lines:r.messages}); await load(); } else setMsg(r.error||"Error"); }catch(_){ setMsg("Network error"); } setBusy(false); };
+  const doCheckout=async()=>{ setBusy(true); try{ const r=await post({action:"checkout"}); if(r&&r.ok) setNotice({title:"Checked out · "+r.check_out, lines:(r.messages&&r.messages.length)?r.messages:["Have a good evening."]}); await load(); }catch(_){} setBusy(false); };
   const card={position:"fixed",right:16,bottom:"calc(env(safe-area-inset-bottom) + 16px)",zIndex:9999,width:340,maxWidth:"calc(100vw - 32px)"};
   const box={background:"var(--surface)",color:"var(--text)",border:"1px solid var(--border)",borderRadius:16,overflow:"hidden",boxShadow:"0 12px 32px rgba(0,0,0,.18)",animation:"sfNudgeIn .35s cubic-bezier(.2,.8,.2,1)"};
   const banner=(img,label)=><div style={{height:64,background:`#000 url(/brand/illustrations/banners/${img}.svg) center/cover`,position:"relative"}}><span style={{position:"absolute",left:12,bottom:8,background:"#fff",color:"#000",fontSize:11,fontWeight:700,padding:"3px 9px",borderRadius:99}}>{label}</span></div>;
   const pad={padding:"12px 14px 14px"};
   const btn=(bg,fg="#fff")=>({padding:"11px 0",borderRadius:12,border:bg==="transparent"?"1px solid var(--border)":"none",background:bg,color:fg,fontWeight:700,fontSize:14,cursor:"pointer",flex:1});
+  if(notice) return ReactDOM.createPortal(<div style={card}><div style={box}>{banner("banner-welcome","Attendance")}<div style={pad}>
+    <div style={{fontWeight:800,fontSize:16,marginBottom:6}}>{notice.title}</div>
+    {notice.lines.map((l,i)=><div key={i} style={{fontSize:13.5,lineHeight:1.5,color:/deduct|late|early|absent|salary|rejected|no WFH/i.test(l)?"#E11900":/extra|on time|approved/i.test(l)?"#05944F":"var(--text2)",marginBottom:6}}>{l}</div>)}
+    <button style={{...btn("#000"),width:"100%",marginTop:6}} onClick={()=>setNotice(null)}>OK</button>
+  </div></div></div>,document.body);
   if(!s||!s.enabled||!s.workday) return null;
   // Always-there button (bottom-left), so a missed or closed pop-up never blocks checking in / out.
   const pill = (label, sub, onClick, tone) => ReactDOM.createPortal(
@@ -57152,7 +57159,7 @@ function AttendanceGate({currentUser, team=[]}){
       <span className="sf-att-txt" style={{display:"flex",flexDirection:"column",alignItems:"flex-start",lineHeight:1.2,whiteSpace:"nowrap"}}>{label}{sub&&<span style={{fontSize:11,fontWeight:500,opacity:.75}}>{sub}</span>}</span>
     </button>, document.body);
   if(!s.checked_in && later) return pill("Check in", s.now, ()=>setLater(false), "go");
-  if(s.checked_in && !s.check_out && !s.ask_still) return pill("Check out", `In since ${s.check_in}`, async()=>{ if(!window.confirm(`Check out now (${s.now})?`)) return; setBusy(true); try{ await post({action:"checkout"}); await load(); }catch(_){} setBusy(false); }, "on");
+  if(s.checked_in && !s.check_out && !s.ask_still) return pill("Check out", `In since ${s.check_in}`, async()=>{ if(!window.confirm(`Check out now (${s.now})?`)) return; await doCheckout(); }, "on");
   if(s.checked_in && s.check_out) return pill(`Checked out ${s.check_out}`, `In ${s.check_in}`, ()=>{}, "done");
   if(!s.checked_in) return ReactDOM.createPortal(<div style={card}><div style={box}>{banner("banner-welcome","Check-in")}<div style={pad}>
     <div style={{fontSize:13,color:"var(--text2)"}}>Good {s.now<"12:00"?"morning":"day"}, {String(currentUser?.name||"").split(" ")[0]}</div>
@@ -57160,6 +57167,7 @@ function AttendanceGate({currentUser, team=[]}){
     <div style={{fontSize:13,color:"var(--text2)",marginBottom:16}}>{choice?"You're not at the office network. Where are you working from?":"Check in to start your day."}</div>
     {!choice?<button disabled={busy} style={{...btn("#000"),width:"100%"}} onClick={()=>checkin("office")}>{busy?"Checking…":"Check in"}</button>:<>
       <textarea value={note} onChange={e=>setNote(e.target.value)} placeholder="Note (optional — e.g. client meeting at …)" rows={2} style={{width:"100%",padding:9,borderRadius:10,border:"1px solid var(--border)",marginBottom:10,background:"var(--bg)",color:"var(--text)",resize:"none"}}/>
+      {s.wfh_left!=null&&<div style={{fontSize:12,marginBottom:8,color:Number(s.wfh_left)>0?"var(--text2)":"#E11900"}}>{Number(s.wfh_left)>0?`WFH needs your manager's approval unless you have an approved WFH request · ${s.wfh_left} WFH day(s) left this month.`:"No WFH days left this month — if approved it counts as a half day (4 h from Personal Leave, then Vacation, then salary)."}</div>}
       <div style={{display:"flex",gap:8}}><button disabled={busy} style={btn("#000")} onClick={()=>checkin("wfh")}>Working from home</button><button disabled={busy} style={btn("#276EF1")} onClick={()=>checkin("outside")}>Working outside</button></div>
       <button style={{...btn("transparent","var(--text2)"),width:"100%",marginTop:8}} onClick={()=>checkin("office")}>I'm at the office — try again</button></>}
     {msg&&<div style={{marginTop:10,fontSize:13,color:"#E11900"}}>{msg}</div>}
@@ -57169,7 +57177,7 @@ function AttendanceGate({currentUser, team=[]}){
     <div style={{fontWeight:800,fontSize:16}}>Still working?</div>
     <div style={{fontSize:13,color:"var(--text2)",margin:"4px 0 16px"}}>It's {s.now}. Checked in at {s.check_in}.</div>
     <div style={{display:"flex",gap:8}}><button style={btn("#000")} onClick={async()=>{ await post({action:"still"}); load(); }}>Yes, still working</button>
-      <button style={btn("#E11900")} onClick={async()=>{ await post({action:"checkout"}); load(); }}>Leaving now</button></div>
+      <button style={btn("#E11900")} onClick={doCheckout}>Leaving now</button></div>
   </div></div></div>,document.body);
   return null;
 }
@@ -58809,7 +58817,8 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
         const monthKey = (req.start_date||"").slice(0,7);
         if(creditDays>0) ce("LeaveCreditEvent",[{team_member_id:member.id, member_name:member.name, credit_type:creditType, amount:creditDays, month_key:monthKey, work_date:req.start_date, reason:"leave_request_approved"}]).catch(()=>{});
         if(halfDayOverflow>0) {
-          ce("LeaveCreditEvent",[{team_member_id:member.id, member_name:member.name, credit_type:"wfh_half_day", amount:halfDayOverflow, month_key:monthKey, work_date:req.start_date, reason:"wfh_over_monthly_quota"}]).catch(()=>{});
+          fetch("/attendance-checkin.php",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"wfh_decided",request_id:req.id,overflow_days:halfDayOverflow})}).catch(()=>{});
+          if(false) ce("LeaveCreditEvent",[{team_member_id:member.id, member_name:member.name, credit_type:"wfh_half_day", amount:halfDayOverflow, month_key:monthKey, work_date:req.start_date, reason:"wfh_over_monthly_quota"}]).catch(()=>{});
           const overflowNote = `${halfDayOverflow} of ${req.days} day(s) over the monthly WFH quota — counted as half-day.`;
           setData(d=>({...d, leaveRequests:d.leaveRequests.map(r=>r.id===req.id?{...r,decision_note:[note,overflowNote].filter(Boolean).join(" — ")}:r)}));
           ue("LeaveRequest", req.id, {decision_note:[note,overflowNote].filter(Boolean).join(" — ")}).catch(()=>{});
@@ -58823,6 +58832,8 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
         }
       }
     }
+    if(status==="rejected" && req.type==="wfh" && req.source==="checkin")
+      fetch("/attendance-checkin.php",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"wfh_decided",request_id:req.id})}).catch(()=>{});
     const requester = data.team.find(t=>t.id===req.team_member_id);
     if(requester?.whatsapp_number) {
       const verb = status==="approved" ? "approved ✅" : "rejected ❌";

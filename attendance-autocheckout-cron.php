@@ -5,6 +5,7 @@
 // (the app reports "last seen" while they use it). Nothing else is changed.
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/attendance-rules-lib.php';
 $pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 $tz = new DateTimeZone('Africa/Cairo');
 $now = new DateTime('now', $tz);
@@ -13,7 +14,8 @@ $today = $argv[1] ?? $now->format('Y-m-d');            // optional: php attendan
 $dbNow = new DateTime((string)$pdo->query("SELECT NOW()")->fetchColumn(), $tz);
 $offset = $now->getTimestamp() - $dbNow->getTimestamp();
 
-$rows = $pdo->prepare("SELECT a.id, a.member_name, a.check_in, a.note, l.last_seen
+$rules = []; try { $rr = $pdo->query("SELECT attendance_rules FROM app_settings LIMIT 1")->fetchColumn(); $rules = $rr ? (json_decode($rr, true) ?: []) : []; } catch (Throwable $e) {}
+$rows = $pdo->prepare("SELECT a.id, a.team_member_id, a.member_name, a.check_in, a.note, l.last_seen
   FROM attendance_records a
   LEFT JOIN sf_attendance_live l ON l.team_member_id COLLATE utf8mb4_unicode_ci = a.team_member_id COLLATE utf8mb4_unicode_ci AND l.work_date = a.work_date
   WHERE a.work_date = ? AND a.check_in IS NOT NULL AND (a.check_out IS NULL OR a.check_out = '')");
@@ -28,5 +30,8 @@ foreach ($rows->fetchAll(PDO::FETCH_ASSOC) as $r) {
     if (substr((string)$r['check_in'], 0, 5) > $out) $out = substr((string)$r['check_in'], 0, 5);
     $upd->execute([$out, trim(($r['note'] ?? '') . ' · auto check-out (last activity)'), $r['id']]);
     echo "$today {$r['member_name']}: check-out set to $out\n"; $n++;
+    // same rules as a manual check-out: leaving early / extra time
+    try { $res = ar_checkout($pdo, ['id' => $r['team_member_id'], 'name' => $r['member_name']], substr((string)$r['check_in'], 0, 5), $out, $today, $rules);
+          if ($res) echo "   rule: {$res['message']}\n"; } catch (Throwable $e) { echo "   rule error: " . $e->getMessage() . "\n"; }
 }
 echo "done: $n auto check-out(s)\n";

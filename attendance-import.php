@@ -582,7 +582,8 @@ try {
     // 2 times you're late in a month" exactly draining the 4-hr/month
     // Personal Leave pool) — lateEnabled only exists to let an admin turn
     // this OFF entirely, not to opt into it.
-    if (($rules['lateEnabled'] ?? true)) {
+    // Late arrivals are charged at SocialFlow check-in (attendance-rules-lib.php); the import no longer charges them.
+    if (false && ($rules['lateEnabled'] ?? true)) {
         $threshold = $rules['lateThresholdTime'] ?? '09:15';
         $triggerCount = max(1, intval($rules['lateTriggerCount'] ?? 1));
         $deductHours = floatval($rules['lateDeductHours'] ?? 2);

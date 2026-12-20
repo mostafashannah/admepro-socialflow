@@ -122,7 +122,8 @@ function firstThreeMonthsAbsenceDeduction($pdo, $memberId, $startDate, $termDate
     $lq = $pdo->prepare("SELECT COUNT(*) FROM attendance_records WHERE team_member_id = ? AND late_deducted = 1 AND work_date >= ? AND work_date < ? AND work_date <= ?");
     $lq->execute([$memberId, $startDate, $end3, $termDate]);
     $lateHours = intval($lq->fetchColumn()) * $hrsPer / max(1, intval($rules['lateTriggerCount'] ?? 1));
-    return round(count($days) * $rate + ($lateHours / 8) * $rate, 2);
+    // Late hours are now charged when they happen (attendance-rules-lib.php → sf_salary_deductions), not here.
+    return round(count($days) * $rate, 2);
 }
 
 function proratedMonthlySalary($currentSalary, $events, $year, $month, $startDay, $endDay, $daysInMonth, $probationEndDate, $probationSalary, $ext = []) {
@@ -209,6 +210,8 @@ foreach ($members as $m) {
         $overage = max(0, $overage - floatval($prev->fetchColumn()));
     }
     $deduction = round($overage * ($fullSalary / $dayRate), 2);
+    // Attendance-rule charges that came out of salary this month (credit ran out / probation).
+    if (!$isFreelance) { require_once __DIR__ . '/attendance-rules-lib.php'; $deduction = round($deduction + ar_salary_deductions_for_month($pdo, $m['id'], $lastMonth), 2); }
     $net = max(0, $baseSalary - $deduction);
 
     $insert->execute([$m['id'], $m['name'], $lastMonth, $baseSalary, $overage, $deduction, $net]);

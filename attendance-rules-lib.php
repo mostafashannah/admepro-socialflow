@@ -1,0 +1,148 @@
+<?php
+// ================================================================
+// SocialFlow attendance rules (system check-in / check-out). One place for every charge:
+//   late check-in · leaving early · extra time · WFH beyond the monthly quota · rejected WFH check-in.
+// Order of payment: Personal Leave (current month) → Vacation credit → Salary.
+// On probation (start date + probation months, extensions included) there is no Vacation credit:
+// Personal Leave → Salary (probation salary).
+// Vacation hours convert at 8 h = 1 day. Salary rate = monthly salary / 30 per day.
+// ================================================================
+
+function ar_member(PDO $pdo, string $id): array {
+    $q = $pdo->prepare("SELECT * FROM team_members WHERE id = ?"); $q->execute([$id]);
+    return $q->fetch(PDO::FETCH_ASSOC) ?: [];
+}
+
+// Probation end (YYYY-MM-DD) or null.
+function ar_probation_end(array $m): ?string {
+    $start = $m['start_date'] ?? null; $months = (int)($m['probation_months'] ?? 0);
+    if (!$start || $months <= 0) return null;
+    return date('Y-m-d', strtotime(substr($start, 0, 10) . " +{$months} months"));
+}
+function ar_on_probation(array $m, string $date): bool { $e = ar_probation_end($m); return $e !== null && $date < $e; }
+
+function ar_ensure_tables(PDO $pdo): void {
+    static $done = false; if ($done) return; $done = true;
+    $pdo->exec("CREATE TABLE IF NOT EXISTS sf_salary_deductions (
+        id CHAR(36) PRIMARY KEY, team_member_id CHAR(36) NOT NULL, work_date DATE NOT NULL, hours DECIMAL(8,2) NOT NULL,
+        amount DECIMAL(12,2) NOT NULL, reason VARCHAR(80) NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        KEY (team_member_id, work_date))");
+}
+
+function ar_log(PDO $pdo, array $m, string $type, float $amount, string $reason, string $date): void {
+    try {
+        $pdo->prepare("INSERT INTO leave_credit_events (id, team_member_id, member_name, credit_type, amount, month_key, work_date, reason) VALUES (UUID(), ?, ?, ?, ?, ?, ?, ?)")
+            ->execute([$m['id'], $m['name'] ?? '', $type, $amount, substr($date, 0, 7), $date, $reason]);
+    } catch (Throwable $e) {}
+}
+
+function ar_hm(float $hours): string { $min = (int)round($hours * 60); return intdiv($min, 60) . 'h' . ($min % 60 ? sprintf(' %02dm', $min % 60) : ''); }
+
+// Balances for the popup.
+function ar_balances(PDO $pdo, array $m): array {
+    $m = ar_member($pdo, $m['id']);
+    return [
+        'pl_left'  => max(0, (float)($m['personal_leave_hours_total'] ?? 4) - (float)($m['personal_leave_hours_used'] ?? 0)),
+        'vac_left' => round((float)($m['vacation_days_total'] ?? 30) - (float)($m['vacation_days_used'] ?? 0), 2),
+        'wfh_left' => max(0, (float)($m['wfh_days_total'] ?? 2) - (float)($m['wfh_days_used'] ?? 0)),
+    ];
+}
+
+// Charge one penalty. $plHours: Personal Leave hours if enough is left (null = this penalty never uses PL);
+// $vacHours: hours charged when PL can't cover it. Returns ['from'=>pl|vacation|salary, 'hours'=>..., 'amount'=>EGP, 'text'=>...].
+function ar_charge(PDO $pdo, array $m, ?float $plHours, float $vacHours, string $reason, string $date): array {
+    ar_ensure_tables($pdo);
+    $m = ar_member($pdo, $m['id']);
+    $curMonth = (new DateTime('now', new DateTimeZone('Africa/Cairo')))->format('Y-m');
+    if ($plHours !== null && $plHours > 0 && substr($date, 0, 7) === $curMonth) {
+        $plLeft = max(0, (float)($m['personal_leave_hours_total'] ?? 4) - (float)($m['personal_leave_hours_used'] ?? 0));
+        if ($plLeft >= $plHours) {
+            $pdo->prepare("UPDATE team_members SET personal_leave_hours_used = COALESCE(personal_leave_hours_used,0) + ? WHERE id = ?")->execute([$plHours, $m['id']]);
+            ar_log($pdo, $m, 'personal_leave_hours', $plHours, $reason, $date);
+            return ['from' => 'pl', 'hours' => $plHours, 'amount' => 0, 'text' => ar_hm($plHours) . ' deducted from your Personal Leave (' . ar_hm($plLeft - $plHours) . ' left this month)'];
+        }
+    }
+    $probation = ar_on_probation($m, $date);
+    if (!$probation) {
+        $vacLeft = (float)($m['vacation_days_total'] ?? 30) - (float)($m['vacation_days_used'] ?? 0);
+        $vacLeftH = max(0, $vacLeft * 8);
+        $fromVac = min($vacHours, $vacLeftH);
+        if ($fromVac > 0) {
+            $pdo->prepare("UPDATE team_members SET vacation_days_used = COALESCE(vacation_days_used,0) + ? WHERE id = ?")->execute([$fromVac / 8, $m['id']]);
+            ar_log($pdo, $m, 'vacation_days', $fromVac / 8, $reason, $date);
+        }
+        $rest = $vacHours - $fromVac;
+        if ($rest <= 0.0001) return ['from' => 'vacation', 'hours' => $vacHours, 'amount' => 0, 'text' => ar_hm($vacHours) . ' deducted from your Vacation credit (' . round(($vacLeftH - $vacHours) / 8, 2) . ' days left)'];
+        $amt = ar_salary_charge($pdo, $m, $rest, $reason, $date, false);
+        return ['from' => 'salary', 'hours' => $vacHours, 'amount' => $amt, 'text' => ($fromVac > 0 ? ar_hm($fromVac) . ' from your Vacation credit and ' : '') . ar_hm($rest) . ' deducted from your salary (EGP ' . number_format($amt) . ')'];
+    }
+    $amt = ar_salary_charge($pdo, $m, $vacHours, $reason, $date, true);
+    return ['from' => 'salary', 'hours' => $vacHours, 'amount' => $amt, 'text' => ar_hm($vacHours) . ' deducted from your salary (EGP ' . number_format($amt) . ') — no Vacation credit during probation'];
+}
+
+function ar_salary_charge(PDO $pdo, array $m, float $hours, string $reason, string $date, bool $probation): float {
+    $monthly = $probation && (float)($m['probation_salary'] ?? 0) > 0 ? (float)$m['probation_salary'] : (float)($m['salary'] ?? 0);
+    $amt = round($hours / 8 * $monthly / 30, 2);
+    $pdo->prepare("INSERT INTO sf_salary_deductions (id, team_member_id, work_date, hours, amount, reason) VALUES (UUID(), ?, ?, ?, ?, ?)")->execute([$m['id'], $date, $hours, $amt, $reason]);
+    ar_log($pdo, $m, 'salary_hours', $hours, $reason, $date);
+    return $amt;
+}
+
+// Extra time → added to Vacation credit (8 h = 1 day).
+function ar_credit_extra(PDO $pdo, array $m, float $hours, string $date): array {
+    $pdo->prepare("UPDATE team_members SET vacation_days_used = COALESCE(vacation_days_used,0) - ? WHERE id = ?")->execute([$hours / 8, $m['id']]);
+    ar_log($pdo, $m, 'vacation_days', -$hours / 8, 'extra_time', $date);
+    $b = ar_balances($pdo, $m);
+    return ['hours' => $hours, 'text' => ar_hm($hours) . ' extra added to your Vacation credit (+' . round($hours / 8, 2) . ' day). New balance: ' . $b['vac_left'] . ' days'];
+}
+
+// Late check-in. $start = 'HH:MM' (e.g. 11:00). Returns null when on time.
+function ar_late(PDO $pdo, array $m, string $checkIn, string $date, string $start = '11:00'): ?array {
+    $toMin = fn($t) => (int)substr($t, 0, 2) * 60 + (int)substr($t, 3, 2);
+    $late = $toMin($checkIn) - $toMin($start);
+    if ($late <= 0) return null;
+    if ($late <= 60)      { $pl = 1; $vac = 2; }
+    elseif ($late <= 120) { $pl = 2; $vac = 4; }
+    else { $extra = ($late - 120) / 60; $pl = 2 + $extra; $vac = 4 + $extra; }
+    $r = ar_charge($pdo, $m, $pl, $vac, 'late_arrival', $date);
+    $r['late_by'] = $late;
+    $r['message'] = "You're late ({$checkIn}). " . $r['text'] . '.';
+    return $r;
+}
+
+// Check-out: leaving early (< 8 h) or extra time (>= 9 h). $auto = automatic check-out.
+function ar_checkout(PDO $pdo, array $m, string $checkIn, string $checkOut, string $date, array $rules = []): ?array {
+    $toMin = fn($t) => (int)substr($t, 0, 2) * 60 + (int)substr($t, 3, 2);
+    $worked = $toMin($checkOut) - $toMin($checkIn);
+    if ($worked <= 0) return null;
+    $short = 480 - $worked;
+    if ($short > 0) {
+        // approved Personal Leave that day → already charged when it was approved
+        $q = $pdo->prepare("SELECT COUNT(*) FROM leave_requests WHERE team_member_id = ? AND type = 'personal_leave' AND status = 'approved' AND start_date = ?");
+        $q->execute([$m['id'], $date]);
+        if ((int)$q->fetchColumn() > 0) return ['message' => 'You worked ' . ar_hm($worked / 60) . ' today — covered by your approved Personal Leave.'];
+        if ($short > 240) {   // more than 4 hours short → absent
+            $days = (float)($rules['absentDeductDays'] ?? 2);
+            $r = ar_charge($pdo, $m, null, $days * 8, 'absent_left_early', $date);
+            return ['message' => 'You worked only ' . ar_hm($worked / 60) . ' — counted as absent. ' . $r['text'] . '.'] + $r;
+        }
+        $pl = $short <= 120 ? 2 : 4;
+        $vac = max(1.0, 2 * $short / 60);
+        $r = ar_charge($pdo, $m, $pl, $vac, 'left_early', $date);
+        return ['message' => 'You are checking out ' . ar_hm($short / 60) . ' early. ' . $r['text'] . '.'] + $r;
+    }
+    $extra = $worked - 480;
+    if ($extra >= 60) {
+        $r = ar_credit_extra($pdo, $m, $extra / 60, $date);
+        return ['message' => 'You worked ' . ar_hm($worked / 60) . ' today: ' . $r['text'] . '.'] + $r;
+    }
+    return null;
+}
+
+// Monthly salary deductions recorded by these rules (for payroll).
+function ar_salary_deductions_for_month(PDO $pdo, string $memberId, string $monthKey): float {
+    try { ar_ensure_tables($pdo);
+        $q = $pdo->prepare("SELECT COALESCE(SUM(amount),0) FROM sf_salary_deductions WHERE team_member_id = ? AND DATE_FORMAT(work_date,'%Y-%m') = ?");
+        $q->execute([$memberId, $monthKey]); return (float)$q->fetchColumn();
+    } catch (Throwable $e) { return 0.0; }
+}
