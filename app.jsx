@@ -32110,6 +32110,11 @@ function LeadCard({lead, onClick, team, onShortcut}) {
         {assignee&&<Badge label={assignee.name} color="#8b5cf6" xs/>}
         {leadTries(lead).tags.includes("proposal_sent")&&<span style={{fontSize:10,fontWeight:800,padding:"2px 8px",borderRadius:99,background:"#8b5cf622",color:"#7c3aed"}}>Proposal sent</span>}
         {(()=>{ const t=leadTries(lead); return t.n>0&&<span title={`Contacted on ${t.n} day${t.n>1?"s":""} with no reply`} style={{fontSize:10,fontWeight:800,padding:"2px 8px",borderRadius:99,background:t.flagged?"#ef444422":"#f59e0b22",color:t.flagged?"#ef4444":"#b45309"}}>{t.n} {t.n>1?"tries":"try"}, no reply</span>; })()}
+        {(()=>{ // In Karim's hands: "No answer" leads he follows up (WhatsApp, then email) until they reply or are stopped
+          let tg=lead.tags; if(typeof tg==="string"){ try{ tg=JSON.parse(tg); }catch(_){ tg=[]; } } tg=Array.isArray(tg)?tg:[];
+          if(lead.status!=="no_answer" || tg.includes("nurture_stop")) return null;
+          const since=(tg.find(x=>String(x).startsWith("na_since:"))||"").slice(9);
+          return <span title={since?`Karim (AI sales) is following up this lead since ${since}`:"Karim (AI sales) will start following up this lead"} style={{fontSize:10,fontWeight:800,padding:"2px 8px",borderRadius:99,background:"#f9731622",color:"#ea580c"}}>🤖 Handled by Karim</span>; })()}
         {(()=>{ const q=leadQual(lead); return q&&<span title={q.reason||q.label} style={{fontSize:10,fontWeight:800,padding:"2px 8px",borderRadius:99,background:q.color+"22",color:q.color}}>{q.k==="qualified"?"✓ ":""}{q.label}{q.score!=null?" · "+q.score:""}</span>; })()}
       </div>
       {lead.followup_date&&(
