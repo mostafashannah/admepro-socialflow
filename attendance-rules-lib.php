@@ -45,7 +45,8 @@ function ar_log(PDO $pdo, array $m, string $type, float $amount, string $reason,
     } catch (Throwable $e) {}
 }
 
-function ar_hm(float $hours): string { $min = (int)round($hours * 60); return intdiv($min, 60) . 'h' . ($min % 60 ? sprintf(' %02dm', $min % 60) : ''); }
+function ar_hm(float $hours): string { $min = max(0, (int)round($hours * 60)); $h = intdiv($min, 60); $mm = $min % 60;
+    if ($h === 0) return $mm . 'm'; return $h . 'h' . ($mm ? sprintf(' %02dm', $mm) : ''); }
 
 // Balances for the popup.
 function ar_balances(PDO $pdo, array $m): array {
