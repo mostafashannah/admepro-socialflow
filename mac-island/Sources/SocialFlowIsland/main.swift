@@ -2093,7 +2093,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func setupMenu() {
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        status.button?.image = NSImage(systemSymbolName: "capsule.fill", accessibilityDescription: "SocialFlow Island")
+        status.button?.image = socialFlowMark()
         let menu = NSMenu()
         menu.addItem(withTitle: "Open SocialFlow", action: #selector(openApp), keyEquivalent: "o").target = self
         menu.addItem(withTitle: "Ask Pro…", action: #selector(openPro), keyEquivalent: "p").target = self
@@ -2103,6 +2103,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit SocialFlow Island", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         status.menu = menu
+    }
+    // The SocialFlow mark (three bars + dot), drawn as a template image so it follows the menu bar colour.
+    func socialFlowMark() -> NSImage {
+        let img = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+            NSColor.black.setFill()
+            let k: CGFloat = 18.0 / 100.0 * 1.05, ox: CGFloat = 0.2, oy: CGFloat = 0.6
+            func bar(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat) {
+                NSBezierPath(roundedRect: NSRect(x: ox + x * k, y: oy + y * k, width: w * k, height: 17 * k), xRadius: 8.5 * k, yRadius: 8.5 * k).fill()
+            }
+            bar(8, 9, 50); bar(8, 37.5, 66); bar(8, 66, 36)
+            NSBezierPath(ovalIn: NSRect(x: ox + 71 * k, y: oy + 64.5 * k, width: 20 * k, height: 20 * k)).fill()
+            return true
+        }
+        img.isTemplate = true
+        img.accessibilityDescription = "SocialFlow"
+        return img
     }
     func setupEditMenu() {
         let main = NSMenu()
