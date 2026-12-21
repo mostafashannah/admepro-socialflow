@@ -1489,7 +1489,7 @@ struct IslandView: View {
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
                         Capsule().fill(Color.white.opacity(0.08))
-                        Capsule().fill(LinearGradient(colors: [WidgetKind.prayers.color, .green], startPoint: .leading, endPoint: .trailing)).frame(width: g.size.width * p * m.grow)
+                        Capsule().fill(LinearGradient(colors: [WidgetKind.prayers.color, .green], startPoint: .leading, endPoint: .trailing)).frame(width: g.size.width * CGFloat(p) * m.grow)
                     }
                 }.frame(height: 8)
                 Text("\(m.dhikrToday) / \(m.dhikrTarget)").font(.system(size: 11, weight: .bold, design: .rounded)).monospacedDigit()
