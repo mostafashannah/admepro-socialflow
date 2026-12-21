@@ -12909,7 +12909,9 @@ function PrayerTimesCard({email, logs=[]}){
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:12,flexWrap:"wrap"}}>
         <div style={{display:"flex",alignItems:"center",gap:10,minWidth:0}}>
           <div style={{width:32,height:32,borderRadius:9,background:"var(--surface2)",border:"1px solid var(--border)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:16}}>🕌</div>
-          <div><p style={{fontSize:15,fontWeight:800}}>Prayer times</p><p style={{fontSize:11,color:"var(--text3)"}}>Cairo · {next[0]} in {lh>0?`${lh}h `:""}{lm}m · Sunrise {fmt(pt.sunrise)}</p></div>
+          <div><p style={{fontSize:15,fontWeight:800}}>Prayer times</p><p style={{fontSize:11,color:"var(--text3)",display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",marginTop:2}}>
+            <span style={{fontWeight:800,color:"#fff",background:"var(--accent)",borderRadius:999,padding:"2px 9px"}}>⏳ {next[0]} in {lh>0?`${lh}h `:""}{lm}m</span>
+            <span>Cairo · Sunrise {fmt(pt.sunrise)}</span></p></div>
         </div>
         <span style={{fontSize:12,fontWeight:800,color:count===5?"#10b981":"var(--text3)"}}>{count}/5 prayed · +{count} pts</span>
       </div>
@@ -12922,7 +12924,7 @@ function PrayerTimesCard({email, logs=[]}){
             <p style={{fontSize:10,color:ok?"#10b981":isNext?"var(--accent)":"var(--text3)",fontWeight:700,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{ok?"✓ ":""}{en}</p>
             <p style={{fontSize:13,fontWeight:800,marginTop:2,whiteSpace:"nowrap"}}>{fmt(pt[k]).replace(/ (AM|PM)/,"")}</p>
             <p style={{fontSize:10,color:"var(--text3)",marginTop:1}}>{ar}</p>
-            {!ok&&past&&<p style={{fontSize:9,color:"var(--text3)",marginTop:2}}>tap ✓</p>}
+            <p style={{fontSize:9,fontWeight:800,marginTop:3,color:ok?"#10b981":"var(--text3)"}}>{ok?"+1 pt ✓":"+1 pt"}</p>
           </button>);})}
       </div>
     </div>
