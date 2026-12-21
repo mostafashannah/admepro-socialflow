@@ -335,6 +335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onExpand = { [weak self] open in self?.resize(open) }
         model.start()
         setupMenu()
+        setupEditMenu()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self = self else { return }; self.panel.setFrame(self.frame(for: self.model.expanded ? self.big : self.small), display: true)
         }
@@ -361,6 +362,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Ask Pro…", action: #selector(openPro), keyEquivalent: "p").target = self
         menu.addItem(withTitle: "Refresh now", action: #selector(refresh), keyEquivalent: "r").target = self
         menu.addItem(withTitle: "Set SocialFlow key…", action: #selector(askKey), keyEquivalent: "k").target = self
+        menu.addItem(withTitle: "Paste key from clipboard", action: #selector(pasteKey), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit SocialFlow Island", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         status.menu = menu
@@ -368,6 +370,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func openPro() { model.pinned = true; model.expanded = true; panel.makeKey() }
     @objc func openApp() { NSWorkspace.shared.open(URL(string: kServer)!) }
     @objc func refresh() { model.refresh(); model.readMusic() }
+    @objc func pasteKey() {
+        let k = (NSPasteboard.general.string(forType: .string) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !k.isEmpty else { return }
+        UserDefaults.standard.set(k, forKey: kKeyDefault); model.refresh()
+    }
+    // Accessory apps have no Edit menu, so ⌘V/⌘C/⌘A need one to work in text fields.
+    func setupEditMenu() {
+        let main = NSMenu(); let editItem = NSMenuItem(); main.addItem(editItem)
+        let edit = NSMenu(title: "Edit"); editItem.submenu = edit
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        NSApp.mainMenu = main
+    }
     @objc func askKey() {
         NSApp.activate(ignoringOtherApps: true)
         let a = NSAlert()
