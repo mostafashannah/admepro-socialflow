@@ -6588,11 +6588,11 @@ function AssetPickerModal({open, assets=[], onPick, onClose, multiple=true, allo
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState([]);
   const [uploading, setUploading] = useState(false);
-  const [pickLimit, setPickLimit] = useState(60);
+  const [pickLimit, setPickLimit] = useState(10);
   const uploadPct = useUploadPct();
   const fileRef = useRef(null);
 
-  useEffect(()=>{ if(open) { setSelected([]); setPickLimit(60); } },[open]);
+  useEffect(()=>{ if(open) { setSelected([]); setPickLimit(10); } },[open]);
   if(!open) return null;
 
   const mediaAssets = assets.filter(a=>{
@@ -6643,7 +6643,7 @@ function AssetPickerModal({open, assets=[], onPick, onClose, multiple=true, allo
         </div>
         {/* Search + Upload */}
         <div style={{padding:"12px 16px",borderBottom:"1px solid var(--border)",display:"flex",gap:8}}>
-          <input value={q} onChange={e=>{setQ(e.target.value);setPickLimit(60);}} placeholder="Search assets…"
+          <input value={q} onChange={e=>{setQ(e.target.value);setPickLimit(10);}} placeholder="Search assets…"
             style={{flex:1,padding:"7px 10px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface2)",fontSize:13,color:"var(--text)"}}/>
           <button onClick={()=>fileRef.current?.click()} disabled={uploading}
             style={{display:"flex",alignItems:"center",gap:6,padding:"7px 14px",borderRadius:8,background:"var(--accent)",color:"#fff",border:"none",cursor:uploading?"default":"pointer",fontWeight:700,fontSize:12,opacity:uploading?0.6:1,flexShrink:0}}>
@@ -6688,7 +6688,7 @@ function AssetPickerModal({open, assets=[], onPick, onClose, multiple=true, allo
               })}
             </div>
           )}
-          {filtered.length>pickLimit&&<div style={{textAlign:"center",marginTop:12}}><button onClick={()=>setPickLimit(n=>n+60)} style={{padding:"8px 18px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",fontWeight:700,fontSize:12,cursor:"pointer"}}>Show more ({filtered.length-pickLimit} left)</button></div>}
+          {filtered.length>pickLimit&&<div style={{textAlign:"center",marginTop:12}}><button onClick={()=>setPickLimit(n=>n+10)} style={{padding:"8px 18px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",fontWeight:700,fontSize:12,cursor:"pointer"}}>Show more ({filtered.length-pickLimit} left)</button></div>}
         </div>
         {/* Footer (multi-select confirm) */}
         {multiple&&selected.length>0&&(
