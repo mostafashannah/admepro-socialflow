@@ -12906,7 +12906,7 @@ function PrayerReminder({email, logs=[]}){
   const hit=seq.find(([k,,,n])=>{const left=pt[n]-nowH; return nowH>=pt[k] && left>0 && left<=0.25 && !isDone(k) && !hide[day+k];});
   if(!hit) return null;
   const [k,en,ar,,nextEn]=hit; const mins=Math.max(1,Math.round((pt[hit[3]]-nowH)*60));
-  const mark=async()=>{ setSaved(x=>({...x,[k]:true})); try{ const res=await ce("PrayerLog",[{user_email:email,prayer_date:day,prayer:k}]); const r=res?.entities?.[0]; if(!r||r._saveError) throw new Error("save failed"); pointsBridge.prayers=[...(pointsBridge.prayers||[]),r]; }catch(e){ setSaved(x=>({...x,[k]:false})); } };
+  const mark=async()=>{ setSaved(x=>({...x,[k]:true})); try{ const res=await ce("PrayerLog",[{user_email:email,prayer_date:day,prayer:k}]); const r=res?.entities?.[0]; if(!r||r._saveError) throw new Error("save failed"); pointsBridge.prayers=[...(pointsBridge.prayers||[]),r]; try{ window.dispatchEvent(new CustomEvent("sf-prayer-saved",{detail:r})); }catch(_){} }catch(e){ setSaved(x=>({...x,[k]:false})); alert("Couldn't save your prayer tick — please tick it on the dashboard card."); } };
   return (
     <div style={{position:"fixed",right:16,bottom:"calc(84px + env(safe-area-inset-bottom))",zIndex:9999,width:"min(320px,calc(100vw - 32px))",background:"var(--surface)",border:"1px solid var(--accent)",borderRadius:16,boxShadow:"0 12px 32px rgba(0,0,0,.18)",padding:14}} className="fade-in">
       <div style={{display:"flex",gap:10,alignItems:"flex-start"}}>
@@ -12933,6 +12933,9 @@ function PrayerTimesCard({email, logs=[]}){
   const mine=(logs||[]).filter(r=>r.user_email===email && String(r.prayer_date||"").slice(0,10)===day);
   const [over,setOver]=useState({});   // taps not yet reloaded from the server: k -> row | null
   useEffect(()=>{setOver({});},[logs,day]);
+  // Ticks saved from the reminder popup (or anywhere else on this page) show here right away.
+  useEffect(()=>{ const on=e=>{ const r=e.detail; if(r && String(r.user_email||"").toLowerCase()===String(email||"").toLowerCase() && String(r.prayer_date||"").slice(0,10)===day) setOver(o=>({...o,[r.prayer]:r})); };
+    window.addEventListener("sf-prayer-saved",on); return ()=>window.removeEventListener("sf-prayer-saved",on); },[email,day]);
   const rowOf=(k)=> k in over ? over[k] : (mine.find(r=>r.prayer===k)||null);
   const done={}; ["fajr","dhuhr","asr","maghrib","isha"].forEach(k=>{done[k]=!!rowOf(k);});
   const toggle=async(k)=>{
