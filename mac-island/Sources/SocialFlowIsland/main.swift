@@ -1930,7 +1930,7 @@ struct IslandView: View {
     // MARK: Timeline (8 AM → 11 PM)
     func hourX(_ hhmm: String, _ w: CGFloat) -> CGFloat? {
         let p = hhmm.split(separator: ":"); guard p.count >= 2, let h = Double(p[0]), let mi = Double(p[1]) else { return nil }
-        let v = (h + mi / 60 - 8) / 15
+        let v = (h + mi / 60 - 9) / 13
         return v < 0 || v > 1 ? nil : CGFloat(v) * w
     }
     var nowHHMM: String { let f = DateFormatter(); f.dateFormat = "HH:mm"; f.timeZone = TimeZone(identifier: "Africa/Cairo"); return f.string(from: m.now) }
@@ -1940,10 +1940,10 @@ struct IslandView: View {
             GeometryReader { g in
                 let w = g.size.width
                 ZStack(alignment: .topLeading) {
-                    ForEach(Array(stride(from: 8, through: 23, by: 2)), id: \.self) { h in
+                    ForEach(Array(stride(from: 9, through: 22, by: 1)), id: \.self) { h in
                         Text("\(h % 12 == 0 ? 12 : h % 12)\(h < 12 ? "a" : "p")").font(.system(size: 8)).foregroundColor(.white.opacity(0.4))
-                            .position(x: CGFloat(h - 8) / 15 * w, y: 6)
-                        Rectangle().fill(Color.white.opacity(0.05)).frame(width: 1, height: 78).position(x: CGFloat(h - 8) / 15 * w, y: 52)
+                            .position(x: CGFloat(h - 9) / 13 * w, y: 6)
+                        Rectangle().fill(Color.white.opacity(0.05)).frame(width: 1, height: 78).position(x: CGFloat(h - 9) / 13 * w, y: 52)
                     }
                     // tracked work blocks
                     ForEach(Array((t?.blocks ?? []).enumerated()), id: \.offset) { _, b in
@@ -1981,37 +1981,66 @@ struct IslandView: View {
             if let lanes = t?.lanes, !lanes.isEmpty {
                 Divider().background(Color.white.opacity(0.1))
                 Text("TEAM TODAY · \(lanes.filter { $0.working }.count) working now").font(.system(size: 9, weight: .heavy)).foregroundColor(.white.opacity(0.5))
-                VStack(alignment: .leading, spacing: 4) {
-                        ForEach(Array(lanes.prefix(16).enumerated()), id: \.offset) { _, l in
-                            HStack(spacing: 8) {
-                                Circle().fill(l.working ? Color.green : Color.white.opacity(0.2)).frame(width: 6, height: 6)
-                                Text(l.name.split(separator: " ").prefix(2).joined(separator: " ")).font(.system(size: 10, weight: .bold)).lineLimit(1).frame(width: 110, alignment: .leading)
-                                GeometryReader { g in
-                                    ZStack(alignment: .leading) {
-                                        Capsule().fill(Color.white.opacity(0.05)).frame(height: 16)
-                                        // what they actually worked on today
-                                        ForEach(Array((l.blocks ?? []).enumerated()), id: \.offset) { _, b in
-                                            if let x1 = hourX(b.start, g.size.width) {
-                                                let x2 = hourX(b.end, g.size.width) ?? g.size.width
-                                                RoundedRectangle(cornerRadius: 4).fill(b.active ? Color.green : WidgetKind.tasks.color.opacity(0.75))
-                                                    .frame(width: max(4, x2 - x1), height: 14).position(x: x1 + max(4, x2 - x1) / 2, y: 8)
-                                                    .help(b.title + " · " + b.start + "–" + b.end)
-                                            }
-                                        }
-                                        // tasks due at a time
-                                        ForEach(Array(l.items.enumerated()), id: \.offset) { _, it in
-                                            if let x = hourX(it.time, g.size.width) {
-                                                Circle().fill(WidgetKind.week.color).frame(width: 8, height: 8).overlay(Circle().stroke(Color.black.opacity(0.5), lineWidth: 1))
-                                                    .position(x: x, y: 8).help("Due: " + it.title + (it.client.isEmpty ? "" : " · " + it.client))
-                                            }
-                                        }
-                                        if let x = hourX(nowHHMM, g.size.width) { Rectangle().fill(m.accent.opacity(0.8)).frame(width: 1.5, height: 18).position(x: x, y: 8) }
-                                    }
-                                }.frame(height: 16)
-                                Text(l.items.isEmpty ? ((l.blocks ?? []).isEmpty ? "—" : "") : String(l.items.count) + " due").font(.system(size: 9)).foregroundColor(.white.opacity(0.45)).frame(width: 44, alignment: .trailing)
+                // hour ruler, aligned with the lanes
+                HStack(spacing: 8) {
+                    Color.clear.frame(width: 6 + 120, height: 12)
+                    GeometryReader { g in
+                        ZStack(alignment: .topLeading) {
+                            ForEach(Array(stride(from: 9, through: 22, by: 1)), id: \.self) { h in
+                                if let x = hourX(String(format: "%02d:00", h), g.size.width) {
+                                    Text("\(h % 12 == 0 ? 12 : h % 12)\(h < 12 ? "am" : "pm")").font(.system(size: 8, weight: .semibold)).foregroundColor(.white.opacity(0.45)).position(x: x, y: 6)
+                                }
                             }
                         }
+                    }.frame(height: 12)
+                    Color.clear.frame(width: 44, height: 12)
                 }
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(Array(lanes.prefix(16).enumerated()), id: \.offset) { _, l in
+                        HStack(spacing: 8) {
+                            Circle().fill(l.working ? Color.green : Color.white.opacity(0.2)).frame(width: 6, height: 6)
+                            Text(l.name.split(separator: " ").prefix(2).joined(separator: " ")).font(.system(size: 11, weight: .bold)).lineLimit(1).frame(width: 120, alignment: .leading)
+                            GeometryReader { g in
+                                let w = g.size.width
+                                ZStack(alignment: .topLeading) {
+                                    RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.04)).frame(height: 30)
+                                    // hour grid
+                                    ForEach(Array(stride(from: 9, through: 22, by: 1)), id: \.self) { h in
+                                        if let x = hourX(String(format: "%02d:00", h), w) { Rectangle().fill(Color.white.opacity(0.06)).frame(width: 1, height: 30).position(x: x, y: 15) }
+                                    }
+                                    // task slots: one hour ending at the due time, with the task name
+                                    ForEach(Array(l.items.enumerated()), id: \.offset) { _, it in
+                                        if let x2 = hourX(it.time, w) {
+                                            let x1 = max(0, x2 - w / 14)
+                                            RoundedRectangle(cornerRadius: 5).fill(LinearGradient(colors: [WidgetKind.week.color.opacity(0.9), WidgetKind.week.color.opacity(0.6)], startPoint: .top, endPoint: .bottom))
+                                                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.black.opacity(0.35), lineWidth: 1))
+                                                .overlay(Text(it.title).font(.system(size: 9, weight: .bold)).foregroundColor(.black.opacity(0.85)).lineLimit(1).padding(.horizontal, 4), alignment: .leading)
+                                                .frame(width: max(18, x2 - x1), height: 18).position(x: x1 + max(18, x2 - x1) / 2, y: 11)
+                                                .help(it.title + (it.client.isEmpty ? "" : " · " + it.client) + " · due " + ampm(it.time))
+                                        }
+                                    }
+                                    // what they actually worked on (thin bar under the slots)
+                                    ForEach(Array((l.blocks ?? []).enumerated()), id: \.offset) { _, b in
+                                        if let x1 = hourX(b.start, w) {
+                                            let x2 = hourX(b.end, w) ?? w
+                                            Capsule().fill(b.active ? Color.green : WidgetKind.tasks.color)
+                                                .frame(width: max(4, x2 - x1), height: 5).position(x: x1 + max(4, x2 - x1) / 2, y: 26)
+                                                .help("Worked: " + b.title + " · " + b.start + "–" + b.end)
+                                        }
+                                    }
+                                    if let x = hourX(nowHHMM, w) { Rectangle().fill(m.accent).frame(width: 2, height: 32).position(x: x, y: 15) }
+                                }
+                            }.frame(height: 30)
+                            Text(l.items.isEmpty ? ((l.blocks ?? []).isEmpty ? "—" : "") : String(l.items.count) + " due").font(.system(size: 9, weight: .semibold)).foregroundColor(.white.opacity(0.5)).frame(width: 44, alignment: .trailing)
+                        }
+                    }
+                }
+                HStack(spacing: 14) {
+                    HStack(spacing: 4) { RoundedRectangle(cornerRadius: 3).fill(WidgetKind.week.color).frame(width: 14, height: 8); Text("Task slot (1h before due)") }
+                    HStack(spacing: 4) { Capsule().fill(WidgetKind.tasks.color).frame(width: 14, height: 4); Text("Time worked") }
+                    HStack(spacing: 4) { Capsule().fill(Color.green).frame(width: 14, height: 4); Text("Working now") }
+                    HStack(spacing: 4) { Rectangle().fill(m.accent).frame(width: 2, height: 10); Text("Now") }
+                }.font(.system(size: 9)).foregroundColor(.white.opacity(0.55))
             }
         }
     }
