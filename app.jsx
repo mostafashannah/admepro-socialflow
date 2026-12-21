@@ -12877,6 +12877,40 @@ function sfPrayerTimes(date){
   Object.keys(r).forEach(k=>{out[k]=fix(r[k]+off-lng/15+(adj[k]||0));});
   return out;
 }
+// Popup (bottom right, any page): a prayer not ticked yet while the next prayer is 15 minutes away or less.
+function PrayerReminder({email, logs=[]}){
+  const [now,setNow]=useState(new Date());
+  const [hide,setHide]=useState({});
+  const [saved,setSaved]=useState({});
+  useEffect(()=>{const t=setInterval(()=>setNow(new Date()),30000);return ()=>clearInterval(t);},[]);
+  if(!email) return null;
+  const cairo=new Date(now.toLocaleString("en-US",{timeZone:"Africa/Cairo"}));
+  const day=`${cairo.getFullYear()}-${String(cairo.getMonth()+1).padStart(2,"0")}-${String(cairo.getDate()).padStart(2,"0")}`;
+  const pt=sfPrayerTimes(cairo); const nowH=cairo.getHours()+cairo.getMinutes()/60;
+  const seq=[["fajr","Fajr","الفجر","dhuhr","Dhuhr"],["dhuhr","Dhuhr","الظهر","asr","Asr"],["asr","Asr","العصر","maghrib","Maghrib"],["maghrib","Maghrib","المغرب","isha","Isha"]];
+  const all=[...(logs||[]),...(pointsBridge.prayers||[])];
+  const isDone=k=>saved[k]||all.some(r=>r.user_email===email&&String(r.prayer_date||"").slice(0,10)===day&&r.prayer===k);
+  const hit=seq.find(([k,,,n])=>{const left=pt[n]-nowH; return nowH>=pt[k] && left>0 && left<=0.25 && !isDone(k) && !hide[day+k];});
+  if(!hit) return null;
+  const [k,en,ar,,nextEn]=hit; const mins=Math.max(1,Math.round((pt[hit[3]]-nowH)*60));
+  const mark=async()=>{ setSaved(x=>({...x,[k]:true})); try{ const res=await ce("PrayerLog",[{user_email:email,prayer_date:day,prayer:k}]); const r=(Array.isArray(res)?res[0]:res); if(r) pointsBridge.prayers=[...(pointsBridge.prayers||[]),r]; }catch(e){ setSaved(x=>({...x,[k]:false})); } };
+  return (
+    <div style={{position:"fixed",right:16,bottom:"calc(84px + env(safe-area-inset-bottom))",zIndex:9999,width:"min(320px,calc(100vw - 32px))",background:"var(--surface)",border:"1px solid var(--accent)",borderRadius:16,boxShadow:"0 12px 32px rgba(0,0,0,.18)",padding:14}} className="fade-in">
+      <div style={{display:"flex",gap:10,alignItems:"flex-start"}}>
+        <span style={{fontSize:22}}>🕌</span>
+        <div style={{flex:1,minWidth:0}}>
+          <p style={{fontSize:14,fontWeight:800}}>You haven't marked {en} yet · {ar}</p>
+          <p style={{fontSize:12,color:"var(--text3)",marginTop:2}}>{nextEn} starts in <b style={{color:"var(--accent)"}}>{mins} min</b>. Pray {en} before it's missed.</p>
+        </div>
+        <button onClick={()=>setHide(h=>({...h,[day+k]:true}))} style={{background:"none",border:"none",cursor:"pointer",fontSize:16,color:"var(--text3)"}}>✕</button>
+      </div>
+      <div style={{display:"flex",gap:8,marginTop:10}}>
+        <button onClick={mark} style={{flex:1,padding:"8px 10px",borderRadius:10,border:"none",background:"var(--accent)",color:"#fff",fontWeight:800,fontSize:12,cursor:"pointer"}}>✓ I prayed {en} · +1 pt</button>
+        <button onClick={()=>setHide(h=>({...h,[day+k]:true}))} style={{padding:"8px 10px",borderRadius:10,border:"1px solid var(--border)",background:"transparent",color:"var(--text)",fontWeight:700,fontSize:12,cursor:"pointer"}}>Later</button>
+      </div>
+    </div>
+  );
+}
 function PrayerTimesCard({email, logs=[]}){
   const [now,setNow]=useState(new Date());
   useEffect(()=>{const t=setInterval(()=>setNow(new Date()),30000);return ()=>clearInterval(t);},[]);
@@ -63069,6 +63103,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
 
     {/* Toast */}
     {toast&&<Toast message={toast} onDone={()=>setToast(null)}/>}
+    {currentUser&&currentUser.role!=="client"&&<PrayerReminder email={currentUser.email} logs={data.prayerLogs||[]}/>}
     {reconInteg&&<IntegrationWizard open reconnect existingIntegration={reconInteg} currentUser={currentUser} clients={data.clients||[]}
       onClose={()=>setReconInteg(null)}
       onSave={async(d)=>{ await updateIntegration({...reconInteg, ...d, status:"active"}); setReconInteg(null); setToast(" Reconnected"); }}/>}
