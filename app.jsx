@@ -40108,6 +40108,39 @@ function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange
       {/* ─── ATTENDANCE & LEAVE TAB ─── */}
       {tab==="work"&&teamMember&&<MyWorkTab member={teamMember} attendanceRecords={attendanceRecords} leaveRequests={leaveRequests} onSubmit={onSubmitLeaveRequest}/>}
       {currentUser?.role!=="client"&&<MacIslandKeyCard/>}
+      {currentUser?.role!=="client"&&<ClaudeMcpCard/>}
+    </div>
+  );
+}
+// Connect Claude (MCP): a personal key + ready-to-paste setup for Claude Code / Claude Desktop.
+function ClaudeMcpCard(){
+  const [key,setKey]=useState(""); const [busy,setBusy]=useState(false); const [copied,setCopied]=useState(""); const [err,setErr]=useState("");
+  const url=window.location.origin+"/mcp.php";
+  const make=async()=>{ setBusy(true); setErr(""); try{ const r=await fetch("/island.php",{method:"POST",headers:{"Content-Type":"application/json","X-SF-Session":sfSession.get()},body:JSON.stringify({action:"device_key"})}); const j=await r.json(); if(j&&j.key) setKey(j.key); else setErr(j?.error||"Could not create a key"); }catch(e){ setErr("Could not create a key"); } setBusy(false); };
+  const copy=(t,w)=>{ try{ navigator.clipboard.writeText(t); setCopied(w); setTimeout(()=>setCopied(""),1600); }catch(e){} };
+  const code=`claude mcp add --transport http socialflow ${url} --header "Authorization: Bearer ${key}"`;
+  const desktop=JSON.stringify({mcpServers:{socialflow:{command:"npx",args:["-y","mcp-remote",url,"--header","Authorization:Bearer ${SF_KEY}"],env:{SF_KEY:key}}}},null,2);
+  const box=(label,text,w)=>(<div style={{display:"flex",flexDirection:"column",gap:6}}>
+    <p style={{fontSize:12,fontWeight:700}}>{label}</p>
+    <div style={{display:"flex",gap:8,alignItems:"flex-start"}}>
+      <pre style={{flex:1,minWidth:0,margin:0,padding:"8px 10px",borderRadius:8,background:"var(--surface2)",border:"1px solid var(--border)",fontSize:11,whiteSpace:"pre-wrap",wordBreak:"break-all",maxHeight:180,overflow:"auto"}}>{text}</pre>
+      <Btn size="sm" onClick={()=>copy(text,w)}>{copied===w?"Copied":"Copy"}</Btn>
+    </div></div>);
+  return (
+    <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,padding:16,display:"flex",flexDirection:"column",gap:12}}>
+      <div style={{display:"flex",alignItems:"center",gap:10}}>
+        <div style={{width:32,height:32,borderRadius:9,background:"var(--surface2)",border:"1px solid var(--border)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Ico d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z" size={16} stroke="var(--text)"/></div>
+        <div><p style={{fontSize:15,fontWeight:800}}>Connect Claude</p><p style={{fontSize:11,color:"var(--text3)"}}>Use SocialFlow from Claude Code or Claude Desktop — your tasks, clients, approvals and more, with your own access only.</p></div>
+      </div>
+      {!key?<div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
+        <Btn size="sm" onClick={make} disabled={busy}>{busy?"Creating…":"Create my Claude key"}</Btn>
+        <span style={{fontSize:11,color:"var(--text3)"}}>A personal key just for Claude. Keep it private — it acts as you.</span>
+        {err&&<span style={{fontSize:11,color:"#ef4444"}}>{err}</span>}
+      </div>:<>
+        {box("Claude Code — run this once in Terminal",code,"code")}
+        {box("Claude Desktop — add to Settings → Developer → Edit Config (needs Node.js), then restart Claude",desktop,"desk")}
+        <p style={{fontSize:11,color:"var(--text3)"}}>Then ask Claude things like “what's on my plate today in SocialFlow?” or “create a task for RB Jewelry due tomorrow”.</p>
+      </>}
     </div>
   );
 }
