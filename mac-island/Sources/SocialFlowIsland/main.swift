@@ -845,25 +845,45 @@ struct IslandView: View {
             NotchShape(radius: r).fill(Color.black)
         }
     }
+    // One shape that morphs (like Apple's Dynamic Island): its size and corners spring between the notch
+    // and the open island, while the content fades/shrinks a moment before it closes and after it opens.
+    var liveWide: Bool { m.alert != nil || m.voiceState == "listening" || m.voiceState == "thinking" }
+    var islandW: CGFloat { m.expanded ? kWide : (liveWide ? 460 : kCollapsed.width) }
+    var islandH: CGFloat { m.expanded ? max(m.contentSize.height, 120) : kCollapsed.height }
+    var morph: Animation { .spring(response: 0.48, dampingFraction: 0.8, blendDuration: 0.1) }
     var body: some View {
         VStack(spacing: 8) {
+            ZStack(alignment: .top) {
+                Group {
+                    if m.expanded { islandBackground(32) } else { NotchShape(radius: 16).fill(Color.black) }
+                }
+                .frame(width: islandW, height: islandH)
+                .shadow(color: .black.opacity(m.expanded ? 0.45 : 0), radius: 24, y: 10)
+                if m.expanded {
+                    expandedView
+                        .transition(.asymmetric(
+                            insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .top)).animation(.spring(response: 0.42, dampingFraction: 0.82).delay(0.07)),
+                            removal: .opacity.combined(with: .scale(scale: 0.92, anchor: .top)).animation(.easeIn(duration: 0.14))))
+                } else {
+                    collapsedView
+                        .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.22).delay(0.16)), removal: .opacity.animation(.easeIn(duration: 0.08))))
+                }
+            }
+            .frame(width: islandW, height: islandH, alignment: .top)
+            .clipShape(NotchShape(radius: m.expanded ? 32 : 16))
             if m.expanded {
-                expandedView
-                    .background(islandBackground(32).shadow(color: .black.opacity(0.45), radius: 24, y: 10))
-                    .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.97, anchor: .top)), removal: .opacity))
-                tabBar.transition(.opacity)
-            } else {
-                collapsedView
-                    .background(NotchShape(radius: 16).fill(Color.black))
-                    .transition(.opacity)
+                tabBar.transition(.asymmetric(
+                    insertion: .opacity.combined(with: .offset(y: -14)).animation(.spring(response: 0.42, dampingFraction: 0.8).delay(0.1)),
+                    removal: .opacity.combined(with: .offset(y: -18)).animation(.easeIn(duration: 0.12))))
             }
             Spacer(minLength: 0)
         }
         .frame(width: kPanelSize.width, height: kPanelSize.height, alignment: .top)
         .foregroundColor(.white)
         .modifier(LightTheme(on: m.light && !m.glass))
-        .animation(.spring(response: 0.42, dampingFraction: 0.82), value: m.expanded)
-        .animation(.spring(response: 0.42, dampingFraction: 0.82), value: m.alert)
+        .animation(morph, value: m.expanded)
+        .animation(morph, value: liveWide)
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: m.contentSize)
     }
 
     var clock: String { let f = DateFormatter(); f.dateFormat = "h:mm"; return f.string(from: m.now) }
