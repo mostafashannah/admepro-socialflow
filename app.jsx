@@ -12689,7 +12689,7 @@ function AdminControlCenter({data, setPage, onDecideLeaveRequest, onOpenPost, on
           {leaves.length>0&&<div style={{display:"flex",flexDirection:"column",gap:6,marginTop:12}}>
             {leaves.slice(0,4).map(r=>(
               <div key={r.id} style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",padding:"8px 12px",borderRadius:10,background:"var(--surface2)"}}>
-                <span style={{flex:1,minWidth:180,fontSize:13}}><b>{r.member_name||r.user_name||r.requester_name||r.email}</b> — {String(r.type||"leave").replace(/_/g," ")} · {r.start_date||r.date}{r.days?` · ${r.days} day(s)`:""}</span>
+                <span style={{flex:1,minWidth:180,fontSize:13}}><b>{r.member_name||r.user_name||r.requester_name||r.email}</b> — {String(r.type||"leave").replace(/_/g," ")} · {r.start_date||r.date}{r.type==="personal_leave"?` · ${r.start_time&&r.end_time?`${String(r.start_time).slice(0,5)}–${String(r.end_time).slice(0,5)} · `:""}${Number(r.hours)||0}h`:(r.days?` · ${r.days} day(s)`:"")}</span>
                 <button onClick={()=>onDecideLeaveRequest&&onDecideLeaveRequest(r,"approve")} style={{background:"#10b981",color:"#fff",border:"none",borderRadius:8,padding:"6px 12px",fontWeight:700,fontSize:12,cursor:"pointer"}}>Approve</button>
                 <button onClick={()=>onDecideLeaveRequest&&onDecideLeaveRequest(r,"reject")} style={{background:"#ef444418",color:"#ef4444",border:"none",borderRadius:8,padding:"6px 12px",fontWeight:700,fontSize:12,cursor:"pointer"}}>Reject</button>
               </div>))}
