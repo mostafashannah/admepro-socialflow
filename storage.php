@@ -75,16 +75,38 @@ if (!is_dir($dir)) mkdir($dir, 0755, true);
 // Stream the upload straight to disk. Reading the whole body into a PHP variable (file_get_contents) ran out of memory on big
 // videos before they were even saved; copying the stream uses a few KB of memory whatever the size.
 @set_time_limit(0);
-$in = fopen('php://input', 'rb'); $out = $in ? fopen($dest, 'wb') : false;
+// Written to a temp name first, then renamed into place: the final path may be a hard link shared with
+// identical files (see dedup below), and writing into it directly would change every copy.
+$part = $dest . '.part' . bin2hex(random_bytes(4));
+$in = fopen('php://input', 'rb'); $out = $in ? fopen($part, 'wb') : false;
 $copied = ($in && $out) ? stream_copy_to_stream($in, $out) : false;
 if ($in) fclose($in); if ($out) fclose($out);
 $expected = isset($_SERVER['CONTENT_LENGTH']) ? (int)$_SERVER['CONTENT_LENGTH'] : null;
-if ($copied === false || ($expected !== null && $expected > 0 && $copied < $expected)) {
-    if (is_file($dest)) @unlink($dest);   // never leave a half-written video behind
+if ($copied === false || ($expected !== null && $expected > 0 && $copied < $expected) || !@rename($part, $dest)) {
+    if (is_file($part)) @unlink($part);   // never leave a half-written video behind
     http_response_code(500);
     echo json_encode(['error' => 'Failed to write file (the upload was cut off or the disk is full)']);
     exit;
 }
+
+// Same file uploaded again (any folder, any name): keep ONE copy on disk. The new path becomes a hard link
+// to the existing bytes, so every URL still works on its own and deleting one path never removes the others.
+// Index: STORAGE_ROOT/.dedup/ab/<sha1> (dot folder: not served by nginx, skipped by the storage scanners).
+try {
+    $sha = @sha1_file($dest);
+    if ($sha && $copied > 0) {
+        $idxDir = STORAGE_ROOT . '/.dedup/' . substr($sha, 0, 2);
+        $idx = $idxDir . '/' . $sha;
+        if (is_file($idx)) { $st = @stat($idx); if ($st && $st['nlink'] <= 1) { @unlink($idx); } } // only the index is left: stale
+        if (is_file($idx) && filesize($idx) === filesize($dest) && sha1_file($idx) === $sha) {
+            $lnk = $dest . '.lnk' . bin2hex(random_bytes(4));
+            if (@link($idx, $lnk)) { if (!@rename($lnk, $dest)) @unlink($lnk); }
+        } elseif (!is_file($idx)) {
+            if (!is_dir($idxDir)) @mkdir($idxDir, 0755, true);
+            @link($dest, $idx);
+        }
+    }
+} catch (Throwable $e) { /* dedup is best-effort: the upload itself already succeeded */ }
 
 echo json_encode([
     'Key' => $bucket . '/' . $path,

@@ -60,7 +60,7 @@ function walkFiles($dir, $baseLen) {
     $items = @scandir($dir);
     if ($items === false) return $out;
     foreach ($items as $item) {
-        if ($item === '.' || $item === '..') continue;
+        if ($item === '.' || $item === '..' || $item[0] === '.') continue; // dot entries (e.g. the .dedup index) are not user files
         $full = $dir . '/' . $item;
         if (is_dir($full)) { $out = array_merge($out, walkFiles($full, $baseLen)); }
         else { $out[] = ['path' => substr($full, $baseLen), 'size' => filesize($full), 'mtime' => filemtime($full), 'full' => $full]; }
