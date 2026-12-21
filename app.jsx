@@ -6674,7 +6674,7 @@ function AssetPickerModal({open, assets=[], onPick, onClose, multiple=true, allo
                     ):isVid?(
                       <div style={{width:"100%",height:"100%",display:"flex",alignItems:"center",justifyContent:"center",background:"var(--surface2)"}}><Ico d={Icons.play} size={26} stroke="var(--text3)"/></div>
                     ):(
-                      <img src={a.file_url} alt={a.name} loading="lazy" decoding="async" style={{width:"100%",height:"100%",objectFit:"cover"}}/>
+                      <img src={sfThumb(a.file_url, 240)} onError={e=>{ if(e.currentTarget.src!==a.file_url && !e.currentTarget.dataset.full){ e.currentTarget.dataset.full="1"; e.currentTarget.src=a.file_url; } }} alt={a.name} loading="lazy" decoding="async" style={{width:"100%",height:"100%",objectFit:"cover"}}/>
                     )}
                     {isSel&&<div style={{position:"absolute",inset:0,background:"var(--accent)44",display:"flex",alignItems:"center",justifyContent:"center"}}>
                       <div style={{width:24,height:24,borderRadius:99,background:"var(--accent)",display:"flex",alignItems:"center",justifyContent:"center"}}>
