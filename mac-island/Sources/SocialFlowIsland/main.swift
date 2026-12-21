@@ -62,6 +62,12 @@ enum AddKind: String, CaseIterable, Identifiable {
     var title: String { self == .task ? "Task" : (self == .lead ? "Lead" : "Transaction") }
     var icon: String { self == .task ? "checklist" : (self == .lead ? "person.crop.circle.badge.plus" : "banknote") }
 }
+struct CardPerson: Codable { let name: String; let role: String }
+struct CardFile: Codable { let name: String; let url: String; let type: String }
+struct CardComment: Codable { let author: String; let text: String; let system: Bool; let at: String }
+struct TaskCard: Codable { let id: String; let title: String; let client: String; let stage: String; let stage_key: String; let due: String
+    let platform: String; let post_type: String; let brief: String; let caption: String; let text_on_visual: String
+    let people: [CardPerson]; let files: [CardFile]; let comments: [CardComment] }
 struct IslandLive: Codable, Identifiable { var id: String { title + time }; let title: String; let client: String; let time: String }
 struct IslandData: Codable {
     let name: String; let email: String?; let today: String; let timer: IslandTimer?; let tracked_today: Int
@@ -71,7 +77,7 @@ struct IslandData: Codable {
 }
 
 enum IslandTab: String, CaseIterable, Identifiable {
-    case home, timeline, tasks, finance, approvals, prayer, music, focus, pro, add, search
+    case home, timeline, tasks, finance, approvals, prayer, music, focus, pro, add, search, task
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -79,6 +85,7 @@ enum IslandTab: String, CaseIterable, Identifiable {
         case .timeline: return "Timeline"
         case .finance: return "Finance"
         case .search: return "Search  ⌥Space"
+        case .task: return "Task"
         case .approvals: return "Approvals"
         case .add: return "Quick add"
         case .tasks: return "Tasks"
@@ -94,6 +101,7 @@ enum IslandTab: String, CaseIterable, Identifiable {
         case .timeline: return "calendar.day.timeline.left"
         case .finance: return "banknote.fill"
         case .search: return "magnifyingglass"
+        case .task: return "doc.text"
         case .approvals: return "checkmark.seal.fill"
         case .add: return "plus"
         case .tasks: return "checklist"
@@ -889,7 +897,7 @@ final class IslandModel: ObservableObject {
     func openResult(_ r: [String: String]) {
         let id = r["id"] ?? ""
         switch r["kind"] {
-        case "task": openTask(id)
+        case "task": openCard(id)
         case "client": NSWorkspace.shared.open(URL(string: kServer + "/?page=clients&client=" + id)!)
         default: NSWorkspace.shared.open(URL(string: kServer + "/?page=leads&lead=" + id)!)
         }
@@ -914,6 +922,41 @@ final class IslandModel: ObservableObject {
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
         p.arguments = ["-c", "curl -fsSL '\(kServer)/downloads/install-island.sh' | bash"]
         try? p.run()
+    }
+
+    // Task card
+    @Published var card: TaskCard?
+    @Published var commentText = ""
+    var cardBackTab: IslandTab = .tasks
+    func openCard(_ id: String) {
+        if tab != .task { cardBackTab = tab }
+        if card?.id != id { card = nil }
+        tab = .task; pinned = true
+        guard let req = request("/island.php", method: "POST", body: try? JSONSerialization.data(withJSONObject: ["action": "task_detail", "id": id])) else { return }
+        URLSession.shared.dataTask(with: req) { [weak self] b, resp, _ in
+            struct Wrap: Codable { let task: TaskCard }
+            let ok = ((resp as? HTTPURLResponse)?.statusCode ?? 500) < 300
+            let w = b.flatMap { try? JSONDecoder().decode(Wrap.self, from: $0) }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if ok, let w = w { self.card = w.task } else { self.show(IslandAlert(icon: "exclamationmark.triangle.fill", text: "Couldn't open this task", tint: .orange)); self.tab = self.cardBackTab }
+            }
+        }.resume()
+    }
+    func sendComment() {
+        let text = commentText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, let id = card?.id else { return }
+        commentText = ""
+        action(["action": "add_comment", "id": id, "text": text]) { [weak self] ok in if ok { self?.openCard(id) } }
+    }
+    func timerToggleId(_ id: String, _ title: String) {
+        let t = IslandTask(id: id, title: title, client: "", stage: "", due_date: "", due_time: "", overdue: false, today: false, stage_key: nil)
+        timerToggle(t)
+    }
+    func sendToReviewId(_ id: String, _ title: String) {
+        let t = IslandTask(id: id, title: title, client: "", stage: "", due_date: "", due_time: "", overdue: false, today: false, stage_key: nil)
+        sendToReview(t)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.openCard(id) }
     }
 
     // Quick-add form
@@ -1220,7 +1263,7 @@ struct IslandView: View {
             case .tasks: return m.isOn(.tasks)
             case .approvals: return !(m.data?.approvals ?? []).isEmpty
             case .finance: return m.data?.finance != nil
-            case .add, .search: return false
+            case .add, .search, .task: return false
             default: return true
             }
         }
@@ -1283,6 +1326,8 @@ struct IslandView: View {
             financeTab
         case .search:
             searchTab
+        case .task:
+            taskCardTab
         case .approvals:
             approvalsCard
         case .add:
@@ -1478,7 +1523,7 @@ struct IslandView: View {
                 ForEach(Array((due.isEmpty ? all : due).prefix(3))) { t in
                     HStack(spacing: 6) {
                         RoundedRectangle(cornerRadius: 1).fill(t.overdue ? Color.red : WidgetKind.tasks.color).frame(width: 2, height: 14)
-                            .onTapGesture { m.openTask(t.id) }
+                            .onTapGesture { m.openCard(t.id) }
                             .opacity(t.overdue && Calendar.current.component(.second, from: m.now) % 2 == 0 ? 0.3 : 1)
                             .animation(.easeInOut(duration: 0.8), value: m.now)
                         Text(t.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
@@ -1674,6 +1719,152 @@ struct IslandView: View {
         }
     }
 
+
+    // MARK: Task card (opens in the island when you click a task)
+    func cardSection<C: View>(_ title: String, _ icon: String, _ color: Color, @ViewBuilder _ c: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 10, weight: .bold)).foregroundColor(color)
+                Text(title.uppercased()).font(.system(size: 9, weight: .heavy)).kerning(0.8).foregroundColor(.white.opacity(0.5))
+            }
+            c()
+        }
+        .padding(12).frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(LinearGradient(colors: [color.opacity(0.14), Color.white.opacity(0.04)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(color.opacity(0.15), lineWidth: 1))
+    }
+    var taskCardTab: some View {
+        Group {
+            if let t = m.card {
+                let running = m.data?.timer?.post_id == t.id
+                VStack(alignment: .leading, spacing: 10) {
+                    // header
+                    HStack(alignment: .center, spacing: 12) {
+                        Button { withAnimation(.easeInOut(duration: 0.2)) { m.tab = m.cardBackTab } } label: {
+                            Image(systemName: "chevron.left").font(.system(size: 12, weight: .bold)).frame(width: 30, height: 30).background(Circle().fill(Color.white.opacity(0.1)))
+                        }.buttonStyle(.plain)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(t.title).font(.system(size: 18, weight: .bold)).lineLimit(1)
+                            HStack(spacing: 6) {
+                                Text(t.stage.capitalized).font(.system(size: 10, weight: .bold)).padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(WidgetKind.tasks.color.opacity(0.6)))
+                                Text([t.client, t.platform.capitalized, t.post_type.capitalized].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 11)).foregroundColor(.white.opacity(0.6)).lineLimit(1)
+                                if !t.due.isEmpty { Label(t.due, systemImage: "calendar").font(.system(size: 10, weight: .semibold)).foregroundColor(.white.opacity(0.7)) }
+                            }
+                        }
+                        Spacer()
+                        Button { if let it = m.data?.tasks.first(where: { $0.id == t.id }) { m.timerToggle(it) } else { m.timerToggleId(t.id, t.title) } } label: {
+                            Label(running ? "Pause" : "Start", systemImage: running ? "pause.fill" : "play.fill").font(.system(size: 12, weight: .bold))
+                                .padding(.horizontal, 14).padding(.vertical, 7).background(Capsule().fill(running ? Color.green.opacity(0.85) : Color.white.opacity(0.12)))
+                        }.buttonStyle(.plain)
+                        if ["design", "content_creation"].contains(t.stage_key) {
+                            Button { m.sendToReviewId(t.id, t.title) } label: {
+                                Label("Send to review", systemImage: "paperplane.fill").font(.system(size: 12, weight: .bold))
+                                    .padding(.horizontal, 14).padding(.vertical, 7).background(Capsule().fill(WidgetKind.approvals.color.opacity(0.85)))
+                            }.buttonStyle(.plain)
+                        }
+                        Button { m.openTask(t.id) } label: {
+                            Image(systemName: "arrow.up.right.square").font(.system(size: 12, weight: .bold)).frame(width: 30, height: 30).background(Circle().fill(Color.white.opacity(0.1)))
+                        }.buttonStyle(.plain).help("Open in SocialFlow")
+                    }
+                    HStack(alignment: .top, spacing: 10) {
+                        // brief + copy
+                        VStack(spacing: 10) {
+                            cardSection("Brief", "doc.text.fill", WidgetKind.tasks.color) {
+                                ScrollView { Text(t.brief.isEmpty ? "No brief yet." : t.brief).font(.system(size: 12)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(height: 110)
+                            }
+                            if !t.caption.isEmpty || !t.text_on_visual.isEmpty {
+                                cardSection("Caption & text on visual", "text.quote", WidgetKind.music.color) {
+                                    ScrollView {
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            if !t.caption.isEmpty { Text(t.caption).font(.system(size: 11)).textSelection(.enabled) }
+                                            if !t.text_on_visual.isEmpty { Text("On visual: " + t.text_on_visual).font(.system(size: 11, weight: .semibold)).foregroundColor(.white.opacity(0.75)).textSelection(.enabled) }
+                                        }.frame(maxWidth: .infinity, alignment: .leading)
+                                    }.frame(height: 70)
+                                }
+                            }
+                        }.frame(maxWidth: .infinity)
+                        // files
+                        cardSection("Files · \(t.files.count)", "photo.on.rectangle.angled", WidgetKind.week.color) {
+                            ScrollView {
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], spacing: 8) {
+                                    ForEach(Array(t.files.enumerated()), id: \.offset) { _, f in
+                                        Button { if let u = URL(string: f.url.hasPrefix("http") ? f.url : kServer + f.url) { NSWorkspace.shared.open(u) } } label: {
+                                            VStack(spacing: 3) {
+                                                ZStack {
+                                                    RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06))
+                                                    if f.type == "image" || f.type.hasPrefix("image") || f.type == "video" {
+                                                        AsyncImage(url: URL(string: kServer + "/thumb.php?w=240&u=" + (f.url.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? f.url))) { img in img.resizable().scaledToFill() } placeholder: { ProgressView().controlSize(.small) }
+                                                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                                                        if f.type == "video" { Image(systemName: "play.circle.fill").font(.system(size: 18)).shadow(radius: 3) }
+                                                    } else {
+                                                        Image(systemName: f.type == "link" ? "link" : "doc.fill").font(.system(size: 20)).foregroundColor(.white.opacity(0.6))
+                                                    }
+                                                }.frame(height: 70).clipped()
+                                                Text(f.name).font(.system(size: 9)).lineLimit(1)
+                                            }
+                                        }.buttonStyle(.plain)
+                                    }
+                                }
+                            }.frame(height: 150)
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.up.doc").font(.system(size: 10))
+                                Text(m.uploadingTo == t.id ? "Uploading…" : "Drop files here to add them").font(.system(size: 10, weight: .semibold))
+                            }
+                            .foregroundColor(.white.opacity(0.6)).frame(maxWidth: .infinity).padding(.vertical, 8)
+                            .background(RoundedRectangle(cornerRadius: 10).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])).foregroundColor(.white.opacity(0.25)))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
+                            var urls: [URL] = []; let g = DispatchGroup()
+                            for pr in providers {
+                                g.enter()
+                                pr.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                                    if let d = item as? Data, let u = URL(dataRepresentation: d, relativeTo: nil) { urls.append(u) } else if let u = item as? URL { urls.append(u) }
+                                    g.leave()
+                                }
+                            }
+                            g.notify(queue: .main) { if !urls.isEmpty { m.upload(urls, to: t.id, title: t.title); DispatchQueue.main.asyncAfter(deadline: .now() + 4) { m.openCard(t.id) } } }
+                            return true
+                        }
+                        // people + comments
+                        cardSection("Team & comments", "bubble.left.and.bubble.right.fill", WidgetKind.pro.color) {
+                            HStack(spacing: 6) {
+                                ForEach(Array(t.people.enumerated()), id: \.offset) { _, p in
+                                    Text(p.name.split(separator: " ").first.map(String.init) ?? p.name).font(.system(size: 10, weight: .bold))
+                                        .padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(Color.white.opacity(0.1))).help(p.role)
+                                }
+                            }
+                            ScrollViewReader { proxy in
+                                ScrollView {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        if t.comments.isEmpty { Text("No comments yet").font(.system(size: 11)).foregroundColor(.white.opacity(0.5)) }
+                                        ForEach(Array(t.comments.enumerated()), id: \.offset) { i, c in
+                                            VStack(alignment: .leading, spacing: 1) {
+                                                Text(c.author + (c.at.isEmpty ? "" : " · " + String(c.at.suffix(5)))).font(.system(size: 9, weight: .bold)).foregroundColor(.white.opacity(0.5))
+                                                Text(c.text).font(.system(size: 11)).foregroundColor(c.system ? .white.opacity(0.55) : .white).italic(c.system).textSelection(.enabled)
+                                            }.id(i)
+                                        }
+                                    }.frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .frame(height: 120)
+                                .onAppear { proxy.scrollTo(t.comments.count - 1, anchor: .bottom) }
+                            }
+                            HStack(spacing: 6) {
+                                TextField("Write a comment…", text: $m.commentText, onCommit: { m.sendComment() })
+                                    .textFieldStyle(.plain).font(.system(size: 11)).padding(.horizontal, 10).padding(.vertical, 6).background(Capsule().fill(Color.white.opacity(0.09)))
+                                    .onTapGesture { m.pinned = true }
+                                Button { m.sendComment() } label: { Image(systemName: "paperplane.fill").font(.system(size: 11)).frame(width: 28, height: 28).background(Circle().fill(WidgetKind.pro.color.opacity(0.85))) }.buttonStyle(.plain)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            } else {
+                HStack { ProgressView().controlSize(.small); Text("Opening task…").font(.system(size: 12)).foregroundColor(.white.opacity(0.6)) }.frame(maxWidth: .infinity, minHeight: 120)
+            }
+        }
+    }
+
     var searchTab: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
@@ -1726,7 +1917,7 @@ struct IslandView: View {
                             Text("Approve").font(.system(size: 11, weight: .bold)).padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(Color.green.opacity(0.85)))
                         }.buttonStyle(.plain)
                     } else {
-                        Button { m.openTask(a.id) } label: {
+                        Button { m.openCard(a.id) } label: {
                             Text("Review").font(.system(size: 11, weight: .bold)).padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(WidgetKind.approvals.color.opacity(0.8)))
                         }.buttonStyle(.plain)
                     }
@@ -1770,7 +1961,7 @@ struct IslandView: View {
                             VStack(spacing: 1) {
                                 Circle().fill(task.overdue ? Color.red : WidgetKind.week.color).frame(width: 8, height: 8)
                                 Text(task.title).font(.system(size: 8)).lineLimit(1).frame(width: 70)
-                            }.position(x: x, y: 60).onTapGesture { m.openTask(task.id) }
+                            }.position(x: x, y: 60).onTapGesture { m.openCard(task.id) }
                         }
                     }
                     // prayers
@@ -2181,9 +2372,9 @@ struct IslandView: View {
         .padding(.vertical, 2)
         .background(RoundedRectangle(cornerRadius: 8).fill(m.uploadingTo == t.id ? Color.green.opacity(0.2) : Color.clear))
         .contentShape(Rectangle())
-        .onTapGesture { m.openTask(t.id) }
+        .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { m.openCard(t.id) } }
         .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in dropFiles(providers, t) }
-        .help("Click to open · drop files here to upload them to this task")
+        .help("Click to open the task · drop files here to upload them")
     }
     func dropFiles(_ providers: [NSItemProvider], _ t: IslandTask) -> Bool {
         var urls: [URL] = []; let g = DispatchGroup()

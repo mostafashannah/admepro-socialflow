@@ -179,6 +179,39 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         sf_out(200, ['ok' => true, 'id' => $id]);
     }
 
+    // Full task card for the island (your own tasks, or any task for managers)
+    if ($act === 'task_detail' || $act === 'add_comment') {
+        $st = $pdo->prepare("SELECT * FROM posts WHERE id = ?"); $st->execute([(string)($in['id'] ?? '')]); $p = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$p) sf_out(404, ['error' => 'Task not found']);
+        $people = array_values(array_unique(array_filter([$p['assigned_to'] ?? '', $p['design_assigned_to'] ?? '', $p['content_assigned_to'] ?? ''])));
+        if (!(in_array($email, $people, true) || $CAN_DECIDE_ALL)) sf_out(403, ['error' => 'Not your task']);
+        if ($act === 'add_comment') {
+            $text = trim((string)($in['text'] ?? '')); if ($text === '') sf_out(400, ['error' => 'Write something']);
+            $pdo->prepare("INSERT INTO comments (id, post_id, content, author_name, author_email, type, audience) VALUES (?, ?, ?, ?, ?, 'comment', 'internal')")->execute([sf_uuid(), $p['id'], $text, $name, $email]);
+            foreach ($people as $to) if ($to !== $email) { try { $pdo->prepare("INSERT INTO notifications (id, recipient_email, title, message, type, is_read, link_type, link_id) VALUES (UUID(), ?, ?, ?, 'info', 0, 'post', ?)")->execute([$to, "$name commented on " . $p['title'], mb_substr($text, 0, 140), $p['id']]); } catch (Throwable $e) {} }
+            sf_out(200, ['ok' => true]);
+        }
+        $names = [];
+        if ($people) { $in2 = implode(',', array_fill(0, count($people), '?')); $st = $pdo->prepare("SELECT email, name FROM team_members WHERE email IN ($in2)"); $st->execute($people); foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $names[$r['email']] = $r['name']; }
+        $role_of = function ($e) use ($p) { $r = []; if (($p['design_assigned_to'] ?? '') === $e) $r[] = 'Design'; if (($p['content_assigned_to'] ?? '') === $e) $r[] = 'Content'; if (($p['assigned_to'] ?? '') === $e) $r[] = 'Owner'; return implode(' · ', $r); };
+        $files = [];
+        foreach ((json_decode((string)($p['design_assets'] ?? ''), true) ?: []) as $a) { $u = $a['url'] ?? ($a['file_url'] ?? ''); if ($u) $files[] = ['name' => (string)($a['name'] ?? basename(parse_url($u, PHP_URL_PATH))), 'url' => $u, 'type' => (string)($a['type'] ?? 'file')]; }
+        foreach ((json_decode((string)($p['design_urls'] ?? ''), true) ?: []) as $u) { if (is_string($u) && $u) $files[] = ['name' => basename(parse_url($u, PHP_URL_PATH)), 'url' => $u, 'type' => preg_match('/\.(mp4|mov|webm)$/i', $u) ? 'video' : 'image']; }
+        $comments = [];
+        try {
+            $st = $pdo->prepare("SELECT author_name, content, type, created_at FROM comments WHERE post_id = ? AND (type IS NULL OR type NOT IN ('review_report')) ORDER BY created_at DESC LIMIT 15"); $st->execute([$p['id']]);
+            foreach (array_reverse($st->fetchAll(PDO::FETCH_ASSOC)) as $c) $comments[] = ['author' => (string)($c['author_name'] ?? ''), 'text' => mb_substr(strip_tags((string)$c['content']), 0, 600), 'system' => ($c['type'] ?? '') === 'stage_change', 'at' => substr((string)$c['created_at'], 0, 16)];
+        } catch (Throwable $e) {}
+        sf_out(200, ['task' => [
+            'id' => (string)$p['id'], 'title' => (string)$p['title'], 'client' => (string)($p['client_name'] ?? ''), 'stage' => str_replace('_', ' ', (string)($p['stage'] ?? '')), 'stage_key' => (string)($p['stage'] ?? ''),
+            'due' => trim(substr((string)($p['due_date'] ?? ''), 0, 10) . ' ' . substr((string)($p['due_time'] ?? ''), 0, 5)),
+            'platform' => (string)($p['platform'] ?? ''), 'post_type' => str_replace('_', ' ', (string)($p['post_type'] ?? '')),
+            'brief' => (string)($p['description'] ?? ''), 'caption' => (string)($p['caption'] ?? ''), 'text_on_visual' => (string)($p['text_on_visual'] ?? ''),
+            'people' => array_map(function ($e) use ($names, $role_of) { return ['name' => (string)($names[$e] ?? $e), 'role' => $role_of($e)]; }, $people),
+            'files' => $files, 'comments' => $comments,
+        ]]);
+    }
+
     // Find a task by (part of) its name, with its files — for Pro's upload / download commands
     if ($act === 'find_task') {
         $q = trim((string)($in['q'] ?? '')); if ($q === '') sf_out(400, ['error' => 'Say which task']);
