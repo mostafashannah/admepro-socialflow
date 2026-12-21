@@ -512,6 +512,9 @@ final class IslandModel: ObservableObject {
         Open tasks:
         \(tasks.isEmpty ? "none" : tasks)
         Prayer times today (Cairo): \(prayers).
+        If the user asks to put/upload a file from their Mac into a task, add one last line exactly: UPLOAD: <file name words> | <folder: Desktop, Downloads, Documents or a folder name> | <task name words>
+        If the user asks to download a task's files to their Mac, add one last line exactly: DOWNLOAD: <task name words> | <folder>
+        Never say you cannot access files: the island app does it after the user confirms.
         If the user asks you to play music (any language, e.g. "شغل حاجة هادية"), reply briefly and add one last line exactly like: PLAY: <2-4 English search words such as calm piano, Amr Diab, quran Mishary, lofi>.
         """
         let payload: [String: Any] = ["model": "claude-sonnet-5-5", "max_tokens": 700, "system": system, "messages": proHistory]
@@ -528,6 +531,15 @@ final class IslandModel: ObservableObject {
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 var text = text
+                for key in ["UPLOAD:", "DOWNLOAD:"] {
+                    if let r = text.range(of: key, options: .backwards) {
+                        let line = text[r.upperBound...].components(separatedBy: "\n").first ?? ""
+                        let parts = line.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+                        text = String(text[..<r.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                        if key == "UPLOAD:", parts.count >= 3 { DispatchQueue.main.async { self.proUpload(file: parts[0], folder: parts[1], task: parts[2]) } }
+                        if key == "DOWNLOAD:", parts.count >= 1 { DispatchQueue.main.async { self.proDownload(task: parts[0], folder: parts.count > 1 ? parts[1] : "Downloads") } }
+                    }
+                }
                 if let r = text.range(of: "PLAY:", options: .backwards) {
                     let q = text[r.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n").first ?? ""
                     text = String(text[..<r.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -597,6 +609,90 @@ final class IslandModel: ObservableObject {
             self?.uploadingTo = nil
             if okCount > 0 { self?.show(IslandAlert(icon: "arrow.up.doc.fill", text: "\(okCount) file\(okCount == 1 ? "" : "s") added to \(title)", tint: .green)) }
             if !lastErr.isEmpty { self?.show(IslandAlert(icon: "exclamationmark.triangle.fill", text: lastErr, tint: .orange)) }
+        }
+    }
+
+
+    // MARK: Pro file commands — "put the file ahmed on the Desktop in task New Year" / "download New Year files to Downloads"
+    struct PendingFileAction { let text: String; let run: () -> Void }
+    @Published var pendingFile: PendingFileAction?
+
+    func folderURL(_ hint: String) -> URL {
+        let fm = FileManager.default, home = fm.homeDirectoryForCurrentUser
+        let h = hint.lowercased()
+        if h.contains("download") || h.contains("داونلود") || h.contains("تنزيل") { return home.appendingPathComponent("Downloads") }
+        if h.contains("document") || h.contains("مستند") { return home.appendingPathComponent("Documents") }
+        if h.contains("desktop") || h.contains("ديسك") || h.contains("سطح") { return home.appendingPathComponent("Desktop") }
+        if !h.isEmpty {
+            for base in ["Desktop", "Documents", "Downloads"] {
+                let b = home.appendingPathComponent(base)
+                if let items = try? fm.contentsOfDirectory(at: b, includingPropertiesForKeys: [.isDirectoryKey]),
+                   let f = items.first(where: { $0.hasDirectoryPath && $0.lastPathComponent.lowercased().contains(h) }) { return f }
+            }
+        }
+        return home.appendingPathComponent("Desktop")
+    }
+    func findFile(_ name: String, in folder: URL) -> URL? {
+        let fm = FileManager.default, n = name.lowercased()
+        let roots = [folder] + ["Desktop", "Downloads", "Documents"].map { fm.homeDirectoryForCurrentUser.appendingPathComponent($0) }
+        for r in roots {
+            guard let en = fm.enumerator(at: r, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+            var depth = 0
+            for case let u as URL in en {
+                depth += 1; if depth > 4000 { break }
+                if !u.hasDirectoryPath && u.lastPathComponent.lowercased().contains(n) { return u }
+            }
+        }
+        return nil
+    }
+    func findTask(_ q: String, done: @escaping ([[String: Any]]) -> Void) {
+        guard let req = request("/island.php", method: "POST", body: try? JSONSerialization.data(withJSONObject: ["action": "find_task", "q": q])) else { done([]); return }
+        URLSession.shared.dataTask(with: req) { b, _, _ in
+            var list: [[String: Any]] = []
+            if let b = b, let j = try? JSONSerialization.jsonObject(with: b) as? [String: Any], let t = j["tasks"] as? [[String: Any]] { list = t }
+            DispatchQueue.main.async { done(list) }
+        }.resume()
+    }
+    func proUpload(file: String, folder: String, task: String) {
+        guard let f = findFile(file, in: folderURL(folder)) else { proReply += "\n\nI couldn't find a file named “\(file)” on your Desktop, Downloads or Documents."; return }
+        findTask(task) { [weak self] list in
+            guard let self = self else { return }
+            guard let t = list.first, let id = t["id"] as? String, let title = t["title"] as? String else { self.proReply += "\n\nI couldn't find a task called “\(task)” that you can upload to."; return }
+            self.pendingFile = PendingFileAction(text: "Upload \(f.lastPathComponent) → \(title)?") { [weak self] in self?.upload([f], to: id, title: title) }
+        }
+    }
+    func proDownload(task: String, folder: String) {
+        findTask(task) { [weak self] list in
+            guard let self = self else { return }
+            guard let t = list.first, let title = t["title"] as? String else { self.proReply += "\n\nI couldn't find a task called “\(task)”."; return }
+            let files = (t["files"] as? [[String: Any]]) ?? []
+            if files.isEmpty { self.proReply += "\n\n“\(title)” has no files yet."; return }
+            let dest = self.folderURL(folder)
+            self.pendingFile = PendingFileAction(text: "Download \(files.count) file\(files.count == 1 ? "" : "s") from \(title) → \(dest.lastPathComponent)?") { [weak self] in
+                self?.download(files, to: dest, title: title)
+            }
+        }
+    }
+    func download(_ files: [[String: Any]], to dest: URL, title: String) {
+        let g = DispatchGroup(); var n = 0
+        for f in files {
+            guard let s = f["url"] as? String, let u = URL(string: s.hasPrefix("http") ? s : kServer + s) else { continue }
+            var name = (f["name"] as? String) ?? u.lastPathComponent
+            if name.isEmpty { name = u.lastPathComponent }
+            g.enter()
+            URLSession.shared.downloadTask(with: u) { tmp, _, _ in
+                if let tmp = tmp {
+                    var target = dest.appendingPathComponent(name)
+                    var i = 1
+                    while FileManager.default.fileExists(atPath: target.path) { target = dest.appendingPathComponent("\(i)_" + name); i += 1 }
+                    if (try? FileManager.default.moveItem(at: tmp, to: target)) != nil { n += 1 }
+                }
+                g.leave()
+            }.resume()
+        }
+        g.notify(queue: .main) { [weak self] in
+            self?.show(IslandAlert(icon: "arrow.down.circle.fill", text: "\(n) file\(n == 1 ? "" : "s") from \(title) saved to \(dest.lastPathComponent)", tint: .green))
+            NSWorkspace.shared.activateFileViewerSelecting([dest])
         }
     }
 
@@ -1661,6 +1757,16 @@ struct IslandView: View {
                 }
                 .frame(maxHeight: 110)
                 .padding(10).background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.06)))
+            }
+            if let pf = m.pendingFile {
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.badge.arrow.up").foregroundColor(WidgetKind.approvals.color)
+                    Text(pf.text).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Spacer()
+                    Button { m.pendingFile = nil } label: { Text("Cancel").font(.system(size: 11, weight: .bold)).padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(Color.white.opacity(0.12))) }.buttonStyle(.plain)
+                    Button { let r = pf.run; m.pendingFile = nil; r() } label: { Text("Confirm").font(.system(size: 11, weight: .bold)).padding(.horizontal, 12).padding(.vertical, 5).background(Capsule().fill(Color.green.opacity(0.85))) }.buttonStyle(.plain)
+                }
+                .padding(10).background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.06)))
             }
             if !m.voiceState.isEmpty {
                 HStack(spacing: 6) {

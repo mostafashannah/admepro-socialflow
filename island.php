@@ -216,6 +216,22 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         sf_out(200, ['ok' => true, 'count' => count($assets)]);
     }
 
+    // Find a task by (part of) its name, with its files — for Pro's upload / download commands
+    if ($act === 'find_task') {
+        $q = trim((string)($in['q'] ?? '')); if ($q === '') sf_out(400, ['error' => 'Say which task']);
+        $w = "(title LIKE ? OR client_name LIKE ?)" . ($CAN_DECIDE_ALL ? '' : " AND (assigned_to = ? OR design_assigned_to = ? OR content_assigned_to = ?)");
+        $args = ['%' . $q . '%', '%' . $q . '%']; if (!$CAN_DECIDE_ALL) array_push($args, $email, $email, $email);
+        $st = $pdo->prepare("SELECT id, title, client_name, stage, design_assets, design_urls FROM posts WHERE $w ORDER BY (stage IN ('published','done','completed','cancelled')) ASC, updated_at DESC LIMIT 5");
+        $st->execute($args); $out = [];
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $files = [];
+            foreach ((json_decode((string)$r['design_assets'], true) ?: []) as $a) { $u = $a['url'] ?? ($a['file_url'] ?? ''); if ($u && ($a['type'] ?? '') !== 'link') $files[] = ['name' => (string)($a['name'] ?? basename(parse_url($u, PHP_URL_PATH))), 'url' => $u]; }
+            foreach ((json_decode((string)$r['design_urls'], true) ?: []) as $u) { if (is_string($u) && $u) $files[] = ['name' => basename(parse_url($u, PHP_URL_PATH)), 'url' => $u]; }
+            $out[] = ['id' => (string)$r['id'], 'title' => (string)$r['title'], 'client' => (string)($r['client_name'] ?? ''), 'files' => $files];
+        }
+        sf_out(200, ['tasks' => $out]);
+    }
+
     // Quick add: task (for yourself; admins / account managers can give it to someone)
     if ($act === 'add_task') {
         if ($role === 'client') sf_out(403, ['error' => 'Not allowed']);
