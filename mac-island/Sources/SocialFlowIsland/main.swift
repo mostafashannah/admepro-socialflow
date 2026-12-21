@@ -2010,23 +2010,11 @@ struct IslandView: View {
                                     }
                                     // task slots: one hour ending at the due time, with the task name
                                     ForEach(Array(l.items.enumerated()), id: \.offset) { _, it in
-                                        if let x2 = hourX(it.time, w) {
-                                            let x1 = max(0, x2 - w / 14)
-                                            RoundedRectangle(cornerRadius: 5).fill(LinearGradient(colors: [WidgetKind.week.color.opacity(0.9), WidgetKind.week.color.opacity(0.6)], startPoint: .top, endPoint: .bottom))
-                                                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.black.opacity(0.35), lineWidth: 1))
-                                                .overlay(Text(it.title).font(.system(size: 9, weight: .bold)).foregroundColor(.black.opacity(0.85)).lineLimit(1).padding(.horizontal, 4), alignment: .leading)
-                                                .frame(width: max(18, x2 - x1), height: 18).position(x: x1 + max(18, x2 - x1) / 2, y: 11)
-                                                .help(it.title + (it.client.isEmpty ? "" : " · " + it.client) + " · due " + ampm(it.time))
-                                        }
+                                        laneSlot(it, w)
                                     }
                                     // what they actually worked on (thin bar under the slots)
                                     ForEach(Array((l.blocks ?? []).enumerated()), id: \.offset) { _, b in
-                                        if let x1 = hourX(b.start, w) {
-                                            let x2 = hourX(b.end, w) ?? w
-                                            Capsule().fill(b.active ? Color.green : WidgetKind.tasks.color)
-                                                .frame(width: max(4, x2 - x1), height: 5).position(x: x1 + max(4, x2 - x1) / 2, y: 26)
-                                                .help("Worked: " + b.title + " · " + b.start + "–" + b.end)
-                                        }
+                                        laneWorked(b, w)
                                     }
                                     if let x = hourX(nowHHMM, w) { Rectangle().fill(m.accent).frame(width: 2, height: 32).position(x: x, y: 15) }
                                 }
@@ -2042,6 +2030,35 @@ struct IslandView: View {
                     HStack(spacing: 4) { Rectangle().fill(m.accent).frame(width: 2, height: 10); Text("Now") }
                 }.font(.system(size: 9)).foregroundColor(.white.opacity(0.55))
             }
+        }
+    }
+
+    // One task slot in a team lane: a 1-hour block ending at the due time, with the task name
+    @ViewBuilder func laneSlot(_ it: IslandLaneItem, _ w: CGFloat) -> some View {
+        if let x2 = hourX(it.time, w) {
+            let x1: CGFloat = max(0, x2 - w / 13)
+            let width: CGFloat = max(18, x2 - x1)
+            let tint: Color = WidgetKind.week.color
+            let fill = LinearGradient(colors: [tint.opacity(0.9), tint.opacity(0.6)], startPoint: .top, endPoint: .bottom)
+            let label = Text(it.title).font(.system(size: 9, weight: .bold)).foregroundColor(Color.black.opacity(0.85))
+            let tip: String = it.client.isEmpty ? it.title + " · due " + ampm(it.time) : it.title + " · " + it.client + " · due " + ampm(it.time)
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 5).fill(fill)
+                RoundedRectangle(cornerRadius: 5).stroke(Color.black.opacity(0.35), lineWidth: 1)
+                label.lineLimit(1).padding(.horizontal, 4)
+            }
+            .frame(width: width, height: 18)
+            .position(x: x1 + width / 2, y: 11)
+            .help(tip)
+        }
+    }
+    // Time actually worked: a thin bar under the slots
+    @ViewBuilder func laneWorked(_ b: IslandBlock, _ w: CGFloat) -> some View {
+        if let x1 = hourX(b.start, w) {
+            let x2: CGFloat = hourX(b.end, w) ?? w
+            let width: CGFloat = max(4, x2 - x1)
+            let tint: Color = b.active ? Color.green : WidgetKind.tasks.color
+            Capsule().fill(tint).frame(width: width, height: 5).position(x: x1 + width / 2, y: 26).help("Worked: " + b.title + " · " + b.start + "–" + b.end)
         }
     }
 
