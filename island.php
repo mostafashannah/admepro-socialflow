@@ -105,13 +105,33 @@ try {
         $timeline['blocks'][] = ['title' => (string)($r['title'] ?? 'Task'), 'client' => (string)($r['client_name'] ?? ''), 'start' => $start->format('H:i'), 'end' => $end->format('H:i'), 'active' => $r['status'] === 'active'];
     }
     if (in_array($role, ['admin', 'account_director'], true)) {
-        $st = $pdo->prepare("SELECT t.name, t.email, p.title, p.due_time, p.client_name FROM posts p JOIN team_members t ON t.email IN (p.assigned_to, p.design_assigned_to, p.content_assigned_to)
-            WHERE p.due_date = ? AND (p.stage IS NULL OR p.stage NOT IN ('published','scheduled','approved','rejected','done','completed','cancelled')) AND t.status = 'active' ORDER BY t.name, p.due_time LIMIT 200");
-        $st->execute([$today]); $lanes = [];
-        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $lanes[$r['name']][] = ['title' => (string)$r['title'], 'time' => $r['due_time'] ? substr((string)$r['due_time'], 0, 5) : '', 'client' => (string)($r['client_name'] ?? '')];
-        $st = $pdo->prepare("SELECT tm.name, t.status FROM time_entries t JOIN team_members tm ON tm.email = t.user_email WHERE t.date = ? AND t.status = 'active'"); $st->execute([$today]);
-        $working = []; foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $working[$r['name']] = true;
-        foreach ($lanes as $n => $items) $timeline['lanes'][] = ['name' => (string)$n, 'working' => isset($working[$n]), 'items' => array_slice($items, 0, 8)];
+        // Combined team timeline: one lane per real team member (no AI agents, clients or office staff)
+        $st = $pdo->query("SELECT name, email FROM team_members WHERE status = 'active' AND email NOT LIKE '%@ai.socialflow' AND (role IS NULL OR role NOT IN ('client','office_boy','AI','ai','agent')) ORDER BY name");
+        $members = $st->fetchAll(PDO::FETCH_ASSOC); $byEmail = [];
+        foreach ($members as $mb) $byEmail[strtolower($mb['email'])] = ['name' => (string)$mb['name'], 'working' => false, 'blocks' => [], 'items' => []];
+        // worked blocks today
+        $st = $pdo->prepare("SELECT t.user_email, t.started_at, t.total_seconds, t.status, p.title FROM time_entries t LEFT JOIN posts p ON p.id = t.post_id WHERE t.date = ? ORDER BY t.started_at");
+        $st->execute([$today]);
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $k = strtolower((string)$r['user_email']); if (!isset($byEmail[$k])) continue;
+            $start = $toCairo($r['started_at']); if (!$start) continue;
+            $secs = (int)$r['total_seconds'] + ($r['status'] === 'active' ? max(0, time() - $start->getTimestamp()) : 0);
+            if ($secs < 120) continue;
+            if ($r['status'] === 'active') $byEmail[$k]['working'] = true;
+            $end = (clone $start)->modify("+$secs seconds");
+            $byEmail[$k]['blocks'][] = ['title' => (string)($r['title'] ?? 'Task'), 'client' => '', 'start' => $start->format('H:i'), 'end' => $end->format('H:i'), 'active' => $r['status'] === 'active'];
+        }
+        // tasks due today
+        $st = $pdo->prepare("SELECT assigned_to, design_assigned_to, content_assigned_to, title, due_time, client_name FROM posts WHERE due_date = ? AND (stage IS NULL OR stage NOT IN ('published','scheduled','approved','rejected','done','completed','cancelled'))");
+        $st->execute([$today]);
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            foreach (array_unique(array_filter([$r['assigned_to'], $r['design_assigned_to'], $r['content_assigned_to']])) as $e) {
+                $k = strtolower((string)$e); if (!isset($byEmail[$k]) || count($byEmail[$k]['items']) >= 10) continue;
+                $byEmail[$k]['items'][] = ['title' => (string)$r['title'], 'time' => $r['due_time'] ? substr((string)$r['due_time'], 0, 5) : '', 'client' => (string)($r['client_name'] ?? '')];
+            }
+        }
+        foreach ($byEmail as $l) $timeline['lanes'][] = $l;
+        usort($timeline['lanes'], function ($a, $b) { return ($b['working'] <=> $a['working']) ?: (count($b['blocks']) <=> count($a['blocks'])) ?: strcmp($a['name'], $b['name']); });
     }
 } catch (Throwable $e) {}
 

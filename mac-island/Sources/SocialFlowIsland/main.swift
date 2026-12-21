@@ -45,7 +45,7 @@ struct IslandClient: Codable, Identifiable { let id: String; let name: String }
 struct IslandCaps: Codable { let finance: Bool; let leads: Bool; let assign: Bool }
 struct IslandBlock: Codable { let title: String; let client: String; let start: String; let end: String; let active: Bool }
 struct IslandLaneItem: Codable { let title: String; let time: String; let client: String }
-struct IslandLane: Codable { let name: String; let working: Bool; let items: [IslandLaneItem] }
+struct IslandLane: Codable { let name: String; let working: Bool; let items: [IslandLaneItem]; let blocks: [IslandBlock]? }
 struct IslandTimeline: Codable { let blocks: [IslandBlock]; let lanes: [IslandLane] }
 enum AddKind: String, CaseIterable, Identifiable {
     case task, lead, transaction
@@ -1411,21 +1411,34 @@ struct IslandView: View {
                         ForEach(Array(lanes.enumerated()), id: \.offset) { _, l in
                             HStack(spacing: 8) {
                                 Circle().fill(l.working ? Color.green : Color.white.opacity(0.2)).frame(width: 6, height: 6)
-                                Text(l.name.split(separator: " ").first.map(String.init) ?? l.name).font(.system(size: 10, weight: .bold)).frame(width: 70, alignment: .leading)
+                                Text(l.name.split(separator: " ").prefix(2).joined(separator: " ")).font(.system(size: 10, weight: .bold)).lineLimit(1).frame(width: 110, alignment: .leading)
                                 GeometryReader { g in
                                     ZStack(alignment: .leading) {
-                                        Capsule().fill(Color.white.opacity(0.05)).frame(height: 14)
-                                        ForEach(Array(l.items.enumerated()), id: \.offset) { _, it in
-                                            if let x = hourX(it.time, g.size.width) {
-                                                Capsule().fill(WidgetKind.tasks.color.opacity(0.8)).frame(width: 34, height: 12).position(x: x, y: 7).help(it.title + (it.client.isEmpty ? "" : " · " + it.client))
+                                        Capsule().fill(Color.white.opacity(0.05)).frame(height: 16)
+                                        // what they actually worked on today
+                                        ForEach(Array((l.blocks ?? []).enumerated()), id: \.offset) { _, b in
+                                            if let x1 = hourX(b.start, g.size.width) {
+                                                let x2 = hourX(b.end, g.size.width) ?? g.size.width
+                                                RoundedRectangle(cornerRadius: 4).fill(b.active ? Color.green : WidgetKind.tasks.color.opacity(0.75))
+                                                    .frame(width: max(4, x2 - x1), height: 14).position(x: x1 + max(4, x2 - x1) / 2, y: 8)
+                                                    .help(b.title + " · " + b.start + "–" + b.end)
                                             }
                                         }
+                                        // tasks due at a time
+                                        ForEach(Array(l.items.enumerated()), id: \.offset) { _, it in
+                                            if let x = hourX(it.time, g.size.width) {
+                                                Circle().fill(WidgetKind.week.color).frame(width: 8, height: 8).overlay(Circle().stroke(Color.black.opacity(0.5), lineWidth: 1))
+                                                    .position(x: x, y: 8).help("Due: " + it.title + (it.client.isEmpty ? "" : " · " + it.client))
+                                            }
+                                        }
+                                        if let x = hourX(nowHHMM, g.size.width) { Rectangle().fill(m.accent.opacity(0.8)).frame(width: 1.5, height: 18).position(x: x, y: 8) }
                                     }
-                                }.frame(height: 14)
+                                }.frame(height: 16)
+                                Text("\((l.blocks ?? []).count == 0 && l.items.isEmpty ? "—" : "\(l.items.count) due")").font(.system(size: 9)).foregroundColor(.white.opacity(0.45)).frame(width: 44, alignment: .trailing)
                             }
                         }
                     }
-                }.frame(maxHeight: 120)
+                }.frame(maxHeight: 260)
             }
         }
     }
