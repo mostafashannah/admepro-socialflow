@@ -790,7 +790,8 @@ final class IslandModel: ObservableObject {
     }
 
     func closeAll() {
-        pinned = false; pendingFile = nil; actionMessage = ""; proReply = ""; proInput = ""
+        pinned = false; pendingFile = nil; actionMessage = ""; proReply = ""; proInput = ""; voiceState = ""
+        onCloseVoice?()
         if tab == .add || tab == .pro { tab = .home }
         expanded = false
     }
@@ -1618,7 +1619,7 @@ struct IslandView: View {
                 iconButton("plus") { withAnimation(.easeInOut(duration: 0.2)) { m.tab = .add; m.pinned = true } }
                 iconButton("arrow.up.right.square") { NSWorkspace.shared.open(URL(string: kServer)!) }
                 iconButton("gearshape.fill") { NotificationCenter.default.post(name: .openIslandSettings, object: nil) }
-                if m.pinned || m.tab == .add { iconButton("xmark") { withAnimation(.easeInOut(duration: 0.2)) { m.closeAll() } } }
+                iconButton("xmark") { withAnimation(.easeInOut(duration: 0.2)) { m.closeAll() } }
             }
         }
     }
@@ -1975,7 +1976,11 @@ final class ProVoice: NSObject, AVSpeechSynthesizerDelegate {
         synth.speak(u)
     }
     func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
-        DispatchQueue.main.async { self.m?.voiceState = ""; self.begin() }
+        DispatchQueue.main.async {
+            self.m?.voiceState = ""; self.begin()
+            // let the island fold again a little after Pro finishes talking
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { if self.m?.voiceState == "" && self.m?.pendingFile == nil { self.m?.pinned = false } }
+        }
     }
     func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) {
         DispatchQueue.main.async { self.m?.voiceState = ""; self.begin() }
@@ -2057,6 +2062,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var settingsWindow: NSWindow?
     var monitors: [Any] = []
     var collapseWork: DispatchWorkItem?
+    var lastActivity = Date()
     var voice: ProVoice!
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -2094,6 +2100,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let g = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: { [weak self] _ in self?.track() }) { monitors.append(g) }
         if let l = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: { [weak self] e in self?.track(); return e }) { monitors.append(l) }
         Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.track() }
+        // Click anywhere outside the island → it closes (and drops anything it was holding open)
+        if let g = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
+            guard let self = self, self.model.expanded else { return }
+            if !self.islandRect().insetBy(dx: -12, dy: -12).contains(NSEvent.mouseLocation) { self.closeIsland() }
+        }) { monitors.append(g) }
+        // Esc closes it while the island has the keyboard
+        if let l = NSEvent.addLocalMonitorForEvents(matching: [.keyDown], handler: { [weak self] e in
+            if e.keyCode == 53 { self?.closeIsland(); return nil }
+            self?.lastActivity = Date(); return e
+        }) { monitors.append(l) }
+        // Safety: kept open but untouched for 45 seconds → close
+        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            guard let self = self, self.model.pinned || self.model.expanded else { return }
+            if Date().timeIntervalSince(self.lastActivity) > 45 && !self.islandRect().contains(NSEvent.mouseLocation) && self.model.voiceState.isEmpty { self.closeIsland() }
+        }
 
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self = self else { return }
@@ -2123,7 +2144,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let r = islandRect()
         let hot = model.expanded ? r.insetBy(dx: -12, dy: -12) : r.insetBy(dx: -6, dy: -4)
         let inside = hot.contains(p)
-        panel.ignoresMouseEvents = !(inside || model.pinned)
+        panel.ignoresMouseEvents = !inside   // only the visible island ever takes clicks — the rest of the screen always works
+        if inside { lastActivity = Date() }
         if inside {
             collapseWork?.cancel(); collapseWork = nil
             if !model.expanded { model.expanded = true }
@@ -2153,6 +2175,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         status.button?.image = socialFlowMark()
         let menu = NSMenu()
+        menu.addItem(withTitle: "Close island", action: #selector(closeIsland), keyEquivalent: "").target = self
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Open SocialFlow", action: #selector(openApp), keyEquivalent: "o").target = self
         menu.addItem(withTitle: "Ask Pro…", action: #selector(openPro), keyEquivalent: "p").target = self
         menu.addItem(withTitle: "Customize widgets…", action: #selector(openSettings), keyEquivalent: ",").target = self
@@ -2190,9 +2214,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         NSApp.mainMenu = main
     }
+    @objc func closeIsland() {
+        collapseWork?.cancel(); collapseWork = nil
+        model.closeAll()
+        panel.ignoresMouseEvents = true
+        panel.resignKey()     // give the keyboard back to the app you were using
+    }
     @objc func openApp() { NSWorkspace.shared.open(URL(string: kServer)!) }
     @objc func refresh() { model.refresh(); model.readMusic() }
-    @objc func openPro() { model.pinned = true; model.expanded = true; panel.ignoresMouseEvents = false; panel.makeKey() }
+    @objc func openPro() { lastActivity = Date(); model.pinned = true; model.expanded = true; model.tab = .pro; panel.makeKey() }
     @objc func pasteKey() {
         let k = (NSPasteboard.general.string(forType: .string) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !k.isEmpty else { return }
