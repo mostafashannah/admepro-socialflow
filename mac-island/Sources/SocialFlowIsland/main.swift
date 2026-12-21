@@ -69,7 +69,7 @@ enum IslandTab: String, CaseIterable, Identifiable {
     }
 }
 enum ClockStyle: String, CaseIterable, Identifiable {
-    case big, stacked, analog, minimalAnalog, secondsRing, flip, words, hijri, neon
+    case big, stacked, analog, minimalAnalog, secondsRing, dayRing, orbit, flip, words, hijri, neon
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -78,6 +78,8 @@ enum ClockStyle: String, CaseIterable, Identifiable {
         case .analog: return "Analog with seconds"
         case .minimalAnalog: return "Minimal analog"
         case .secondsRing: return "Seconds ring"
+        case .dayRing: return "Workday progress ring"
+        case .orbit: return "Orbit (animated dots)"
         case .flip: return "Flip cards"
         case .words: return "In words"
         case .hijri: return "Hijri date"
@@ -142,6 +144,32 @@ func timeInWords(_ d: Date) -> String {
 func hijriLine(_ d: Date) -> String {
     let f = DateFormatter(); f.calendar = Calendar(identifier: .islamicUmmAlQura); f.locale = Locale(identifier: "ar"); f.dateFormat = "d MMMM yyyy"
     return f.string(from: d) + " هـ"
+}
+
+// Cards lift a little and brighten under the mouse
+struct HoverLift: ViewModifier {
+    @State private var on = false
+    func body(content: Content) -> some View {
+        content.scaleEffect(on ? 1.03 : 1).brightness(on ? 0.04 : 0)
+            .shadow(color: .black.opacity(on ? 0.35 : 0), radius: 10, y: 5)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: on)
+            .onHover { on = $0 }
+    }
+}
+// Moving equalizer bars while music plays
+struct Equalizer: View {
+    let playing: Bool; let tint: Color
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.18)) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(0..<5, id: \.self) { i in
+                    let h = playing ? 4 + 12 * abs(sin(t * (1.7 + Double(i) * 0.6) + Double(i))) : 3
+                    Capsule().fill(tint).frame(width: 3, height: h).animation(.easeInOut(duration: 0.18), value: h)
+                }
+            }.frame(height: 16, alignment: .bottom)
+        }
+    }
 }
 
 struct IslandAlert: Identifiable, Equatable { let id = UUID(); let icon: String; let text: String; let tint: Color }
@@ -228,7 +256,13 @@ final class IslandModel: ObservableObject {
     @Published var error: String?
     @Published var music = NowPlaying()
     @Published var now = Date()
-    @Published var expanded = false
+    @Published var expanded = false {
+        didSet {
+            guard expanded && !oldValue else { return }
+            grow = 0
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { withAnimation(.easeOut(duration: 0.9)) { self.grow = 1 } }
+        }
+    }
     @Published var pinned = false
     @Published var widgets: [WidgetSetting] = []
     @Published var peek: Peek = .auto
@@ -236,6 +270,7 @@ final class IslandModel: ObservableObject {
     @Published var contentSize = CGSize(width: 920, height: 300)
     @Published var tab: IslandTab = .home
     @Published var glass = false
+    @Published var grow: CGFloat = 1
     @Published var clockStyle: ClockStyle = ClockStyle(rawValue: UserDefaults.standard.string(forKey: "sf_island_clock") ?? "") ?? .big
     // Focus (pomodoro)
     @Published var focusLeft = 25 * 60
@@ -677,7 +712,7 @@ struct IslandView: View {
             Text(dateLine).font(.system(size: 10)).foregroundColor(.white.opacity(0.55)).lineLimit(1)
         case .analog, .minimalAnalog:
             HStack(spacing: 10) {
-                AnalogClock(date: m.now, minimal: m.clockStyle == .minimalAnalog, tint: Color(red: 0.85, green: 0.04, blue: 0.17)).frame(width: 74, height: 74)
+                AnalogClock(date: m.now, minimal: m.clockStyle == .minimalAnalog, tint: m.accent).frame(width: 74, height: 74)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(clock).font(.system(size: 15, weight: .bold, design: .rounded)).monospacedDigit()
                     Text(dateLine.components(separatedBy: ",").first ?? "").font(.system(size: 10)).foregroundColor(.white.opacity(0.55))
@@ -686,10 +721,36 @@ struct IslandView: View {
         case .secondsRing:
             ZStack {
                 Circle().stroke(Color.white.opacity(0.08), lineWidth: 5)
-                Circle().trim(from: 0, to: CGFloat(sec) / 60).stroke(AngularGradient(colors: [Color(red: 0.36, green: 0.3, blue: 0.95), Color(red: 0.85, green: 0.04, blue: 0.17)], center: .center), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                Circle().trim(from: 0, to: CGFloat(sec) / 60).stroke(AngularGradient(colors: [Color(red: 0.36, green: 0.3, blue: 0.95), m.accent], center: .center), style: StrokeStyle(lineWidth: 5, lineCap: .round))
                     .rotationEffect(.degrees(-90)).animation(.linear(duration: 1), value: sec)
                 Text(clock).font(.system(size: 20, weight: .bold, design: .rounded)).monospacedDigit()
             }.frame(width: 84, height: 84)
+        case .dayRing:
+            let mins = Double(c.component(.hour, from: m.now) * 60 + c.component(.minute, from: m.now))
+            let p = min(max((mins - 540) / 600, 0), 1)
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle().stroke(Color.white.opacity(0.08), lineWidth: 7)
+                    Circle().trim(from: 0, to: p * m.grow).stroke(AngularGradient(colors: [WidgetKind.prayers.color, WidgetKind.week.color, m.accent], center: .center), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    Text("\(Int(p * 100))%").font(.system(size: 13, weight: .heavy, design: .rounded))
+                }.frame(width: 64, height: 64)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(clock).font(.system(size: 20, weight: .bold, design: .rounded)).monospacedDigit()
+                    Text("of the workday").font(.system(size: 9)).foregroundColor(.white.opacity(0.55))
+                }
+            }
+        case .orbit:
+            ZStack {
+                ForEach(0..<3, id: \.self) { i in
+                    Circle().fill([m.accent, WidgetKind.tasks.color, WidgetKind.prayers.color][i]).frame(width: 7, height: 7)
+                        .offset(y: -38 + CGFloat(i) * 7)
+                        .rotationEffect(.degrees(Double(sec) * 6 * Double(i + 1)))
+                        .animation(.linear(duration: 1), value: sec)
+                }
+                Circle().stroke(Color.white.opacity(0.07), lineWidth: 1).frame(width: 76, height: 76)
+                Text(clock).font(.system(size: 19, weight: .bold, design: .rounded)).monospacedDigit()
+            }.frame(width: 86, height: 86)
         case .flip:
             HStack(spacing: 4) {
                 FlipDigit(text: hh)
@@ -713,6 +774,16 @@ struct IslandView: View {
             Text(dateLine).font(.system(size: 10)).foregroundColor(.white.opacity(0.55)).lineLimit(1)
         }
     }
+    // Slowly drifting gradient (one turn a minute) so the card feels alive
+    var clockBackground: some View {
+        let t = Double(Calendar.current.component(.second, from: m.now)) / 60
+        let a = UnitPoint(x: 0.5 + 0.5 * cos(t * 2 * .pi), y: 0.5 + 0.5 * sin(t * 2 * .pi))
+        let b = UnitPoint(x: 1 - a.x, y: 1 - a.y)
+        return RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .fill(LinearGradient(colors: [Color(red: 0.36, green: 0.30, blue: 0.95).opacity(0.6), m.accent.opacity(0.35), Color.black.opacity(0.2)], startPoint: a, endPoint: b))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(LinearGradient(colors: [Color.white.opacity(0.25), Color.clear], startPoint: a, endPoint: b), lineWidth: 1))
+            .animation(.linear(duration: 1), value: t)
+    }
     var clockCard: some View {
         VStack(alignment: .leading, spacing: 2) {
             clockFace
@@ -728,7 +799,8 @@ struct IslandView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(LinearGradient(colors: [Color(red: 0.36, green: 0.30, blue: 0.95).opacity(0.55), Color(red: 0.85, green: 0.04, blue: 0.17).opacity(0.25)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+        .background(clockBackground)
+        .modifier(HoverLift())
         .contentShape(Rectangle())
         .onTapGesture {
             let all = ClockStyle.allCases
@@ -754,6 +826,7 @@ struct IslandView: View {
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
             .fill(LinearGradient(colors: [k.color.opacity(0.20), Color.white.opacity(0.04)], startPoint: .topLeading, endPoint: .bottomTrailing)))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(k.color.opacity(0.18), lineWidth: 1))
+        .modifier(HoverLift())
         .contentShape(Rectangle())
         .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { m.tab = tab } }
     }
@@ -762,14 +835,18 @@ struct IslandView: View {
         case .prayers:
             let list = m.data?.prayers ?? []
             let done = list.filter { $0.done }.count
+            let soon = (m.nextPrayer?.1 ?? 9999) < 900
             miniBox(k, .prayer) {
                 HStack(spacing: 10) {
                     Spacer().frame(width: 0)
                     ZStack {
                         Circle().stroke(Color.white.opacity(0.1), lineWidth: 5)
-                        Circle().trim(from: 0, to: CGFloat(done) / 5).stroke(Color.green, style: StrokeStyle(lineWidth: 5, lineCap: .round)).rotationEffect(.degrees(-90))
+                        Circle().trim(from: 0, to: CGFloat(done) / 5 * m.grow).stroke(Color.green, style: StrokeStyle(lineWidth: 5, lineCap: .round)).rotationEffect(.degrees(-90))
                         Text("\(done)/5").font(.system(size: 11, weight: .bold, design: .rounded))
                     }.frame(width: 46, height: 46)
+                    .scaleEffect(soon && Calendar.current.component(.second, from: m.now) % 2 == 0 ? 1.08 : 1)
+                    .shadow(color: WidgetKind.prayers.color.opacity(soon ? 0.7 : 0), radius: 8)
+                    .animation(.easeInOut(duration: 0.9), value: m.now)
                     if let np = m.nextPrayer {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(np.0.name).font(.system(size: 14, weight: .bold))
@@ -800,6 +877,8 @@ struct IslandView: View {
                 ForEach(Array((due.isEmpty ? all : due).prefix(3))) { t in
                     HStack(spacing: 6) {
                         RoundedRectangle(cornerRadius: 1).fill(t.overdue ? Color.red : WidgetKind.tasks.color).frame(width: 2, height: 14)
+                            .opacity(t.overdue && Calendar.current.component(.second, from: m.now) % 2 == 0 ? 0.3 : 1)
+                            .animation(.easeInOut(duration: 0.8), value: m.now)
                         Text(t.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
                     }
                 }
@@ -808,7 +887,10 @@ struct IslandView: View {
             }
         case .music:
             miniBox(k, .music) {
-                Text(m.music.title.isEmpty ? "Nothing playing" : m.music.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                HStack(spacing: 6) {
+                    Equalizer(playing: m.music.playing, tint: k.color)
+                    Text(m.music.title.isEmpty ? "Nothing playing" : m.music.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                }
                 Text(m.music.artist.isEmpty ? "Spotify · Music" : m.music.artist).font(.system(size: 10)).foregroundColor(.white.opacity(0.5)).lineLimit(1)
                 HStack(spacing: 14) {
                     Button { m.musicCommand("previous track") } label: { Image(systemName: "backward.fill") }
@@ -819,11 +901,13 @@ struct IslandView: View {
         case .timer:
             miniBox(k, .focus) {
                 Text(hms(m.timerSeconds ?? 0)).font(.system(size: 22, weight: .bold, design: .rounded)).monospacedDigit().foregroundColor(.green)
+                    .shadow(color: .green.opacity(Calendar.current.component(.second, from: m.now) % 2 == 0 ? 0.8 : 0.2), radius: 8)
+                    .animation(.easeInOut(duration: 1), value: m.now)
                 Text(m.data?.timer?.title ?? "").font(.system(size: 11, weight: .semibold)).lineLimit(2)
             }
         case .leads:
             miniBox(k, .tasks) {
-                Text("\(m.data?.leads?.new ?? 0)").font(.system(size: 26, weight: .bold, design: .rounded))
+                Text("\(Int(Double(m.data?.leads?.new ?? 0) * Double(m.grow)))").font(.system(size: 26, weight: .bold, design: .rounded)).monospacedDigit()
                 Text("new · \(m.data?.leads?.today ?? 0) today").font(.system(size: 10)).foregroundColor(.white.opacity(0.5))
             }
         case .notifications:
@@ -848,15 +932,15 @@ struct IslandView: View {
             let up = (f?.received_last_month ?? 0) > 0 ? ((f?.received_month ?? 0) / (f?.received_last_month ?? 1) - 1) * 100 : 0
             miniBox(k, .home) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(money(f?.received_month ?? 0)).font(.system(size: 17, weight: .bold, design: .rounded))
+                    Text(money((f?.received_month ?? 0) * Double(m.grow))).font(.system(size: 17, weight: .bold, design: .rounded)).monospacedDigit()
                     Text("received").font(.system(size: 9)).foregroundColor(.white.opacity(0.5))
                     if up != 0 { Text("\(up > 0 ? "▲" : "▼")\(Int(abs(up)))%").font(.system(size: 9, weight: .bold)).foregroundColor(up > 0 ? .green : .red) }
                 }
                 Chart(f?.days ?? []) { d in
-                    AreaMark(x: .value("Day", d.date), y: .value("EGP", d.amount))
+                    AreaMark(x: .value("Day", d.date), y: .value("EGP", d.amount * Double(m.grow)))
                         .foregroundStyle(LinearGradient(colors: [k.color.opacity(0.5), k.color.opacity(0.02)], startPoint: .top, endPoint: .bottom))
                         .interpolationMethod(.catmullRom)
-                    LineMark(x: .value("Day", d.date), y: .value("EGP", d.amount)).foregroundStyle(k.color).interpolationMethod(.catmullRom)
+                    LineMark(x: .value("Day", d.date), y: .value("EGP", d.amount * Double(m.grow))).foregroundStyle(k.color).interpolationMethod(.catmullRom)
                 }
                 .chartXAxis(.hidden).chartYAxis(.hidden).frame(height: 34)
                 HStack(spacing: 8) {
@@ -872,10 +956,10 @@ struct IslandView: View {
                     Text("tracked · \(w.reduce(0) { $0 + $1.done }) delivered").font(.system(size: 9)).foregroundColor(.white.opacity(0.5)).lineLimit(1)
                 }
                 Chart(w) { d in
-                    BarMark(x: .value("Day", String(d.day.prefix(2))), y: .value("Hours", Double(d.tracked) / 3600))
+                    BarMark(x: .value("Day", String(d.day.prefix(2))), y: .value("Hours", Double(d.tracked) / 3600 * Double(m.grow)))
                         .foregroundStyle(LinearGradient(colors: [WidgetKind.week.color, WidgetKind.week.color.opacity(0.4)], startPoint: .top, endPoint: .bottom))
                         .cornerRadius(3)
-                    LineMark(x: .value("Day", String(d.day.prefix(2))), y: .value("Prayers", Double(d.prayers) * 1.6))
+                    LineMark(x: .value("Day", String(d.day.prefix(2))), y: .value("Prayers", Double(d.prayers) * 1.6 * Double(m.grow)))
                         .foregroundStyle(WidgetKind.prayers.color).interpolationMethod(.catmullRom)
                         .symbol(Circle()).symbolSize(12)
                 }
