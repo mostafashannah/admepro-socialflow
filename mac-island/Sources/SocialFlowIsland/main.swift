@@ -68,6 +68,82 @@ enum IslandTab: String, CaseIterable, Identifiable {
         }
     }
 }
+enum ClockStyle: String, CaseIterable, Identifiable {
+    case big, stacked, analog, minimalAnalog, secondsRing, flip, words, hijri, neon
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .big: return "Big digital"
+        case .stacked: return "Stacked hours / minutes"
+        case .analog: return "Analog with seconds"
+        case .minimalAnalog: return "Minimal analog"
+        case .secondsRing: return "Seconds ring"
+        case .flip: return "Flip cards"
+        case .words: return "In words"
+        case .hijri: return "Hijri date"
+        case .neon: return "Neon glow"
+        }
+    }
+}
+
+// Analog face; hands move smoothly (the seconds hand glides).
+struct AnalogClock: View {
+    let date: Date; var minimal = false; var tint: Color
+    var body: some View {
+        let c = Calendar.current
+        let s = Double(c.component(.second, from: date)), mi = Double(c.component(.minute, from: date)) + s / 60
+        let h = Double(c.component(.hour, from: date) % 12) + mi / 60
+        GeometryReader { g in
+            let r = min(g.size.width, g.size.height) / 2
+            ZStack {
+                Circle().fill(Color.white.opacity(minimal ? 0.04 : 0.08))
+                if !minimal {
+                    ForEach(0..<12, id: \.self) { i in
+                        Capsule().fill(Color.white.opacity(i % 3 == 0 ? 0.9 : 0.35)).frame(width: i % 3 == 0 ? 2.5 : 1.5, height: i % 3 == 0 ? 7 : 4)
+                            .offset(y: -r + 6).rotationEffect(.degrees(Double(i) * 30))
+                    }
+                }
+                Capsule().fill(Color.white).frame(width: 3.5, height: r * 0.5).offset(y: -r * 0.25).rotationEffect(.degrees(h * 30))
+                Capsule().fill(Color.white.opacity(0.85)).frame(width: 2.5, height: r * 0.75).offset(y: -r * 0.375).rotationEffect(.degrees(mi * 6))
+                if !minimal { Capsule().fill(tint).frame(width: 1.2, height: r * 0.85).offset(y: -r * 0.42).rotationEffect(.degrees(s * 6)) }
+                Circle().fill(tint).frame(width: 6, height: 6)
+            }
+            .frame(width: r * 2, height: r * 2).position(x: g.size.width / 2, y: g.size.height / 2)
+            .animation(.linear(duration: 1), value: s)
+        }
+    }
+}
+
+struct FlipDigit: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.system(size: 30, weight: .heavy, design: .rounded)).monospacedDigit()
+            .frame(width: 44, height: 50)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.12)))
+            .overlay(Rectangle().fill(Color.black.opacity(0.5)).frame(height: 1))
+            .id(text)
+            .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .move(edge: .bottom).combined(with: .opacity)))
+    }
+}
+
+func timeInWords(_ d: Date) -> String {
+    let c = Calendar.current; let h = c.component(.hour, from: d) % 12, m = c.component(.minute, from: d)
+    let names = ["twelve", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"]
+    let r = (m + 2) / 5 * 5
+    let hour = names[(r > 30 ? h + 1 : h) % 12]
+    switch r {
+    case 0, 60: return "\(hour.capitalized) o'clock"
+    case 15: return "Quarter past \(hour)"
+    case 30: return "Half past \(hour)"
+    case 45: return "Quarter to \(hour)"
+    default: return r < 30 ? "\(r) past \(hour)" : "\(60 - r) to \(hour)"
+    }
+}
+func hijriLine(_ d: Date) -> String {
+    let f = DateFormatter(); f.calendar = Calendar(identifier: .islamicUmmAlQura); f.locale = Locale(identifier: "ar"); f.dateFormat = "d MMMM yyyy"
+    return f.string(from: d) + " هـ"
+}
+
 struct IslandAlert: Identifiable, Equatable { let id = UUID(); let icon: String; let text: String; let tint: Color }
 let dhikrList: [(String, Int)] = [("سبحان الله", 33), ("الحمد لله", 33), ("الله أكبر", 34), ("لا إله إلا الله", 100), ("أستغفر الله", 100), ("اللهم صلِّ على محمد", 100)]
 
@@ -160,6 +236,7 @@ final class IslandModel: ObservableObject {
     @Published var contentSize = CGSize(width: 920, height: 300)
     @Published var tab: IslandTab = .home
     @Published var glass = false
+    @Published var clockStyle: ClockStyle = ClockStyle(rawValue: UserDefaults.standard.string(forKey: "sf_island_clock") ?? "") ?? .big
     // Focus (pomodoro)
     @Published var focusLeft = 25 * 60
     @Published var focusRunning = false
@@ -202,7 +279,7 @@ final class IslandModel: ObservableObject {
     func saveSettings() {
         let ud = UserDefaults.standard
         if let d = try? JSONEncoder().encode(widgets) { ud.set(d, forKey: kWidgetsDefault) }
-        ud.set(peek.rawValue, forKey: kPeekDefault); ud.set(accentIndex, forKey: kAccentDefault); ud.set(glass, forKey: kThemeDefault)
+        ud.set(peek.rawValue, forKey: kPeekDefault); ud.set(accentIndex, forKey: kAccentDefault); ud.set(glass, forKey: kThemeDefault); ud.set(clockStyle.rawValue, forKey: "sf_island_clock")
     }
     func isOn(_ k: WidgetKind) -> Bool { widgets.first { $0.kind == k }?.on ?? false }
 
@@ -557,7 +634,7 @@ struct IslandView: View {
         switch m.tab {
         case .home:
             HStack(alignment: .top, spacing: 10) {
-                clockCard.frame(width: 160)
+                clockCard.frame(width: 190)
                 ForEach(Array(cardKinds.prefix(5))) { k in
                     mini(k).frame(maxWidth: k == .prayers ? .infinity : 260)
                 }
@@ -583,10 +660,62 @@ struct IslandView: View {
         }
     }
 
-    var clockCard: some View {
-        VStack(alignment: .leading, spacing: 2) {
+    @ViewBuilder var clockFace: some View {
+        let c = Calendar.current
+        let hh = String(format: "%02d", { let h = c.component(.hour, from: m.now) % 12; return h == 0 ? 12 : h }())
+        let mm = String(format: "%02d", c.component(.minute, from: m.now))
+        let sec = c.component(.second, from: m.now)
+        switch m.clockStyle {
+        case .big:
             Text(clock).font(.system(size: 40, weight: .bold, design: .rounded)).monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
             Text(dateLine).font(.system(size: 11, weight: .medium)).foregroundColor(.white.opacity(0.55)).lineLimit(1)
+        case .stacked:
+            VStack(alignment: .leading, spacing: -6) {
+                Text(hh).font(.system(size: 36, weight: .heavy, design: .rounded)).monospacedDigit()
+                Text(mm).font(.system(size: 36, weight: .heavy, design: .rounded)).monospacedDigit().foregroundColor(Color(red: 0.55, green: 0.5, blue: 1))
+            }
+            Text(dateLine).font(.system(size: 10)).foregroundColor(.white.opacity(0.55)).lineLimit(1)
+        case .analog, .minimalAnalog:
+            HStack(spacing: 10) {
+                AnalogClock(date: m.now, minimal: m.clockStyle == .minimalAnalog, tint: Color(red: 0.85, green: 0.04, blue: 0.17)).frame(width: 74, height: 74)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(clock).font(.system(size: 15, weight: .bold, design: .rounded)).monospacedDigit()
+                    Text(dateLine.components(separatedBy: ",").first ?? "").font(.system(size: 10)).foregroundColor(.white.opacity(0.55))
+                }
+            }
+        case .secondsRing:
+            ZStack {
+                Circle().stroke(Color.white.opacity(0.08), lineWidth: 5)
+                Circle().trim(from: 0, to: CGFloat(sec) / 60).stroke(AngularGradient(colors: [Color(red: 0.36, green: 0.3, blue: 0.95), Color(red: 0.85, green: 0.04, blue: 0.17)], center: .center), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .rotationEffect(.degrees(-90)).animation(.linear(duration: 1), value: sec)
+                Text(clock).font(.system(size: 20, weight: .bold, design: .rounded)).monospacedDigit()
+            }.frame(width: 84, height: 84)
+        case .flip:
+            HStack(spacing: 4) {
+                FlipDigit(text: hh)
+                Text(":").font(.system(size: 22, weight: .heavy)).opacity(sec % 2 == 0 ? 1 : 0.25).animation(.easeInOut(duration: 0.4), value: sec)
+                FlipDigit(text: mm)
+            }
+            .animation(.spring(response: 0.45, dampingFraction: 0.8), value: mm)
+            Text(dateLine).font(.system(size: 10)).foregroundColor(.white.opacity(0.55)).lineLimit(1)
+        case .words:
+            Text(timeInWords(m.now)).font(.system(size: 19, weight: .bold, design: .serif)).lineLimit(3).minimumScaleFactor(0.7)
+            Text(dateLine).font(.system(size: 10)).foregroundColor(.white.opacity(0.55)).lineLimit(1)
+        case .hijri:
+            Text(clock).font(.system(size: 32, weight: .bold, design: .rounded)).monospacedDigit()
+            Text(hijriLine(m.now)).font(.system(size: 13, weight: .bold)).foregroundColor(WidgetKind.prayers.color).lineLimit(1).minimumScaleFactor(0.7)
+            Text(dateLine).font(.system(size: 10)).foregroundColor(.white.opacity(0.55)).lineLimit(1)
+        case .neon:
+            Text(clock).font(.system(size: 38, weight: .heavy, design: .monospaced))
+                .foregroundColor(Color(red: 0.45, green: 0.95, blue: 1))
+                .shadow(color: Color(red: 0.2, green: 0.9, blue: 1).opacity(sec % 2 == 0 ? 0.9 : 0.4), radius: 8)
+                .animation(.easeInOut(duration: 1), value: sec)
+            Text(dateLine).font(.system(size: 10)).foregroundColor(.white.opacity(0.55)).lineLimit(1)
+        }
+    }
+    var clockCard: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            clockFace
             Spacer(minLength: 0)
             if let s = m.timerSeconds {
                 HStack(spacing: 5) {
@@ -600,6 +729,14 @@ struct IslandView: View {
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(LinearGradient(colors: [Color(red: 0.36, green: 0.30, blue: 0.95).opacity(0.55), Color(red: 0.85, green: 0.04, blue: 0.17).opacity(0.25)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            let all = ClockStyle.allCases
+            let i = all.firstIndex(of: m.clockStyle) ?? 0
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { m.clockStyle = all[(i + 1) % all.count] }
+            m.saveSettings()
+        }
+        .help("Click to change the clock style")
     }
 
     // Compact cards for the Home row (fixed height, side by side)
@@ -1232,6 +1369,9 @@ struct SettingsView: View {
             Section("Island") {
                 Picker("Next to the notch show", selection: Binding(get: { m.peek }, set: { v in m.peek = v; m.saveSettings() })) {
                     ForEach(Peek.allCases) { p in Text(p.title).tag(p) }
+                }
+                Picker("Clock style", selection: Binding(get: { m.clockStyle }, set: { v in m.clockStyle = v; m.saveSettings() })) {
+                    ForEach(ClockStyle.allCases) { c in Text(c.title).tag(c) }
                 }
                 Picker("Accent colour", selection: Binding(get: { m.accentIndex }, set: { v in m.accentIndex = v; m.saveSettings() })) {
                     ForEach(accents.indices, id: \.self) { i in Text(accents[i].0).tag(i) }
