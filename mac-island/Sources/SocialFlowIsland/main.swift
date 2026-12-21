@@ -13,7 +13,8 @@ let kWidgetsDefault = "sf_island_widgets"
 let kPeekDefault = "sf_island_peek"
 let kAccentDefault = "sf_island_accent"
 let kThemeDefault = "sf_island_theme"
-let kPanelSize = NSSize(width: 760, height: 560)
+let kPanelSize = NSSize(width: 1000, height: 600)
+let kWide: CGFloat = 920
 let kCollapsed = CGSize(width: 340, height: 34)
 
 // MARK: - Data from island.php
@@ -38,6 +39,16 @@ struct IslandData: Codable {
 enum IslandTab: String, CaseIterable, Identifiable {
     case home, tasks, prayer, music, focus, pro
     var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .home: return "Home"
+        case .tasks: return "Tasks"
+        case .prayer: return "Prayer"
+        case .music: return "Music"
+        case .focus: return "Focus"
+        case .pro: return "Ask Pro"
+        }
+    }
     var icon: String {
         switch self {
         case .home: return "house.fill"
@@ -118,7 +129,7 @@ final class IslandModel: ObservableObject {
     @Published var widgets: [WidgetSetting] = []
     @Published var peek: Peek = .auto
     @Published var accentIndex = 0
-    @Published var contentSize = CGSize(width: 700, height: 300)
+    @Published var contentSize = CGSize(width: 920, height: 300)
     @Published var tab: IslandTab = .home
     @Published var glass = false
     // Focus (pomodoro)
@@ -485,10 +496,14 @@ struct IslandView: View {
         HStack(spacing: 4) {
             ForEach(tabs) { t in
                 Button { withAnimation(.easeInOut(duration: 0.2)) { m.tab = t } } label: {
-                    Image(systemName: t.icon).font(.system(size: 12, weight: .semibold))
-                        .frame(width: 34, height: 26)
-                        .background(Capsule().fill(m.tab == t ? Color.white.opacity(0.16) : Color.clear))
-                        .foregroundColor(m.tab == t ? .white : .white.opacity(0.5))
+                    HStack(spacing: 6) {
+                        Image(systemName: t.icon).font(.system(size: 12, weight: .semibold))
+                        Text(t.label).font(.system(size: 12, weight: .semibold))
+                    }
+                    .padding(.horizontal, 14).frame(height: 30)
+                    .background(Capsule().fill(m.tab == t ? m.accent : Color.clear))
+                    .foregroundColor(m.tab == t ? .white : .white.opacity(0.6))
+                    .contentShape(Capsule())
                 }.buttonStyle(.plain)
             }
         }
@@ -499,9 +514,10 @@ struct IslandView: View {
         switch m.tab {
         case .home:
             HStack(alignment: .top, spacing: 10) {
+                clockCard.frame(width: 170)
                 ForEach(Array(cardKinds.prefix(4))) { k in mini(k) }
             }
-            .frame(height: 128)
+            .frame(height: 150)
         case .tasks:
             HStack(alignment: .top, spacing: 10) {
                 tasksCard
@@ -522,12 +538,31 @@ struct IslandView: View {
         }
     }
 
+    var clockCard: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(clock).font(.system(size: 40, weight: .bold, design: .rounded)).monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
+            Text(dateLine).font(.system(size: 11, weight: .medium)).foregroundColor(.white.opacity(0.55)).lineLimit(1)
+            Spacer(minLength: 0)
+            if let s = m.timerSeconds {
+                HStack(spacing: 5) {
+                    Circle().fill(Color.green).frame(width: 7, height: 7)
+                    Text(hms(s)).font(.system(size: 13, weight: .bold, design: .rounded)).monospacedDigit().foregroundColor(.green)
+                }
+            } else if let d = m.data {
+                Text("Tracked \(hm(d.tracked_today))").font(.system(size: 11, weight: .semibold)).foregroundColor(.white.opacity(0.6))
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(LinearGradient(colors: [m.accent.opacity(0.35), Color.white.opacity(0.05)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+    }
+
     // Compact cards for the Home row (fixed height, side by side)
     func miniBox<C: View>(_ k: WidgetKind, _ tab: IslandTab, @ViewBuilder _ c: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
                 Image(systemName: k.icon).font(.system(size: 9, weight: .bold)).foregroundColor(m.accent)
-                Text(k.title.uppercased()).font(.system(size: 8, weight: .heavy)).kerning(0.6).foregroundColor(.white.opacity(0.5)).lineLimit(1)
+                Text(k.title.uppercased()).font(.system(size: 9, weight: .heavy)).kerning(0.6).foregroundColor(.white.opacity(0.5)).lineLimit(1)
             }
             c()
             Spacer(minLength: 0)
@@ -677,11 +712,11 @@ struct IslandView: View {
             tabBar
         }
         .padding(.horizontal, 18).padding(.top, 40).padding(.bottom, 16)
-        .frame(width: 700, alignment: .topLeading)
+        .frame(width: kWide, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: true)
         .background(GeometryReader { g in Color.clear.preference(key: SizeKey.self, value: g.size) })
         .onPreferenceChange(SizeKey.self) { s in
-            if s.height > 0 { m.contentSize = CGSize(width: 700, height: min(s.height, kPanelSize.height)) }
+            if s.height > 0 { m.contentSize = CGSize(width: kWide, height: min(s.height, kPanelSize.height)) }
         }
     }
 
@@ -719,9 +754,8 @@ struct IslandView: View {
 
     var header: some View {
         HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(clock).font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
-                Text(dateLine).font(.system(size: 11, weight: .medium)).foregroundColor(.white.opacity(0.5))
+            if m.tab != .home {
+                Text(clock).font(.system(size: 22, weight: .bold, design: .rounded)).monospacedDigit()
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(greeting).font(.system(size: 15, weight: .bold))
