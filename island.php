@@ -108,6 +108,31 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         sf_out(200, ['ok' => true, 'count' => count($assets)]);
     }
 
+    // A long-lasting key just for this Mac: signing out of the browser no longer signs the island out.
+    if ($act === 'device_key') {
+        $st = $pdo->prepare("SELECT * FROM team_members WHERE email = ? LIMIT 1"); $st->execute([$email]); $u = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$u) sf_out(404, ['error' => 'Team member not found']);
+        $_SERVER['HTTP_USER_AGENT'] = 'SocialFlow Island (Mac)';
+        sf_out(200, ['key' => authCreateSession($pdo, 'team', $u, $u['role'] ?? $role)]);
+    }
+
+    // Command bar search: tasks (yours, or all for managers), clients, leads (lead roles)
+    if ($act === 'search') {
+        $q = trim((string)($in['q'] ?? '')); if (mb_strlen($q) < 2) sf_out(200, ['results' => []]);
+        $like = '%' . $q . '%'; $res = [];
+        $w = "(title LIKE ? OR client_name LIKE ?)" . ($CAN_DECIDE_ALL ? '' : " AND (assigned_to = ? OR design_assigned_to = ? OR content_assigned_to = ?)");
+        $args = [$like, $like]; if (!$CAN_DECIDE_ALL) array_push($args, $email, $email, $email);
+        $st = $pdo->prepare("SELECT id, title, client_name, stage FROM posts WHERE $w ORDER BY (stage IN ('published','done','completed','cancelled')) ASC, updated_at DESC LIMIT 8"); $st->execute($args);
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $res[] = ['kind' => 'task', 'id' => (string)$r['id'], 'title' => (string)$r['title'], 'sub' => trim(($r['client_name'] ?? '') . ' · ' . str_replace('_', ' ', (string)$r['stage']), ' ·')];
+        $st = $pdo->prepare("SELECT id, name, industry FROM clients WHERE name LIKE ? ORDER BY name LIMIT 4"); $st->execute([$like]);
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $res[] = ['kind' => 'client', 'id' => (string)$r['id'], 'title' => (string)$r['name'], 'sub' => (string)($r['industry'] ?? 'Client')];
+        if ($CAN_LEADS) {
+            $st = $pdo->prepare("SELECT id, name, company, status, phone FROM leads WHERE name LIKE ? OR company LIKE ? OR phone LIKE ? ORDER BY created_at DESC LIMIT 5"); $st->execute([$like, $like, $like]);
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $res[] = ['kind' => 'lead', 'id' => (string)$r['id'], 'title' => (string)$r['name'], 'sub' => trim(($r['company'] ?? '') . ' · ' . str_replace('_', ' ', (string)$r['status']), ' ·')];
+        }
+        sf_out(200, ['results' => $res]);
+    }
+
     // Find a task by (part of) its name, with its files — for Pro's upload / download commands
     if ($act === 'find_task') {
         $q = trim((string)($in['q'] ?? '')); if ($q === '') sf_out(400, ['error' => 'Say which task']);
@@ -207,7 +232,7 @@ try {
         $d = substr((string)$r['due_date'], 0, 10);
         $tasks[] = [
             'id' => (string)$r['id'], 'title' => (string)$r['title'], 'client' => (string)($r['client_name'] ?? ''),
-            'stage' => str_replace('_', ' ', (string)($r['stage'] ?? '')), 'due_date' => $d,
+            'stage' => str_replace('_', ' ', (string)($r['stage'] ?? '')), 'stage_key' => (string)($r['stage'] ?? ''), 'due_date' => $d,
             'due_time' => $r['due_time'] ? substr((string)$r['due_time'], 0, 5) : '',
             'overdue' => $d < $today, 'today' => $d === $today,
         ];
@@ -222,7 +247,7 @@ try {
     $st->execute([$email]);
     if ($r = $st->fetch(PDO::FETCH_ASSOC)) {
         $start = $r['started_at'] ? strtotime($r['started_at'] . ' UTC') : time();
-        $timer = ['title' => (string)($r['title'] ?? 'Task'), 'client' => (string)($r['client_name'] ?? ''),
+        $timer = ['post_id' => (string)$r['post_id'], 'title' => (string)($r['title'] ?? 'Task'), 'client' => (string)($r['client_name'] ?? ''),
                   'seconds' => (int)$r['total_seconds'] + max(0, time() - $start)];
     }
 } catch (Throwable $e) {}

@@ -40134,7 +40134,10 @@ function MacIslandKeyCard(){
         </div></>)}
       {step(2,"Connect your account",<>
         <p style={{fontSize:12,color:"var(--text3)"}}>Click the button and allow it to open SocialFlow Island.</p>
-        {key?<div><Btn size="sm" onClick={()=>{ window.location.href="socialflow-island://connect?key="+encodeURIComponent(key); }}>Connect this Mac</Btn></div>
+        {key?<div><Btn size="sm" onClick={async()=>{
+          // A separate key just for this Mac (signing out of the browser won't sign the island out)
+          let k=key; try{ const r=await fetch("/island.php",{method:"POST",headers:{"Content-Type":"application/json","X-SF-Session":key},body:JSON.stringify({action:"device_key"})}); const j=await r.json(); if(j&&j.key) k=j.key; }catch(e){}
+          window.location.href="socialflow-island://connect?key="+encodeURIComponent(k); }}>Connect this Mac</Btn></div>
           :<p style={{fontSize:12,color:"var(--text3)"}}>Sign out and sign in again first.</p>}
       </>)}
       {key&&<details style={{fontSize:11,color:"var(--text3)"}}><summary style={{cursor:"pointer"}}>Connect manually (key)</summary>
@@ -59653,6 +59656,21 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
       ce("LeaveCreditEvent",[{team_member_id:m.id, member_name:m.name, credit_type:"vacation_days", amount:-v, month_key:monthKey, work_date:today, reason:"points_prize"}]).catch(()=>{});
     }
   };
+  // Bridge for the Mac island: it runs SocialFlow invisibly and calls these, so timers and stage moves
+  // follow exactly the same rules as the buttons on the website (order rule, points, notifications, next task).
+  useEffect(()=>{
+    window.__sfIsland = {
+      ready: () => !!currentUser && (data.posts||[]).length>0,
+      start: (id) => { const t=(data.timeEntries||[]).find(x=>x.post_id===id && x.user_email===currentUser?.email && x.status==="paused" && x.date===new Date().toISOString().slice(0,10)); return t ? resumeTimer(id) : startTimer(id); },
+      pause: (id) => pauseTimer(id),
+      review: (id) => {
+        const p=(data.posts||[]).find(x=>x.id===id); if(!p) return "Task not found";
+        const next={design:"design_review", content_creation:"internal_review"}[p.stage];
+        if(!next) return "Only tasks in Design or Content can be sent to review";
+        handleStageChange(p, next); return "ok";
+      },
+    };
+  });
   // ?open_post=<id> (from the Mac island): open that task once the data is loaded, then tidy the URL
   useEffect(()=>{
     let id=null; try{ id=new URLSearchParams(window.location.search).get("open_post"); }catch(e){}

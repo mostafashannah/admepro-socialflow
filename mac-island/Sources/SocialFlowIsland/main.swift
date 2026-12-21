@@ -1004,6 +1004,16 @@ struct IslandView: View {
             }
         }
     }
+    // The tab pill follows the island's theme (glass → frosted, dark → black; light is flipped with the island)
+    @ViewBuilder var tabBarBackground: some View {
+        if m.glass {
+            Capsule().fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
+                .overlay(Capsule().fill(Color.black.opacity(0.18)))
+                .overlay(Capsule().stroke(LinearGradient(colors: [Color.white.opacity(0.35), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+        } else {
+            Capsule().fill(Color.black).overlay(Capsule().stroke(Color.white.opacity(0.08), lineWidth: 1))
+        }
+    }
     var tabBar: some View {
         HStack(spacing: 4) {
             ForEach(tabs) { t in
@@ -1018,8 +1028,7 @@ struct IslandView: View {
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
-        .background(Capsule().fill(Color.black).shadow(color: .black.opacity(0.4), radius: 10, y: 4))
-        .overlay(Capsule().stroke(Color.white.opacity(0.08), lineWidth: 1))
+        .background(tabBarBackground.shadow(color: .black.opacity(0.35), radius: 10, y: 4))
     }
     @ViewBuilder var page: some View {
         switch m.tab {
