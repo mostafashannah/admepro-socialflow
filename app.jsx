@@ -8991,7 +8991,7 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
           <div style={{padding:"10px 12px",background:"#f59e0b14",border:"1px solid #f59e0b55",borderRadius:"var(--rs)",display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
             <Ico d={Icons.alert} size={16} stroke="#f59e0b"/>
             <p style={{flex:1,minWidth:200,fontSize:12,color:"var(--text2)",lineHeight:1.5}}>Not actually finished? Send it back to <b>{post.stage==="internal_review"?"Content":"Design"}</b> as if it was never pushed — same person, same time slot, no done credit, no revision counted.</p>
-            <button onClick={async()=>{ if(!window.confirm(`Move "${post.title}" back to ${post.stage==="internal_review"?"Content":"Design"} as not completed?`)) return; await onUndoPush(post); onClose&&onClose(); }}
+            <button onClick={async()=>{ if(!window.confirm(`Move "${post.title}" back to ${post.stage==="internal_review"?"Content":"Design"} as not completed?`)) return; await onUndoPush(post, {keepSubmission:true}); onClose&&onClose(); }}
               style={{padding:"7px 14px",borderRadius:8,border:"none",background:"#f59e0b",color:"#fff",fontWeight:700,fontSize:12,cursor:"pointer",whiteSpace:"nowrap"}}>↩ Not completed</button>
           </div>
         )}
@@ -61111,7 +61111,7 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       if(cfg.auto && opts.auto!==false && !opts.force && rep.verdict==="fix" && serious.length && !alreadyBounced && live.stage===stage) {
         const back = stage==="internal_review" ? "Content" : "Design";
         const owner = (stage==="internal_review" ? live.content_assigned_to : live.design_assigned_to) || live.assigned_to;
-        await undoPushToReview({...post, ...live, stage});
+        await undoPushToReview({...post, ...live, stage}, {keepSubmission:true}); // a real submission that was rejected: keep it as its own Submission card
         sentBack = back;
         const member = (data.team||[]).find(t=>t.email===owner);
         if(member) withLink(sfLink("task", post.id))("task_sent_back", owner,
@@ -61126,7 +61126,7 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
     } finally { delete W[post.id]; }
   };
 
-  const undoPushToReview = async (post) => {
+  const undoPushToReview = async (post, opts={}) => {
     const back = post.stage==="internal_review" ? "content_creation" : post.stage==="design_review" ? "design" : null;
     if(!back) return;
     const isContent = back==="content_creation";
@@ -61145,7 +61145,7 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       [histField]: JSON.stringify(hist),
     };
     // The files from that push go back to "not submitted yet".
-    { const list = Array.isArray(post.design_assets) ? post.design_assets : parseJ(post.design_assets||"[]");
+    if(!opts.keepSubmission) { const list = Array.isArray(post.design_assets) ? post.design_assets : parseJ(post.design_assets||"[]");
       const top = Math.max(0, ...list.map(x=>Number(x?.round)||0));
       if(top) patch.design_assets = list.map(x=>{ if((Number(x?.round)||0)!==top) return x; const {round, submitted_at, submitted_by, ...rest} = x; return rest; }); }
     setData(d=>({...d, posts:d.posts.map(p=>p.id===post.id?{...p,...patch}:p)}));
