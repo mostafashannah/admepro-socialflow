@@ -1007,7 +1007,7 @@ struct IslandView: View {
             HStack(alignment: .top, spacing: 10) {
                 clockCard.frame(width: 190)
                 ForEach(Array(cardKinds.prefix(5))) { k in
-                    mini(k).frame(maxWidth: k == .prayers ? .infinity : 260)
+                    mini(k).frame(maxWidth: .infinity)   // all cards the same width
                 }
             }
             .frame(height: 140)
@@ -1204,8 +1204,8 @@ struct IslandView: View {
                         Button { if past { m.tickPrayer(p.key) } } label: {
                             VStack(spacing: 2) {
                                 Image(systemName: p.done ? "checkmark.circle.fill" : "circle").font(.system(size: 11)).foregroundColor(p.done ? .green : .white.opacity(0.5))
-                                Text(p.name).font(.system(size: 9, weight: .bold)).lineLimit(1)
-                                Text(String(ampm(p.time).dropLast(3))).font(.system(size: 9)).foregroundColor(.white.opacity(0.5))
+                                Text(p.name).font(.system(size: 9, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6)
+                                Text(String(ampm(p.time).dropLast(3))).font(.system(size: 9)).foregroundColor(.white.opacity(0.5)).lineLimit(1).minimumScaleFactor(0.7)
                             }
                             .frame(maxWidth: .infinity).padding(.vertical, 4)
                             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(m.nextPrayer?.0.key == p.key ? WidgetKind.prayers.color.opacity(0.85) : Color.white.opacity(0.06)))
