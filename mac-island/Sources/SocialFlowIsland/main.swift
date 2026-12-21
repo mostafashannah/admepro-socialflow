@@ -1249,13 +1249,16 @@ struct IslandView: View {
     @ViewBuilder var page: some View {
         switch m.tab {
         case .home:
-            HStack(alignment: .top, spacing: 10) {
-                clockCard.frame(width: 190)
-                ForEach(Array(cardKinds.prefix(5))) { k in
-                    mini(k).frame(maxWidth: .infinity)   // all cards the same width
+            VStack(spacing: 10) {
+                HStack(alignment: .top, spacing: 10) {
+                    clockCard.frame(width: 190)
+                    ForEach(Array(cardKinds.prefix(5))) { k in
+                        mini(k).frame(maxWidth: .infinity)   // all cards the same width
+                    }
                 }
+                .frame(height: 150)
+                if m.isOn(.pro) { homeProShortcut }
             }
-            .frame(height: 150)
         case .tasks:
             HStack(alignment: .top, spacing: 10) {
                 tasksCard
@@ -2263,6 +2266,33 @@ struct IslandView: View {
                     }.buttonStyle(.plain)
                 }
             }
+        }
+    }
+
+    // Ask Pro right from Home: 🎤 to talk (same as ⌥⌘P) or type and press ⏎
+    var homeProShortcut: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                Circle().fill(LinearGradient(colors: [WidgetKind.pro.color, WidgetKind.pro.color.opacity(0.5)], startPoint: .top, endPoint: .bottom))
+                Image(systemName: "sparkles").font(.system(size: 12, weight: .bold))
+            }.frame(width: 30, height: 30)
+            TextField("Ask Pro anything…  (⏎ to send)", text: $m.proInput, onCommit: {
+                guard !m.proInput.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+                m.tab = .pro; m.askPro()
+            })
+            .textFieldStyle(.plain).font(.system(size: 13))
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .background(Capsule().fill(Color.white.opacity(0.09)))
+            .onTapGesture { m.pinned = true }
+            Button { NotificationCenter.default.post(name: .islandProTalk, object: nil) } label: {
+                Image(systemName: m.voiceState == "listening" ? "waveform" : "mic.fill").font(.system(size: 13, weight: .bold))
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(m.voiceState == "listening" ? Color.green : WidgetKind.pro.color.opacity(0.85)))
+            }.buttonStyle(.plain).help("Talk to Pro (⌥⌘P)")
+            Button { withAnimation(.easeInOut(duration: 0.2)) { m.tab = .pro } } label: {
+                Image(systemName: "bubble.left.and.bubble.right.fill").font(.system(size: 12, weight: .bold))
+                    .frame(width: 34, height: 34).background(Circle().fill(Color.white.opacity(0.1)))
+            }.buttonStyle(.plain).help("Recent Pro chats")
         }
     }
 
