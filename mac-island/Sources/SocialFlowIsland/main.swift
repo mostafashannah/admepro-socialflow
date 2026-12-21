@@ -1010,7 +1010,7 @@ struct IslandView: View {
                     mini(k).frame(maxWidth: .infinity)   // all cards the same width
                 }
             }
-            .frame(height: 140)
+            .frame(height: 150)
         case .tasks:
             HStack(alignment: .top, spacing: 10) {
                 tasksCard
@@ -1154,11 +1154,13 @@ struct IslandView: View {
     }
 
     // Compact cards for the Home row (fixed height, side by side)
-    func miniBox<C: View>(_ k: WidgetKind, _ tab: IslandTab, @ViewBuilder _ c: () -> C) -> some View {
+    func miniBox<C: View>(_ k: WidgetKind, _ tab: IslandTab, trailing: String = "", @ViewBuilder _ c: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
                 Image(systemName: k.icon).font(.system(size: 9, weight: .bold)).foregroundColor(k.color)
                 Text(k.title.uppercased()).font(.system(size: 9, weight: .heavy)).kerning(0.6).foregroundColor(.white.opacity(0.5)).lineLimit(1)
+                Spacer(minLength: 4)
+                if !trailing.isEmpty { Text(trailing).font(.system(size: 8, weight: .bold)).foregroundColor(.white.opacity(0.45)).lineLimit(1) }
             }
             c()
             Spacer(minLength: 0)
@@ -1178,8 +1180,7 @@ struct IslandView: View {
             let list = m.data?.prayers ?? []
             let done = list.filter { $0.done }.count
             let soon = (m.nextPrayer?.1 ?? 9999) < 900
-            miniBox(k, .prayer) {
-                Text("Tasbeeh \(m.dhikrToday)/\(m.dhikrTarget)").font(.system(size: 8, weight: .bold)).foregroundColor(m.dhikrToday >= m.dhikrTarget ? .green : .white.opacity(0.45))
+            miniBox(k, .prayer, trailing: "Tasbeeh \(m.dhikrToday)/\(m.dhikrTarget)") {
                 HStack(spacing: 10) {
                     Spacer().frame(width: 0)
                     ZStack {
@@ -1406,9 +1407,10 @@ struct IslandView: View {
             }.frame(height: 92)
             // team lanes (admins / account directors)
             if let lanes = t?.lanes, !lanes.isEmpty {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(Array(lanes.enumerated()), id: \.offset) { _, l in
+                Divider().background(Color.white.opacity(0.1))
+                Text("TEAM TODAY · \(lanes.filter { $0.working }.count) working now").font(.system(size: 9, weight: .heavy)).foregroundColor(.white.opacity(0.5))
+                VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(lanes.prefix(16).enumerated()), id: \.offset) { _, l in
                             HStack(spacing: 8) {
                                 Circle().fill(l.working ? Color.green : Color.white.opacity(0.2)).frame(width: 6, height: 6)
                                 Text(l.name.split(separator: " ").prefix(2).joined(separator: " ")).font(.system(size: 10, weight: .bold)).lineLimit(1).frame(width: 110, alignment: .leading)
@@ -1437,8 +1439,7 @@ struct IslandView: View {
                                 Text(l.items.isEmpty ? ((l.blocks ?? []).isEmpty ? "—" : "") : String(l.items.count) + " due").font(.system(size: 9)).foregroundColor(.white.opacity(0.45)).frame(width: 44, alignment: .trailing)
                             }
                         }
-                    }
-                }.frame(maxHeight: 260)
+                }
             }
         }
     }
