@@ -12889,18 +12889,13 @@ function PrayerTimesCard(){
   let left=pt[next[2]]-nowH; if(left<0) left+=24;
   const lh=Math.floor(left), lm=Math.round((left-lh)*60);
   return (
-    <div className="card" style={{padding:"14px 16px"}}>
-      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap",marginBottom:10}}>
-        <p style={{fontSize:13,fontWeight:700}}>🕌 Prayer times · Cairo</p>
-        <p style={{fontSize:12,color:"var(--text3)"}}>Next: <b style={{color:"var(--accent)"}}>{next[0]}</b> in {lh>0?`${lh}h `:""}{lm}m</p>
-      </div>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(90px,1fr))",gap:8}}>
-        {list.map(([en,ar,k])=>{const isNext=k===next[2];return (
-          <div key={k} style={{textAlign:"center",padding:"8px 6px",borderRadius:10,border:`1px solid ${isNext?"var(--accent)":"var(--border)"}`,background:isNext?"color-mix(in srgb,var(--accent) 10%,transparent)":"transparent",opacity:k==="sunrise"?.7:1}}>
-            <p style={{fontSize:11,color:"var(--text3)"}}>{en} · {ar}</p>
-            <p style={{fontSize:14,fontWeight:700,marginTop:2}}>{fmt(pt[k])}</p>
-          </div>);})}
-      </div>
+    <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",fontSize:11,color:"var(--text3)"}}>
+      <span style={{fontWeight:700,color:"var(--text2)"}}>🕌 Prayer</span>
+      {list.map(([en,ar,k])=>{const isNext=k===next[2];return (
+        <span key={k} title={ar} style={{padding:"2px 8px",borderRadius:999,border:`1px solid ${isNext?"var(--accent)":"var(--border)"}`,color:isNext?"var(--accent)":"inherit",fontWeight:isNext?700:500,opacity:k==="sunrise"?.6:1,whiteSpace:"nowrap"}}>
+          {en} {fmt(pt[k]).replace(" ","\u00a0")}
+        </span>);})}
+      <span style={{whiteSpace:"nowrap"}}>· {next[0]} in {lh>0?`${lh}h `:""}{lm}m</span>
     </div>
   );
 }
