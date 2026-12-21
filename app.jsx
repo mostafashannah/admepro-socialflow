@@ -12856,6 +12856,54 @@ function AdminControlCenter({data, setPage, onDecideLeaveRequest, onOpenPost, on
   );
 }
 
+// Prayer times for Cairo, worked out in the browser (Egyptian General Authority method: Fajr 19.5°, Isha 17.5°, Asr standard).
+function sfPrayerTimes(date){
+  const lat=30.0444, lng=31.2357, D=Math.PI/180;
+  const off=(()=>{try{const p=new Intl.DateTimeFormat("en-US",{timeZone:"Africa/Cairo",timeZoneName:"shortOffset"}).formatToParts(date).find(x=>x.type==="timeZoneName");const m=(p&&p.value||"").match(/GMT([+-]\d+)(?::(\d+))?/);return m?(+m[1]+(m[2]?Math.sign(+m[1])*(+m[2])/60:0)):2;}catch(e){return 2;}})();
+  const y=date.getFullYear(), mo=date.getMonth()+1, d=date.getDate();
+  const Y=mo<=2?y-1:y, M=mo<=2?mo+12:mo, A=Math.floor(Y/100), B=2-A+Math.floor(A/4);
+  const jd=Math.floor(365.25*(Y+4716))+Math.floor(30.6001*(M+1))+d+B-1524.5 - lng/360;
+  const sun=(j)=>{const t=j-2451545.0,g=(357.529+0.98560028*t)%360,q=(280.459+0.98564736*t)%360,L=(q+1.915*Math.sin(g*D)+0.020*Math.sin(2*g*D))%360,e=23.439-0.00000036*t;
+    let RA=Math.atan2(Math.cos(e*D)*Math.sin(L*D),Math.cos(L*D))/D/15; RA=((RA%24)+24)%24;
+    return {dec:Math.asin(Math.sin(e*D)*Math.sin(L*D))/D, eq:q/15-RA};};
+  const fix=(h)=>((h%24)+24)%24;
+  const noon=(f)=>fix(12-sun(jd+f).eq);
+  const at=(ang,f,ccw)=>{const s=sun(jd+f);const v=(-Math.sin(ang*D)-Math.sin(s.dec*D)*Math.sin(lat*D))/(Math.cos(s.dec*D)*Math.cos(lat*D));const tt=Math.acos(Math.max(-1,Math.min(1,v)))/D/15;return noon(f)+(ccw?-tt:tt);};
+  const asr=(f)=>{const s=sun(jd+f);const a=-Math.atan(1/(1+Math.tan(Math.abs(lat-s.dec)*D)))/D;return at(a,f);};
+  let t={fajr:5/24,sunrise:6/24,dhuhr:12/24,asr:13/24,maghrib:18/24,isha:18/24}, r={};
+  r.fajr=at(19.5,t.fajr,true); r.sunrise=at(0.833,t.sunrise,true); r.dhuhr=noon(t.dhuhr); r.asr=asr(t.asr/1+0.54); r.maghrib=at(0.833,t.maghrib); r.isha=at(17.5,t.isha);
+  const out={}; const adj={dhuhr:1/60};
+  Object.keys(r).forEach(k=>{out[k]=fix(r[k]+off-lng/15+(adj[k]||0));});
+  return out;
+}
+function PrayerTimesCard(){
+  const [now,setNow]=useState(new Date());
+  useEffect(()=>{const t=setInterval(()=>setNow(new Date()),30000);return ()=>clearInterval(t);},[]);
+  const cairo=new Date(now.toLocaleString("en-US",{timeZone:"Africa/Cairo"}));
+  const pt=sfPrayerTimes(cairo);
+  const list=[["Fajr","الفجر","fajr"],["Sunrise","الشروق","sunrise"],["Dhuhr","الظهر","dhuhr"],["Asr","العصر","asr"],["Maghrib","المغرب","maghrib"],["Isha","العشاء","isha"]];
+  const nowH=cairo.getHours()+cairo.getMinutes()/60;
+  const fmt=(h)=>{const m=Math.round(h*60)%1440;let hh=Math.floor(m/60),mm=m%60;const ap=hh>=12?"PM":"AM";hh=hh%12||12;return `${hh}:${String(mm).padStart(2,"0")} ${ap}`;};
+  const prayers=list.filter(x=>x[2]!=="sunrise");
+  const next=prayers.find(x=>pt[x[2]]>nowH)||prayers[0];
+  let left=pt[next[2]]-nowH; if(left<0) left+=24;
+  const lh=Math.floor(left), lm=Math.round((left-lh)*60);
+  return (
+    <div className="card" style={{padding:"14px 16px"}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap",marginBottom:10}}>
+        <p style={{fontSize:13,fontWeight:700}}>🕌 Prayer times · Cairo</p>
+        <p style={{fontSize:12,color:"var(--text3)"}}>Next: <b style={{color:"var(--accent)"}}>{next[0]}</b> in {lh>0?`${lh}h `:""}{lm}m</p>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(90px,1fr))",gap:8}}>
+        {list.map(([en,ar,k])=>{const isNext=k===next[2];return (
+          <div key={k} style={{textAlign:"center",padding:"8px 6px",borderRadius:10,border:`1px solid ${isNext?"var(--accent)":"var(--border)"}`,background:isNext?"color-mix(in srgb,var(--accent) 10%,transparent)":"transparent",opacity:k==="sunrise"?.7:1}}>
+            <p style={{fontSize:11,color:"var(--text3)"}}>{en} · {ar}</p>
+            <p style={{fontSize:14,fontWeight:700,marginTop:2}}>{fmt(pt[k])}</p>
+          </div>);})}
+      </div>
+    </div>
+  );
+}
 function DashboardPage({data,currentUser,setPage,onAddClient,onAddCalendar,onAddTask,onCreateInvoice,onAddProject,onOpenPost,onMarkNotifRead,onSaveInsights,onDecideLeaveRequest,appSettings}) {
   if(currentUser?.role==="hr") return <HRDashboard team={data.team} perfLogs={data.perfLogs||[]} currentUser={currentUser} setPage={setPage}/>;
   const {posts,projects,clients,team,timelogs,notifications} = data;
@@ -13057,6 +13105,7 @@ No markdown, no explanation.`;
 
   return (
     <div style={{display:"flex",flexDirection:"column",gap:20}} className="fade-in">
+      <PrayerTimesCard/>
 
       {/* ── AI OUTAGE WARNING — set by ai-outage-notify.php the moment an
           Anthropic/OpenAI call fails for a billing/quota reason, cleared
