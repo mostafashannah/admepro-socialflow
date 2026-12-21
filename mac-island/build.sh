@@ -3,8 +3,13 @@
 #   cd mac-island && ./build.sh && open "SocialFlow Island.app"
 set -e
 cd "$(dirname "$0")"
-swift build -c release --arch arm64 --arch x86_64 2>/dev/null || swift build -c release
-BIN=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path 2>/dev/null || swift build -c release --show-bin-path)
+# Universal (Apple Silicon + Intel) needs full Xcode; with only the Command Line Tools it builds for this Mac.
+if swift build -c release --arch arm64 --arch x86_64 >/dev/null 2>&1 && [ -f .build/apple/Products/Release/SocialFlowIsland ]; then
+  BIN=.build/apple/Products/Release
+else
+  swift build -c release
+  BIN=$(swift build -c release --show-bin-path)
+fi
 APP="SocialFlow Island.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
