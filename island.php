@@ -11,135 +11,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') exit;
 
 $AUTH = authResolve();
 if (($AUTH['kind'] ?? '') !== 'session' || ($AUTH['session']['user_type'] ?? '') !== 'team') {
-    http_response_code(401); // Notifications (unread)
-$notifs = []; $unread = 0;
-try {
-    $st = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE recipient_email = ? AND (is_read = 0 OR is_read IS NULL)"); $st->execute([$email]); $unread = (int)$st->fetchColumn();
-    $st = $pdo->prepare("SELECT title, message, created_at FROM notifications WHERE recipient_email = ? AND (is_read = 0 OR is_read IS NULL) ORDER BY created_at DESC LIMIT 4");
-    $st->execute([$email]);
-    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $notifs[] = ['title' => (string)$r['title'], 'message' => mb_substr(strip_tags((string)$r['message']), 0, 120), 'at' => (string)$r['created_at']];
-} catch (Throwable $e) {}
-
-// Leads: new today + mine still open (sales roles / admins see team totals)
-$leads = null;
-try {
-    $all = in_array($role, ['admin', 'account_director'], true);
-    $w = $all ? '1=1' : '(assigned_to = ? OR assigned_to = ?)';
-    $args = $all ? [] : [$email, $memberId];
-    $st = $pdo->prepare("SELECT COUNT(*) FROM leads WHERE $w AND status = 'new'"); $st->execute($args); $newL = (int)$st->fetchColumn();
-    $st = $pdo->prepare("SELECT COUNT(*) FROM leads WHERE $w AND DATE(created_date) = ?"); $st->execute(array_merge($args, [$today])); $todayL = (int)$st->fetchColumn();
-    if ($newL || $todayL || $all || in_array($role, ['account_manager', 'account_executive', 'sales'], true)) $leads = ['new' => $newL, 'today' => $todayL, 'scope' => $all ? 'team' : 'mine'];
-} catch (Throwable $e) {}
-
-// Attendance today
-$attendance = null;
-try {
-    if ($memberId) {
-        $st = $pdo->prepare("SELECT check_in, check_out, status FROM attendance_records WHERE team_member_id = ? AND work_date = ? LIMIT 1");
-        $st->execute([$memberId, $today]);
-        if ($r = $st->fetch(PDO::FETCH_ASSOC)) $attendance = ['check_in' => $r['check_in'] ? substr((string)$r['check_in'], 0, 5) : '', 'check_out' => !empty($r['check_out']) ? substr((string)$r['check_out'], 0, 5) : '', 'status' => (string)$r['status']];
-        else $attendance = ['check_in' => '', 'check_out' => '', 'status' => 'not_checked_in'];
-    }
-} catch (Throwable $e) {}
-
-// Going live today (scheduled posts) — for this person's clients / everyone for admins
-$going = [];
-try {
-    $st = $pdo->prepare("SELECT title, client_name, scheduled_time FROM posts WHERE DATE(scheduled_date) = ? AND stage IN ('scheduled','approved') ORDER BY scheduled_time ASC LIMIT 6");
-    $st->execute([$today]);
-    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $going[] = ['title' => (string)$r['title'], 'client' => (string)($r['client_name'] ?? ''), 'time' => $r['scheduled_time'] ? substr((string)$r['scheduled_time'], 0, 5) : ''];
-} catch (Throwable $e) {}
-
-// Last 7 days for the charts: hours tracked, prayers ticked, tasks delivered
-$week = [];
-try {
-    $from = date('Y-m-d', strtotime($today . ' -6 days'));
-    $tr = []; $pr = []; $dn = [];
-    $st = $pdo->prepare("SELECT date, SUM(total_seconds) s FROM time_entries WHERE user_email = ? AND date >= ? GROUP BY date"); $st->execute([$email, $from]);
-    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $tr[substr((string)$r['date'], 0, 10)] = (int)$r['s'];
-    try { $st = $pdo->prepare("SELECT prayer_date d, COUNT(*) n FROM prayer_logs WHERE user_email = ? AND prayer_date >= ? GROUP BY prayer_date"); $st->execute([$email, $from]);
-          foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $pr[substr((string)$r['d'], 0, 10)] = (int)$r['n']; } catch (Throwable $e) {}
-    try { $st = $pdo->prepare("SELECT DATE(completed_at) d, COUNT(*) n FROM performance_logs WHERE user_email = ? AND completed_at >= ? GROUP BY DATE(completed_at)"); $st->execute([$email, $from]);
-          foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $dn[substr((string)$r['d'], 0, 10)] = (int)$r['n']; } catch (Throwable $e) {}
-    for ($i = 6; $i >= 0; $i--) {
-        $d = date('Y-m-d', strtotime($today . " -$i days"));
-        $week[] = ['date' => $d, 'day' => date('D', strtotime($d)), 'tracked' => $tr[$d] ?? 0, 'prayers' => $pr[$d] ?? 0, 'done' => $dn[$d] ?? 0];
-    }
-} catch (Throwable $e) {}
-
-// Finance — only for admins and accountants (same as the web app's finance pages)
-$finance = null;
-if (in_array($role, ['admin', 'accountant'], true)) {
-    try {
-        $one = function ($sql, $args = []) use ($pdo) { $st = $pdo->prepare($sql); $st->execute($args); return (float)$st->fetchColumn(); };
-        $mFrom = substr($today, 0, 7) . '-01';
-        $pmFrom = date('Y-m-01', strtotime($mFrom . ' -1 month')); $pmTo = date('Y-m-t', strtotime($pmFrom));
-        $finance = [
-            'received_month' => $one("SELECT COALESCE(SUM(amount),0) FROM payments WHERE LEFT(payment_date,10) BETWEEN ? AND ?", [$mFrom, $today]),
-            'received_last_month' => $one("SELECT COALESCE(SUM(amount),0) FROM payments WHERE LEFT(payment_date,10) BETWEEN ? AND ?", [$pmFrom, $pmTo]),
-            'unpaid' => $one("SELECT COALESCE(SUM(balance_due),0) FROM invoices WHERE status NOT IN ('paid','cancelled','draft')"),
-            'overdue_count' => (int)$one("SELECT COUNT(*) FROM invoices WHERE status NOT IN ('paid','cancelled','draft') AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < ?", [$today]),
-            'overdue_amount' => $one("SELECT COALESCE(SUM(balance_due),0) FROM invoices WHERE status NOT IN ('paid','cancelled','draft') AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < ?", [$today]),
-            'expenses_month' => $one("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE LEFT(date,10) BETWEEN ? AND ?", [$mFrom, $today]),
-            'days' => [],
-        ];
-        $st = $pdo->prepare("SELECT LEFT(payment_date,10) d, SUM(amount) a FROM payments WHERE LEFT(payment_date,10) >= ? GROUP BY LEFT(payment_date,10)");
-        $st->execute([date('Y-m-d', strtotime($today . ' -13 days'))]); $byDay = [];
-        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $byDay[$r['d']] = (float)$r['a'];
-        for ($i = 13; $i >= 0; $i--) { $d = date('Y-m-d', strtotime($today . " -$i days")); $finance['days'][] = ['date' => $d, 'amount' => $byDay[$d] ?? 0]; }
-    } catch (Throwable $e) { $finance = null; }
-}
-
-// Timeline for today: tracked blocks (time entries) + tasks at their due times. Admins / ADs also get a lane per team member.
-$timeline = ['blocks' => [], 'lanes' => []];
-try {
-    $toCairo = function ($utc) use ($tz) { if (!$utc) return null; $d = new DateTime($utc, new DateTimeZone('UTC')); $d->setTimezone($tz); return $d; };
-    $st = $pdo->prepare("SELECT t.started_at, t.total_seconds, t.status, p.title, p.client_name FROM time_entries t LEFT JOIN posts p ON p.id = t.post_id WHERE t.user_email = ? AND t.date = ? ORDER BY t.started_at");
-    $st->execute([$email, $today]);
-    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
-        $secs = (int)$r['total_seconds']; $start = $toCairo($r['started_at']);
-        if ($r['status'] === 'active' && $start) $secs += max(0, time() - $start->getTimestamp());
-        if (!$start || $secs < 60) continue;
-        $end = (clone $start)->modify("+$secs seconds");
-        if ($r['status'] !== 'active') { $start = (clone $start); }
-        $timeline['blocks'][] = ['title' => (string)($r['title'] ?? 'Task'), 'client' => (string)($r['client_name'] ?? ''), 'start' => $start->format('H:i'), 'end' => $end->format('H:i'), 'active' => $r['status'] === 'active'];
-    }
-    if (in_array($role, ['admin', 'account_director'], true)) {
-        // Combined team timeline: one lane per real team member (no AI agents, clients or office staff)
-        $st = $pdo->query("SELECT name, email FROM team_members WHERE status = 'active' AND email NOT LIKE '%@ai.socialflow' AND (role IS NULL OR role NOT IN ('client','office_boy','AI','ai','agent')) ORDER BY name");
-        $members = $st->fetchAll(PDO::FETCH_ASSOC); $byEmail = [];
-        foreach ($members as $mb) $byEmail[strtolower($mb['email'])] = ['name' => (string)$mb['name'], 'working' => false, 'blocks' => [], 'items' => []];
-        // worked blocks today
-        $st = $pdo->prepare("SELECT t.user_email, t.started_at, t.total_seconds, t.status, p.title FROM time_entries t LEFT JOIN posts p ON p.id = t.post_id WHERE t.date = ? ORDER BY t.started_at");
-        $st->execute([$today]);
-        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
-            $k = strtolower((string)$r['user_email']); if (!isset($byEmail[$k])) continue;
-            $start = $toCairo($r['started_at']); if (!$start) continue;
-            $secs = (int)$r['total_seconds'] + ($r['status'] === 'active' ? max(0, time() - $start->getTimestamp()) : 0);
-            if ($secs < 120) continue;
-            if ($r['status'] === 'active') $byEmail[$k]['working'] = true;
-            $end = (clone $start)->modify("+$secs seconds");
-            $byEmail[$k]['blocks'][] = ['title' => (string)($r['title'] ?? 'Task'), 'client' => '', 'start' => $start->format('H:i'), 'end' => $end->format('H:i'), 'active' => $r['status'] === 'active'];
-        }
-        // tasks due today
-        $st = $pdo->prepare("SELECT assigned_to, design_assigned_to, content_assigned_to, title, due_time, client_name FROM posts WHERE due_date = ? AND (stage IS NULL OR stage NOT IN ('published','scheduled','approved','rejected','done','completed','cancelled'))");
-        $st->execute([$today]);
-        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
-            foreach (array_unique(array_filter([$r['assigned_to'], $r['design_assigned_to'], $r['content_assigned_to']])) as $e) {
-                $k = strtolower((string)$e); if (!isset($byEmail[$k]) || count($byEmail[$k]['items']) >= 10) continue;
-                $byEmail[$k]['items'][] = ['title' => (string)$r['title'], 'time' => $r['due_time'] ? substr((string)$r['due_time'], 0, 5) : '', 'client' => (string)($r['client_name'] ?? '')];
-            }
-        }
-        foreach ($byEmail as $l) $timeline['lanes'][] = $l;
-        usort($timeline['lanes'], function ($a, $b) { return ($b['working'] <=> $a['working']) ?: (count($b['blocks']) <=> count($a['blocks'])) ?: strcmp($a['name'], $b['name']); });
-    }
-} catch (Throwable $e) {}
-
-// Prayers ticked this month (points)
-$prayMonth = 0;
-try { $st = $pdo->prepare("SELECT COUNT(*) FROM prayer_logs WHERE user_email = ? AND prayer_date >= ?"); $st->execute([$email, substr($today, 0, 7) . '-01']); $prayMonth = (int)$st->fetchColumn(); } catch (Throwable $e) {}
-
-echo json_encode(['error' => 'Sign in again: paste a fresh key from SocialFlow → My account.']); exit;
+    http_response_code(401); echo json_encode(['error' => 'Sign in again: paste a fresh key from SocialFlow → My account.']); exit;
 }
 $email = (string)$AUTH['session']['email'];
 $pdo = authPdo();
@@ -402,6 +274,134 @@ $prayers = [];
 foreach (['fajr' => 'Fajr', 'dhuhr' => 'Dhuhr', 'asr' => 'Asr', 'maghrib' => 'Maghrib', 'isha' => 'Isha'] as $k => $label) {
     $prayers[] = ['key' => $k, 'name' => $label, 'time' => $pt[$k], 'done' => in_array($k, $prayed, true)];
 }
+
+// Notifications (unread)
+$notifs = []; $unread = 0;
+try {
+    $st = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE recipient_email = ? AND (is_read = 0 OR is_read IS NULL)"); $st->execute([$email]); $unread = (int)$st->fetchColumn();
+    $st = $pdo->prepare("SELECT title, message, created_at FROM notifications WHERE recipient_email = ? AND (is_read = 0 OR is_read IS NULL) ORDER BY created_at DESC LIMIT 4");
+    $st->execute([$email]);
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $notifs[] = ['title' => (string)$r['title'], 'message' => mb_substr(strip_tags((string)$r['message']), 0, 120), 'at' => (string)$r['created_at']];
+} catch (Throwable $e) {}
+
+// Leads: new today + mine still open (sales roles / admins see team totals)
+$leads = null;
+try {
+    $all = in_array($role, ['admin', 'account_director'], true);
+    $w = $all ? '1=1' : '(assigned_to = ? OR assigned_to = ?)';
+    $args = $all ? [] : [$email, $memberId];
+    $st = $pdo->prepare("SELECT COUNT(*) FROM leads WHERE $w AND status = 'new'"); $st->execute($args); $newL = (int)$st->fetchColumn();
+    $st = $pdo->prepare("SELECT COUNT(*) FROM leads WHERE $w AND DATE(created_date) = ?"); $st->execute(array_merge($args, [$today])); $todayL = (int)$st->fetchColumn();
+    if ($newL || $todayL || $all || in_array($role, ['account_manager', 'account_executive', 'sales'], true)) $leads = ['new' => $newL, 'today' => $todayL, 'scope' => $all ? 'team' : 'mine'];
+} catch (Throwable $e) {}
+
+// Attendance today
+$attendance = null;
+try {
+    if ($memberId) {
+        $st = $pdo->prepare("SELECT check_in, check_out, status FROM attendance_records WHERE team_member_id = ? AND work_date = ? LIMIT 1");
+        $st->execute([$memberId, $today]);
+        if ($r = $st->fetch(PDO::FETCH_ASSOC)) $attendance = ['check_in' => $r['check_in'] ? substr((string)$r['check_in'], 0, 5) : '', 'check_out' => !empty($r['check_out']) ? substr((string)$r['check_out'], 0, 5) : '', 'status' => (string)$r['status']];
+        else $attendance = ['check_in' => '', 'check_out' => '', 'status' => 'not_checked_in'];
+    }
+} catch (Throwable $e) {}
+
+// Going live today (scheduled posts) — for this person's clients / everyone for admins
+$going = [];
+try {
+    $st = $pdo->prepare("SELECT title, client_name, scheduled_time FROM posts WHERE DATE(scheduled_date) = ? AND stage IN ('scheduled','approved') ORDER BY scheduled_time ASC LIMIT 6");
+    $st->execute([$today]);
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $going[] = ['title' => (string)$r['title'], 'client' => (string)($r['client_name'] ?? ''), 'time' => $r['scheduled_time'] ? substr((string)$r['scheduled_time'], 0, 5) : ''];
+} catch (Throwable $e) {}
+
+// Last 7 days for the charts: hours tracked, prayers ticked, tasks delivered
+$week = [];
+try {
+    $from = date('Y-m-d', strtotime($today . ' -6 days'));
+    $tr = []; $pr = []; $dn = [];
+    $st = $pdo->prepare("SELECT date, SUM(total_seconds) s FROM time_entries WHERE user_email = ? AND date >= ? GROUP BY date"); $st->execute([$email, $from]);
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $tr[substr((string)$r['date'], 0, 10)] = (int)$r['s'];
+    try { $st = $pdo->prepare("SELECT prayer_date d, COUNT(*) n FROM prayer_logs WHERE user_email = ? AND prayer_date >= ? GROUP BY prayer_date"); $st->execute([$email, $from]);
+          foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $pr[substr((string)$r['d'], 0, 10)] = (int)$r['n']; } catch (Throwable $e) {}
+    try { $st = $pdo->prepare("SELECT DATE(completed_at) d, COUNT(*) n FROM performance_logs WHERE user_email = ? AND completed_at >= ? GROUP BY DATE(completed_at)"); $st->execute([$email, $from]);
+          foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $dn[substr((string)$r['d'], 0, 10)] = (int)$r['n']; } catch (Throwable $e) {}
+    for ($i = 6; $i >= 0; $i--) {
+        $d = date('Y-m-d', strtotime($today . " -$i days"));
+        $week[] = ['date' => $d, 'day' => date('D', strtotime($d)), 'tracked' => $tr[$d] ?? 0, 'prayers' => $pr[$d] ?? 0, 'done' => $dn[$d] ?? 0];
+    }
+} catch (Throwable $e) {}
+
+// Finance — only for admins and accountants (same as the web app's finance pages)
+$finance = null;
+if (in_array($role, ['admin', 'accountant'], true)) {
+    try {
+        $one = function ($sql, $args = []) use ($pdo) { $st = $pdo->prepare($sql); $st->execute($args); return (float)$st->fetchColumn(); };
+        $mFrom = substr($today, 0, 7) . '-01';
+        $pmFrom = date('Y-m-01', strtotime($mFrom . ' -1 month')); $pmTo = date('Y-m-t', strtotime($pmFrom));
+        $finance = [
+            'received_month' => $one("SELECT COALESCE(SUM(amount),0) FROM payments WHERE LEFT(payment_date,10) BETWEEN ? AND ?", [$mFrom, $today]),
+            'received_last_month' => $one("SELECT COALESCE(SUM(amount),0) FROM payments WHERE LEFT(payment_date,10) BETWEEN ? AND ?", [$pmFrom, $pmTo]),
+            'unpaid' => $one("SELECT COALESCE(SUM(balance_due),0) FROM invoices WHERE status NOT IN ('paid','cancelled','draft')"),
+            'overdue_count' => (int)$one("SELECT COUNT(*) FROM invoices WHERE status NOT IN ('paid','cancelled','draft') AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < ?", [$today]),
+            'overdue_amount' => $one("SELECT COALESCE(SUM(balance_due),0) FROM invoices WHERE status NOT IN ('paid','cancelled','draft') AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < ?", [$today]),
+            'expenses_month' => $one("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE LEFT(date,10) BETWEEN ? AND ?", [$mFrom, $today]),
+            'days' => [],
+        ];
+        $st = $pdo->prepare("SELECT LEFT(payment_date,10) d, SUM(amount) a FROM payments WHERE LEFT(payment_date,10) >= ? GROUP BY LEFT(payment_date,10)");
+        $st->execute([date('Y-m-d', strtotime($today . ' -13 days'))]); $byDay = [];
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $byDay[$r['d']] = (float)$r['a'];
+        for ($i = 13; $i >= 0; $i--) { $d = date('Y-m-d', strtotime($today . " -$i days")); $finance['days'][] = ['date' => $d, 'amount' => $byDay[$d] ?? 0]; }
+    } catch (Throwable $e) { $finance = null; }
+}
+
+// Timeline for today: tracked blocks (time entries) + tasks at their due times. Admins / ADs also get a lane per team member.
+$timeline = ['blocks' => [], 'lanes' => []];
+try {
+    $toCairo = function ($utc) use ($tz) { if (!$utc) return null; $d = new DateTime($utc, new DateTimeZone('UTC')); $d->setTimezone($tz); return $d; };
+    $st = $pdo->prepare("SELECT t.started_at, t.total_seconds, t.status, p.title, p.client_name FROM time_entries t LEFT JOIN posts p ON p.id = t.post_id WHERE t.user_email = ? AND t.date = ? ORDER BY t.started_at");
+    $st->execute([$email, $today]);
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $secs = (int)$r['total_seconds']; $start = $toCairo($r['started_at']);
+        if ($r['status'] === 'active' && $start) $secs += max(0, time() - $start->getTimestamp());
+        if (!$start || $secs < 60) continue;
+        $end = (clone $start)->modify("+$secs seconds");
+        if ($r['status'] !== 'active') { $start = (clone $start); }
+        $timeline['blocks'][] = ['title' => (string)($r['title'] ?? 'Task'), 'client' => (string)($r['client_name'] ?? ''), 'start' => $start->format('H:i'), 'end' => $end->format('H:i'), 'active' => $r['status'] === 'active'];
+    }
+    if (in_array($role, ['admin', 'account_director'], true)) {
+        // Combined team timeline: one lane per real team member (no AI agents, clients or office staff)
+        $st = $pdo->query("SELECT name, email FROM team_members WHERE status = 'active' AND email NOT LIKE '%@ai.socialflow' AND (role IS NULL OR role NOT IN ('client','office_boy','AI','ai','agent')) ORDER BY name");
+        $members = $st->fetchAll(PDO::FETCH_ASSOC); $byEmail = [];
+        foreach ($members as $mb) $byEmail[strtolower($mb['email'])] = ['name' => (string)$mb['name'], 'working' => false, 'blocks' => [], 'items' => []];
+        // worked blocks today
+        $st = $pdo->prepare("SELECT t.user_email, t.started_at, t.total_seconds, t.status, p.title FROM time_entries t LEFT JOIN posts p ON p.id = t.post_id WHERE t.date = ? ORDER BY t.started_at");
+        $st->execute([$today]);
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $k = strtolower((string)$r['user_email']); if (!isset($byEmail[$k])) continue;
+            $start = $toCairo($r['started_at']); if (!$start) continue;
+            $secs = (int)$r['total_seconds'] + ($r['status'] === 'active' ? max(0, time() - $start->getTimestamp()) : 0);
+            if ($secs < 120) continue;
+            if ($r['status'] === 'active') $byEmail[$k]['working'] = true;
+            $end = (clone $start)->modify("+$secs seconds");
+            $byEmail[$k]['blocks'][] = ['title' => (string)($r['title'] ?? 'Task'), 'client' => '', 'start' => $start->format('H:i'), 'end' => $end->format('H:i'), 'active' => $r['status'] === 'active'];
+        }
+        // tasks due today
+        $st = $pdo->prepare("SELECT assigned_to, design_assigned_to, content_assigned_to, title, due_time, client_name FROM posts WHERE due_date = ? AND (stage IS NULL OR stage NOT IN ('published','scheduled','approved','rejected','done','completed','cancelled'))");
+        $st->execute([$today]);
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            foreach (array_unique(array_filter([$r['assigned_to'], $r['design_assigned_to'], $r['content_assigned_to']])) as $e) {
+                $k = strtolower((string)$e); if (!isset($byEmail[$k]) || count($byEmail[$k]['items']) >= 10) continue;
+                $byEmail[$k]['items'][] = ['title' => (string)$r['title'], 'time' => $r['due_time'] ? substr((string)$r['due_time'], 0, 5) : '', 'client' => (string)($r['client_name'] ?? '')];
+            }
+        }
+        foreach ($byEmail as $l) $timeline['lanes'][] = $l;
+        usort($timeline['lanes'], function ($a, $b) { return ($b['working'] <=> $a['working']) ?: (count($b['blocks']) <=> count($a['blocks'])) ?: strcmp($a['name'], $b['name']); });
+    }
+} catch (Throwable $e) {}
+
+// Prayers ticked this month (points)
+$prayMonth = 0;
+try { $st = $pdo->prepare("SELECT COUNT(*) FROM prayer_logs WHERE user_email = ? AND prayer_date >= ?"); $st->execute([$email, substr($today, 0, 7) . '-01']); $prayMonth = (int)$st->fetchColumn(); } catch (Throwable $e) {}
 
 echo json_encode([
     'name' => $name, 'email' => $email, 'now' => $now->format('c'), 'today' => $today,
