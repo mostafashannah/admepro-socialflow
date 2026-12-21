@@ -13176,7 +13176,7 @@ No markdown, no explanation.`;
             return (
               <div key={provider} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap",padding:"12px 16px",background:"#ef444414",border:"1px solid #ef444444",borderRadius:"var(--r)"}}>
                 <div style={{display:"flex",alignItems:"center",gap:10,minWidth:0}}>
-                  <span style={{fontSize:18}}>⚠️</span>
+                  <div style={{width:32,height:32,borderRadius:9,background:"var(--surface2)",border:"1px solid var(--border)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Ico d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01" size={16} stroke="#ef4444"/></div>
                   <div style={{minWidth:0}}>
                     <p style={{fontSize:13,fontWeight:700,color:"#ef4444"}}>{provider} is out of credit — AI features are down</p>
                     <p style={{fontSize:11,color:"var(--text3)",marginTop:2}}>{info.message||"Billing/quota error"}{info.detected_at?` · since ${new Date(info.detected_at).toLocaleString()}`:""}</p>
@@ -13268,7 +13268,7 @@ No markdown, no explanation.`;
             return (
               <div style={{background:"var(--surface)",border:"1px solid #f59e0b44",borderRadius:"var(--r)",overflow:"hidden"}}>
                 <div style={{padding:"12px 16px",background:"#f59e0b11",borderBottom:"1px solid var(--border)",display:"flex",alignItems:"center",gap:8}}>
-                  <span style={{fontSize:16}}>🗓️</span>
+                  <div style={{width:32,height:32,borderRadius:9,background:"var(--surface2)",border:"1px solid var(--border)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Ico d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" size={16} stroke="#f59e0b"/></div>
                   <p style={{fontSize:13,fontWeight:700}}>{myPending.length} leave/WFH request{myPending.length!==1?"s":""} awaiting your decision</p>
                 </div>
                 <div style={{display:"flex",flexDirection:"column",gap:10,padding:14}}>
