@@ -8,6 +8,10 @@ require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/auth-lib.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
+header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version');
+header('Access-Control-Expose-Headers: WWW-Authenticate, Mcp-Session-Id');
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
 
 const SF_MCP_VERSION = '2025-06-18';
 
@@ -23,7 +27,7 @@ if ($method !== 'POST') mcp_out(['error' => 'Method not allowed'], 405);
 
 $AUTH = authResolve();
 if (($AUTH['kind'] ?? '') !== 'session' || ($AUTH['session']['user_type'] ?? '') !== 'team') {
-    header('WWW-Authenticate: Bearer realm="SocialFlow"');
+    header('WWW-Authenticate: Bearer realm="SocialFlow", resource_metadata="https://' . ($_SERVER['HTTP_HOST'] ?? 'socialflow.admepro.com') . '/oauth-meta.php?type=resource"');
     mcp_out(['jsonrpc' => '2.0', 'id' => null, 'error' => ['code' => -32001, 'message' => 'Not signed in: add your SocialFlow key (My account → Connect Claude) as "Authorization: Bearer <key>".']], 401);
 }
 $TOKEN = (string)($_SERVER['HTTP_X_SF_SESSION'] ?? '') ?: preg_replace('/^Bearer\s+/i', '', (string)($_SERVER['HTTP_AUTHORIZATION'] ?? ''));

@@ -1,0 +1,25 @@
+{
+  "issuer": "https://socialflow.admepro.com",
+  "authorization_endpoint": "https://socialflow.admepro.com/oauth-authorize.php",
+  "token_endpoint": "https://socialflow.admepro.com/oauth-token.php",
+  "registration_endpoint": "https://socialflow.admepro.com/oauth-register.php",
+  "response_types_supported": [
+    "code"
+  ],
+  "grant_types_supported": [
+    "authorization_code",
+    "refresh_token"
+  ],
+  "code_challenge_methods_supported": [
+    "S256"
+  ],
+  "token_endpoint_auth_methods_supported": [
+    "none",
+    "client_secret_post",
+    "client_secret_basic"
+  ],
+  "scopes_supported": [
+    "socialflow"
+  ],
+  "service_documentation": "https://socialflow.admepro.com/"
+}
