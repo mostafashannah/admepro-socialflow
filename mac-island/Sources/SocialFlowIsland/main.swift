@@ -766,6 +766,11 @@ final class IslandModel: ObservableObject {
         }
     }
 
+    func closeAll() {
+        pinned = false; pendingFile = nil; actionMessage = ""; proReply = ""; proInput = ""
+        if tab == .add || tab == .pro { tab = .home }
+        expanded = false
+    }
     func closePro() { pinned = false; proReply = ""; proHistory = []; onCloseVoice?() }
     var onProReply: ((String) -> Void)?
     var onCloseVoice: (() -> Void)?
@@ -1416,6 +1421,9 @@ struct IslandView: View {
             HStack {
                 if !m.actionMessage.isEmpty { Text(m.actionMessage).font(.system(size: 11, weight: .semibold)).foregroundColor(.orange) }
                 Spacer()
+                Button { withAnimation(.easeInOut(duration: 0.2)) { m.closeAll() } } label: {
+                    Text("Cancel").font(.system(size: 12, weight: .bold)).padding(.horizontal, 16).padding(.vertical, 7).background(Capsule().fill(Color.white.opacity(0.12)))
+                }.buttonStyle(.plain).keyboardShortcut(.cancelAction)
                 Button { m.submitAdd() } label: {
                     Text("Save to SocialFlow").font(.system(size: 12, weight: .bold)).padding(.horizontal, 16).padding(.vertical, 7).background(Capsule().fill(m.accent))
                 }.buttonStyle(.plain)
@@ -1553,6 +1561,7 @@ struct IslandView: View {
                 iconButton("plus") { withAnimation(.easeInOut(duration: 0.2)) { m.tab = .add; m.pinned = true } }
                 iconButton("arrow.up.right.square") { NSWorkspace.shared.open(URL(string: kServer)!) }
                 iconButton("gearshape.fill") { NotificationCenter.default.post(name: .openIslandSettings, object: nil) }
+                if m.pinned || m.tab == .add { iconButton("xmark") { withAnimation(.easeInOut(duration: 0.2)) { m.closeAll() } } }
             }
         }
     }
