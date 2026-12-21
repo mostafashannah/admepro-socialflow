@@ -47233,7 +47233,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                   </div>
                   <button onClick={(e)=>{e.stopPropagation();toggleRow(member.email);}} title="Stack (collapse) this timeline" style={{marginLeft:"auto",flexShrink:0,width:22,height:22,borderRadius:6,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text3)",cursor:"pointer",fontSize:11,lineHeight:1}}>▾</button>
                 </MemberHoverCard>
-                <div style={{position:"relative",flex:1,height:rowH,background:sfMemberOff(member,dateStr)?"repeating-linear-gradient(135deg,var(--surface2) 0 10px,rgba(127,127,127,.22) 10px 20px)":"var(--surface2)",borderRadius:10,cursor:sfMemberOff(member,dateStr)?"not-allowed":(isAM&&onQuickAdd)?"copy":"default",
+                <div style={{position:"relative",flex:1,height:rowH,background:(_dayOff&&!_lw)?"repeating-linear-gradient(135deg,var(--surface2) 0 10px,rgba(127,127,127,.22) 10px 20px)":"var(--surface2)",borderRadius:10,cursor:(_dayOff&&!_lw)?"not-allowed":(isAM&&onQuickAdd)?"copy":"default",
                   backgroundImage:`repeating-linear-gradient(to right, var(--border) 0, var(--border) 1px, transparent 1px, transparent ${100/(WORKING_END-WORKING_START)}%)`}}
                   onClick={(isAM&&onQuickAdd)?(e)=>{
                     const rect = e.currentTarget.getBoundingClientRect();
@@ -47317,6 +47317,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                     setCopiedTask(null);
                     setToast(" Task moved");
                   }:undefined}>
+                  {_lw && (()=>{ const l=Math.max(0,(_lw[0]-WORKING_START*60)/WORKING_MINS*100), r=Math.min(100,(_lw[1]-WORKING_START*60)/WORKING_MINS*100); return r>l ? <div title={`Personal leave ${minsToAmPm(_lw[0])}–${minsToAmPm(_lw[1])}`} style={{position:"absolute",top:0,bottom:0,left:`${l}%`,width:`${r-l}%`,borderRadius:10,background:"repeating-linear-gradient(135deg,transparent 0 10px,rgba(127,127,127,.22) 10px 20px)",pointerEvents:"none"}}/> : null; })()}
                   {memberSlots.length===0 && <span style={{position:"absolute",top:"50%",left:8,transform:"translateY(-50%)",fontSize:10,color:"var(--text3)",pointerEvents:"none"}}>No tasks scheduled</span>}
                   {(()=>{ const nd=new Date(); if(dateStr!==nd.toISOString().split("T")[0]) return null; const nm=nd.getHours()*60+nd.getMinutes(); if(nm<WORKING_START*60||nm>=WORKING_END*60) return null;
                     return <div title="Now" style={{position:"absolute",top:-4,bottom:-4,left:`${(nm-WORKING_START*60)/WORKING_MINS*100}%`,width:2,background:"#ef4444",zIndex:2,pointerEvents:"none",borderRadius:2,boxShadow:"0 0 0 1px rgba(239,68,68,0.25)"}}><span style={{position:"absolute",top:-3,left:-3,width:8,height:8,borderRadius:"50%",background:"#ef4444"}}/></div>; })()}
