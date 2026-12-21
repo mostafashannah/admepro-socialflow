@@ -11,6 +11,8 @@ import Speech
 import AVFoundation
 import UserNotifications
 import UniformTypeIdentifiers
+import WebKit
+import Carbon
 
 let kServer = "https://socialflow.admepro.com"
 let kKeyDefault = "sf_island_key"
@@ -31,8 +33,9 @@ let kWing: CGFloat = 125   // room on each side of the notch for the clock / pra
 struct IslandTask: Codable, Identifiable {
     let id: String; let title: String; let client: String; let stage: String
     let due_date: String; let due_time: String; let overdue: Bool; let today: Bool
+    let stage_key: String?
 }
-struct IslandTimer: Codable { let title: String; let client: String; let seconds: Int }
+struct IslandTimer: Codable { let post_id: String?; let title: String; let client: String; let seconds: Int }
 struct IslandPrayer: Codable, Identifiable { var id: String { key }; let key: String; let name: String; let time: String; var done: Bool }
 struct IslandNotif: Codable, Identifiable { var id: String { title + at }; let title: String; let message: String; let at: String }
 struct IslandLeads: Codable { let new: Int; let today: Int; let scope: String }
@@ -68,13 +71,14 @@ struct IslandData: Codable {
 }
 
 enum IslandTab: String, CaseIterable, Identifiable {
-    case home, timeline, tasks, finance, approvals, prayer, music, focus, pro, add
+    case home, timeline, tasks, finance, approvals, prayer, music, focus, pro, add, search
     var id: String { rawValue }
     var label: String {
         switch self {
         case .home: return "Home"
         case .timeline: return "Timeline"
         case .finance: return "Finance"
+        case .search: return "Search  ⌥Space"
         case .approvals: return "Approvals"
         case .add: return "Quick add"
         case .tasks: return "Tasks"
@@ -89,6 +93,7 @@ enum IslandTab: String, CaseIterable, Identifiable {
         case .home: return "house.fill"
         case .timeline: return "calendar.day.timeline.left"
         case .finance: return "banknote.fill"
+        case .search: return "magnifyingglass"
         case .approvals: return "checkmark.seal.fill"
         case .add: return "plus"
         case .tasks: return "checklist"
@@ -296,6 +301,77 @@ enum Peek: String, CaseIterable, Identifiable {
 
 let accents: [(String, Color)] = [("Admepro red", Color(red: 0.85, green: 0.04, blue: 0.17)), ("Blue", Color(red: 0.25, green: 0.52, blue: 1)),
                                   ("Green", Color(red: 0.2, green: 0.78, blue: 0.45)), ("Purple", Color(red: 0.62, green: 0.4, blue: 1)), ("Orange", Color(red: 1, green: 0.58, blue: 0.15))]
+
+// MARK: - SocialFlow engine
+// A hidden, signed-in copy of SocialFlow. The island asks it to run the website's own functions
+// (start / pause timer, send to review), so the rules are exactly the same as clicking on the site.
+final class SFEngine: NSObject, WKUIDelegate {
+    static let shared = SFEngine()
+    private var web: WKWebView?
+    private var window: NSWindow?
+    private var lastAlert = ""
+
+    private func ensure(_ key: String) {
+        if web != nil { return }
+        let cfg = WKWebViewConfiguration()
+        let keyJS = (try? String(data: JSONSerialization.data(withJSONObject: [key]), encoding: .utf8)) ?? "[\"\"]"
+        cfg.userContentController.addUserScript(WKUserScript(source: "try{localStorage.setItem('sf_session', \(keyJS)[0]);}catch(e){}", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        let w = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820), configuration: cfg)
+        w.uiDelegate = self
+        // kept in an invisible off-screen window so the page runs normally
+        let win = NSWindow(contentRect: NSRect(x: -30000, y: -30000, width: 1280, height: 820), styleMask: [.borderless], backing: .buffered, defer: false)
+        win.contentView = w; win.alphaValue = 0; win.ignoresMouseEvents = true; win.isReleasedWhenClosed = false
+        win.orderBack(nil)
+        window = win; web = w
+        w.load(URLRequest(url: URL(string: kServer + "/?island_engine=1")!))
+    }
+    func reset() { web?.removeFromSuperview(); web = nil; window?.close(); window = nil }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        lastAlert = message; completionHandler()
+    }
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        completionHandler(true)
+    }
+
+    private func whenReady(_ tries: Int, _ done: @escaping (Bool) -> Void) {
+        web?.evaluateJavaScript("!!(window.__sfIsland && window.__sfIsland.ready())") { r, _ in
+            if (r as? Bool) == true { done(true); return }
+            if tries <= 0 { done(false); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.whenReady(tries - 1, done) }
+        }
+    }
+    /// Runs window.__sfIsland.<fn>(id) inside SocialFlow; returns the website's message (or "ok").
+    func run(_ fn: String, _ id: String, key: String, done: @escaping (String) -> Void) {
+        ensure(key)
+        lastAlert = ""
+        whenReady(80) { ok in
+            guard ok, let web = self.web else { done("SocialFlow is still loading — try again in a moment"); return }
+            web.callAsyncJavaScript("const r = await window.__sfIsland[fn](id); return String(r ?? 'ok');", arguments: ["fn": fn, "id": id], in: nil, in: .page) { res in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                    if !self.lastAlert.isEmpty { done(self.lastAlert); return }
+                    switch res {
+                    case .success(let v): done((v as? String) ?? "ok")
+                    case .failure: done("ok")
+                    }
+                }
+            }
+        }
+    }
+    /// Loads it in the background ahead of time so the first button press is quick.
+    func warmUp(key: String) { if !key.isEmpty { ensure(key) } }
+}
+
+// MARK: - ⌥Space command bar hotkey (Carbon; no extra permission needed)
+var sfHotKeyRef: EventHotKeyRef?
+func registerCommandHotKey() {
+    var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+    InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+        NotificationCenter.default.post(name: .islandCommandBar, object: nil); return noErr
+    }, 1, &spec, nil, nil)
+    let hid = EventHotKeyID(signature: OSType(0x53464953), id: 1)
+    RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), hid, GetApplicationEventTarget(), 0, &sfHotKeyRef)
+}
 
 // MARK: - Model
 
@@ -730,6 +806,107 @@ final class IslandModel: ObservableObject {
         }
     }
 
+
+    // MARK: Top-5 actions
+    @Published var busyTask: String?
+    func timerToggle(_ t: IslandTask) {
+        let running = data?.timer?.post_id == t.id
+        busyTask = t.id
+        SFEngine.shared.run(running ? "pause" : "start", t.id, key: key) { [weak self] msg in
+            guard let self = self else { return }
+            self.busyTask = nil
+            if msg != "ok" && !msg.isEmpty && msg != "undefined" { self.show(IslandAlert(icon: "exclamationmark.triangle.fill", text: msg, tint: .orange)) }
+            else { self.show(IslandAlert(icon: running ? "pause.circle.fill" : "play.circle.fill", text: (running ? "Paused: " : "Started: ") + t.title, tint: .green)) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.refresh() }
+        }
+    }
+    func sendToReview(_ t: IslandTask) {
+        busyTask = t.id
+        SFEngine.shared.run("review", t.id, key: key) { [weak self] msg in
+            guard let self = self else { return }
+            self.busyTask = nil
+            if msg == "ok" || msg.isEmpty || msg == "undefined" { self.show(IslandAlert(icon: "paperplane.fill", text: "Sent to review: " + t.title, tint: .green)) }
+            else { self.show(IslandAlert(icon: "exclamationmark.triangle.fill", text: msg, tint: .orange)) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.refresh() }
+        }
+    }
+
+    // Check in / out — the attendance endpoint applies all the rules (late, early leave, WFH)
+    @Published var checkinChoice = false
+    func checkin(_ mode: String) { attendance(["action": "checkin", "mode": mode]) }
+    func checkout() { attendance(["action": "checkout"]) }
+    private func attendance(_ body: [String: Any]) {
+        guard let req = request("/attendance-checkin.php", method: "POST", body: try? JSONSerialization.data(withJSONObject: body)) else { return }
+        URLSession.shared.dataTask(with: req) { [weak self] b, _, _ in
+            var j: [String: Any] = [:]
+            if let b = b, let x = try? JSONSerialization.jsonObject(with: b) as? [String: Any] { j = x }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if (j["need_choice"] as? Bool) == true { self.checkinChoice = true; return }
+                self.checkinChoice = false
+                let msgs = (j["messages"] as? [String]) ?? []
+                if (j["ok"] as? Bool) == true {
+                    let head = (body["action"] as? String) == "checkout" ? "Checked out · \(j["check_out"] as? String ?? "")" : "Checked in · \(j["check_in"] as? String ?? "")"
+                    self.show(IslandAlert(icon: "clock.badge.checkmark.fill", text: ([head] + msgs).joined(separator: " — "), tint: .green))
+                    if !msgs.isEmpty { self.notify(head, msgs.joined(separator: "\n")) }
+                } else {
+                    self.show(IslandAlert(icon: "exclamationmark.triangle.fill", text: (j["error"] as? String) ?? (msgs.first ?? "Could not record attendance"), tint: .orange))
+                }
+                self.refresh()
+            }
+        }.resume()
+    }
+
+    // ⌥Space command bar: search tasks / clients / leads, or ask Pro
+    @Published var searchText = ""
+    @Published var searchResults: [[String: String]] = []
+    private var searchWork: DispatchWorkItem?
+    func search(_ q: String) {
+        searchWork?.cancel()
+        let w = DispatchWorkItem { [weak self] in
+            guard let self = self, q.count >= 2 else { self?.searchResults = []; return }
+            guard let req = self.request("/island.php", method: "POST", body: try? JSONSerialization.data(withJSONObject: ["action": "search", "q": q])) else { return }
+            URLSession.shared.dataTask(with: req) { b, _, _ in
+                var out: [[String: String]] = []
+                if let b = b, let j = try? JSONSerialization.jsonObject(with: b) as? [String: Any], let r = j["results"] as? [[String: Any]] {
+                    out = r.map { ["kind": $0["kind"] as? String ?? "", "id": $0["id"] as? String ?? "", "title": $0["title"] as? String ?? "", "sub": $0["sub"] as? String ?? ""] }
+                }
+                DispatchQueue.main.async { if self.searchText == q { self.searchResults = out } }
+            }.resume()
+        }
+        searchWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)
+    }
+    func openResult(_ r: [String: String]) {
+        let id = r["id"] ?? ""
+        switch r["kind"] {
+        case "task": openTask(id)
+        case "client": NSWorkspace.shared.open(URL(string: kServer + "/?page=clients&client=" + id)!)
+        default: NSWorkspace.shared.open(URL(string: kServer + "/?page=leads&lead=" + id)!)
+        }
+    }
+
+    // Auto-update: compare the published build with this app; one click installs it
+    @Published var updateAvailable = false
+    func checkForUpdate() {
+        guard let u = URL(string: kServer + "/downloads/SocialFlowIsland.zip") else { return }
+        var r = URLRequest(url: u); r.httpMethod = "HEAD"; r.cachePolicy = .reloadIgnoringLocalCacheData
+        URLSession.shared.dataTask(with: r) { [weak self] _, resp, _ in
+            guard let h = resp as? HTTPURLResponse, let lm = h.value(forHTTPHeaderField: "Last-Modified") else { return }
+            let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+            guard let remote = f.date(from: lm) else { return }
+            let exe = Bundle.main.executableURL ?? Bundle.main.bundleURL
+            let mine = (try? FileManager.default.attributesOfItem(atPath: exe.path)[.modificationDate] as? Date) ?? Date()
+            DispatchQueue.main.async { self?.updateAvailable = remote.timeIntervalSince(mine) > 600 }
+        }.resume()
+    }
+    func installUpdate() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/bash")
+        p.arguments = ["-c", "curl -fsSL '\(kServer)/downloads/install-island.sh' | bash"]
+        try? p.run()
+    }
+
     // Quick-add form
     @Published var addKind: AddKind = .task
     @Published var fTitle = ""
@@ -999,7 +1176,7 @@ struct IslandView: View {
             case .tasks: return m.isOn(.tasks)
             case .approvals: return !(m.data?.approvals ?? []).isEmpty
             case .finance: return m.data?.finance != nil
-            case .add: return false
+            case .add, .search: return false
             default: return true
             }
         }
@@ -1057,6 +1234,8 @@ struct IslandView: View {
             timelineCard
         case .finance:
             financeTab
+        case .search:
+            searchTab
         case .approvals:
             approvalsCard
         case .add:
@@ -1293,7 +1472,7 @@ struct IslandView: View {
             }
         case .attendance:
             let inT = m.data?.attendance?.check_in ?? ""
-            miniBox(k, .home) {
+            miniBox(k, .tasks) {
                 Text(inT.isEmpty ? "Not in" : ampm(inT)).font(.system(size: 18, weight: .bold, design: .rounded)).foregroundColor(inT.isEmpty ? .orange : .white)
                 Text(inT.isEmpty ? "Check in on SocialFlow" : "checked in").font(.system(size: 10)).foregroundColor(.white.opacity(0.5))
             }
@@ -1444,6 +1623,38 @@ struct IslandView: View {
                 Button { NSWorkspace.shared.open(URL(string: kServer + "/?page=finance")!) } label: {
                     Label("Open Finance in SocialFlow", systemImage: "arrow.up.right.square").font(.system(size: 11, weight: .bold)).padding(.horizontal, 12).padding(.vertical, 6).background(Capsule().fill(Color.white.opacity(0.1)))
                 }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    var searchTab: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .bold)).foregroundColor(.white.opacity(0.6))
+                TextField("Search tasks, clients, leads… or ask Pro", text: $m.searchText, onCommit: {
+                    if let f = m.searchResults.first { m.openResult(f) }
+                    else if !m.searchText.isEmpty { m.proInput = m.searchText; m.tab = .pro; m.askPro() }
+                })
+                .textFieldStyle(.plain).font(.system(size: 18, weight: .medium))
+                .onChange(of: m.searchText) { v in m.search(v) }
+                Text("⏎ open · ⎋ close").font(.system(size: 10)).foregroundColor(.white.opacity(0.4))
+            }
+            .padding(14).background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.08)))
+            ForEach(Array(m.searchResults.enumerated()), id: \.offset) { _, r in
+                Button { m.openResult(r) } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: r["kind"] == "task" ? "checklist" : (r["kind"] == "client" ? "building.2.fill" : "person.crop.circle.badge.plus"))
+                            .foregroundColor(r["kind"] == "task" ? WidgetKind.tasks.color : (r["kind"] == "client" ? WidgetKind.music.color : WidgetKind.leads.color)).frame(width: 20)
+                        Text(r["title"] ?? "").font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                        Text(r["sub"] ?? "").font(.system(size: 11)).foregroundColor(.white.opacity(0.5)).lineLimit(1)
+                        Spacer()
+                        Text((r["kind"] ?? "").capitalized).font(.system(size: 9, weight: .bold)).foregroundColor(.white.opacity(0.4))
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8).background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.05)))
+                }.buttonStyle(.plain)
+            }
+            if m.searchText.count >= 2 && m.searchResults.isEmpty {
+                Text("No match — press ⏎ to ask Pro").font(.system(size: 11)).foregroundColor(.white.opacity(0.5))
             }
         }
     }
@@ -1781,6 +1992,12 @@ struct IslandView: View {
                 if let d = m.data { Text("Tracked \(hm(d.tracked_today))").font(.system(size: 10, weight: .semibold)).foregroundColor(.white.opacity(0.5)).padding(.trailing, 4) }
                 if let u = m.data?.unread, u > 0 { chip("bell.fill", "\(u)") }
                 if let l = m.data?.leads, l.new > 0 { chip("person.fill.badge.plus", "\(l.new)") }
+                if m.updateAvailable {
+                    Button { m.installUpdate() } label: {
+                        Label("Update", systemImage: "arrow.down.circle.fill").font(.system(size: 11, weight: .bold)).padding(.horizontal, 10).padding(.vertical, 6).background(Capsule().fill(Color.green.opacity(0.85)))
+                    }.buttonStyle(.plain).help("A new version of SocialFlow Island is ready — click to install")
+                }
+                iconButton("magnifyingglass") { withAnimation(.easeInOut(duration: 0.2)) { m.tab = .search; m.pinned = true } }
                 iconButton("plus") { withAnimation(.easeInOut(duration: 0.2)) { m.tab = .add; m.pinned = true } }
                 iconButton("arrow.up.right.square") { NSWorkspace.shared.open(URL(string: kServer)!) }
                 iconButton("gearshape.fill") { NotificationCenter.default.post(name: .openIslandSettings, object: nil) }
@@ -1898,6 +2115,21 @@ struct IslandView: View {
             }
             Spacer()
             Text(when).font(.system(size: 10, weight: .bold)).monospacedDigit().foregroundColor(t.overdue ? .red : .white.opacity(0.6))
+            if m.busyTask == t.id {
+                ProgressView().controlSize(.small).frame(width: 60)
+            } else {
+                let running = m.data?.timer?.post_id == t.id
+                Button { m.timerToggle(t) } label: {
+                    Image(systemName: running ? "pause.fill" : "play.fill").font(.system(size: 10, weight: .bold)).frame(width: 26, height: 22)
+                        .background(Capsule().fill(running ? Color.green.opacity(0.85) : Color.white.opacity(0.12)))
+                }.buttonStyle(.plain).help(running ? "Pause timer" : "Start timer")
+                if ["design", "content_creation"].contains(t.stage_key ?? "") {
+                    Button { m.sendToReview(t) } label: {
+                        Text("Review").font(.system(size: 10, weight: .bold)).padding(.horizontal, 8).frame(height: 22)
+                            .background(Capsule().fill(WidgetKind.approvals.color.opacity(0.75)))
+                    }.buttonStyle(.plain).help("Send to review")
+                }
+            }
         }
         .padding(.vertical, 2)
         .background(RoundedRectangle(cornerRadius: 8).fill(m.uploadingTo == t.id ? Color.green.opacity(0.2) : Color.clear))
@@ -1972,11 +2204,25 @@ struct IslandView: View {
         return Card(kind: .attendance, accent: m.accent) {
             if inT.isEmpty {
                 Text("Not checked in").font(.system(size: 14, weight: .bold)).foregroundColor(.orange)
-                Button("Check in on SocialFlow") { NSWorkspace.shared.open(URL(string: kServer)!) }
-                    .buttonStyle(.plain).font(.system(size: 10, weight: .bold)).foregroundColor(m.accent)
+                if m.checkinChoice {
+                    Text("Not at the office network — where are you working?").font(.system(size: 10)).foregroundColor(.white.opacity(0.6))
+                    HStack(spacing: 6) {
+                        Button("Office") { m.checkin("office") }.buttonStyle(.plain).font(.system(size: 11, weight: .bold)).padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(Color.white.opacity(0.12)))
+                        Button("Work from home") { m.checkin("wfh") }.buttonStyle(.plain).font(.system(size: 11, weight: .bold)).padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(WidgetKind.attendance.color.opacity(0.8)))
+                    }
+                } else {
+                    Button { m.checkin("office") } label: {
+                        Label("Check in", systemImage: "clock.badge.checkmark").font(.system(size: 12, weight: .bold)).padding(.horizontal, 12).padding(.vertical, 6).background(Capsule().fill(WidgetKind.attendance.color.opacity(0.85)))
+                    }.buttonStyle(.plain)
+                }
             } else {
                 Text("In \(ampm(inT))").font(.system(size: 18, weight: .bold, design: .rounded))
                 Text(outT.isEmpty ? "Working · \(st)" : "Out \(ampm(outT))").font(.system(size: 10)).foregroundColor(.white.opacity(0.5))
+                if outT.isEmpty {
+                    Button { m.checkout() } label: {
+                        Label("Check out", systemImage: "door.left.hand.open").font(.system(size: 11, weight: .bold)).padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(Color.white.opacity(0.12)))
+                    }.buttonStyle(.plain)
+                }
             }
         }
     }
@@ -2157,6 +2403,7 @@ final class ProVoice: NSObject, AVSpeechSynthesizerDelegate {
 extension Notification.Name {
     static let openIslandSettings = Notification.Name("openIslandSettings")
     static let islandVoiceChanged = Notification.Name("islandVoiceChanged")
+    static let islandCommandBar = Notification.Name("islandCommandBar")
 }
 
 struct SettingsView: View {
@@ -2261,6 +2508,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.voice.stop(); if self.model.voiceOn { self.voice.start() }
         }
         setupMenu(); setupEditMenu()
+        registerCommandHotKey()
+        NotificationCenter.default.addObserver(forName: .islandCommandBar, object: nil, queue: .main) { [weak self] _ in
+            guard let self = self else { return }
+            if self.model.expanded && self.model.tab == .search { self.closeIsland(); return }
+            self.lastActivity = Date()
+            self.model.searchText = ""; self.model.searchResults = []
+            self.model.tab = .search; self.model.pinned = true; self.model.expanded = true
+            NSApp.activate(ignoringOtherApps: true)
+            self.panel.ignoresMouseEvents = false
+            self.panel.makeKeyAndOrderFront(nil)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in if let k = self?.model.key { SFEngine.shared.warmUp(key: k) } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.model.checkForUpdate() }
+        Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in self?.model.checkForUpdate() }
         // Track the mouse ourselves: the window never resizes, so nothing shakes.
         if let g = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: { [weak self] _ in self?.track() }) { monitors.append(g) }
         if let l = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: { [weak self] e in self?.track(); return e }) { monitors.append(l) }
@@ -2329,6 +2590,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               let u = URLComponents(string: s),
               let key = u.queryItems?.first(where: { $0.name == "key" })?.value, !key.isEmpty else { return }
         UserDefaults.standard.set(key, forKey: kKeyDefault)
+        SFEngine.shared.reset()
         model.refresh()
         model.expanded = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
@@ -2346,6 +2608,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Ask Pro…", action: #selector(openPro), keyEquivalent: "p").target = self
         menu.addItem(withTitle: "Customize widgets…", action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(withTitle: "Refresh now", action: #selector(refresh), keyEquivalent: "r").target = self
+        menu.addItem(withTitle: "Search…  (⌥Space)", action: #selector(openSearch), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Install latest version", action: #selector(updateNow), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Paste key from clipboard", action: #selector(pasteKey), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit SocialFlow Island", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -2385,6 +2649,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.ignoresMouseEvents = true
         panel.resignKey()     // give the keyboard back to the app you were using
     }
+    @objc func openSearch() { NotificationCenter.default.post(name: .islandCommandBar, object: nil) }
+    @objc func updateNow() { model.installUpdate() }
     @objc func openApp() { NSWorkspace.shared.open(URL(string: kServer)!) }
     @objc func refresh() { model.refresh(); model.readMusic() }
     @objc func openPro() { lastActivity = Date(); model.pinned = true; model.expanded = true; model.tab = .pro; panel.makeKey() }
