@@ -30733,7 +30733,115 @@ function buildWatermarkStyle(branding) {
     .page > * { position:relative; z-index:1; }`;
 }
 
+// ── Admepro document design (quotes + invoices) — matches the Admepro quotation template ──
+// Extra wording lives in doc_meta (JSON): heading, intro, terms, closing, signer_name, signer_title, signer_email, lead_id.
+function sfDocMeta(x){ let m=x&&x.doc_meta; if(typeof m==="string"){ try{ m=JSON.parse(m); }catch(e){ m=null; } } return (m&&typeof m==="object")?m:{}; }
+const SF_DOC_DEFAULTS = {
+  intro:"Thank you for your trust. This document covers the work admepro will deliver for {client}.",
+  terms:"Prices are in {currency}. The total above includes {vat}% VAT.\nThis quotation is valid for 14 days from the date above.",
+  closing:"Thank you for working with admepro.",
+  signer_title:"Account Manager, admepro", signer_email:"info@admepro.com",
+};
+function sfDocHTML(kind, x){
+  const esc=v=>String(v==null?"":v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  const m=sfDocMeta(x); const items=Array.isArray(x.items)?x.items:parseJ(x.items||"[]");
+  const cur=x.currency||"EGP";
+  const calc=calcQuote(items,x.discount_value,x.discount_type,x.tax_rate);
+  const n=v=>{const r=Math.round((Number(v)||0)*100)/100; return r.toLocaleString("en-US",{maximumFractionDigits:2});};
+  const fill=t=>String(t||"").replace(/\{month\}/g,sfMonthLabel(x.date||x.issue_date)).replace(/\{client\}/g,x.client_name||"").replace(/\{currency\}/g,cur).replace(/\{vat\}/g,String(x.tax_rate||0)).replace(/\{heading\}/g,m.heading||"");
+  const dateStr=(()=>{const d=x.date||x.issue_date; if(!d) return ""; const t=new Date(String(d).slice(0,10)+"T12:00:00"); return isNaN(t)?d:t.toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"});})();
+  const ref=x.quote_number||x.invoice_number||"";
+  const title=`${kind}${m.heading?` · ${fill(m.heading)}`:""}`;
+  const lines=t=>fill(t).split("\n").map(l=>l.trim()).filter(Boolean);
+  const bullets=t=>{const L=lines(t); return L.length?`<ul class="bl">${L.map(l=>`<li>${esc(l.replace(/^[-•*]\s*/,""))}</li>`).join("")}</ul>`:"";};
+  const rows=items.map((it,i)=>{
+    const L=fill(it.description).split("\n").map(l=>l.trim()).filter(Boolean);
+    const plain=L.filter(l=>!/^[-•*]/.test(l)), pts=L.filter(l=>/^[-•*]/.test(l));
+    const qty=Number(it.qty)||0, up=Number(it.unit_price)||0;
+    return `<tr><td class="num">${String(i+1).padStart(2,"0")}</td><td><div class="svc">${esc(fill(it.name))}</div>${plain.map(l=>`<div class="desc">${esc(l)}</div>`).join("")}${pts.length?`<ul class="pts">${pts.map(l=>`<li>${esc(l.replace(/^[-•*]\s*/,""))}</li>`).join("")}</ul>`:""}</td><td class="c">${n(qty)}</td><td class="r">${n(up)}</td><td class="r">${n(qty*up)}</td></tr>`;
+  }).join("");
+  const isInv=kind==="Invoice";
+  const paid=Number(x._paid||0);
+  let sec=0; const H=t=>`<h3><span>${++sec}.</span> ${t}</h3>`;
+  const pay=bullets(x.payment_terms), trm=bullets(m.terms!=null?m.terms:SF_DOC_DEFAULTS.terms);
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"/><style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:Inter,'Helvetica Neue',Helvetica,Arial,sans-serif;color:#111;background:#fff}
+  .page{width:794px;min-height:1123px;margin:0 auto;padding:56px 72px 40px;position:relative;display:flex;flex-direction:column}
+  .top{display:flex;justify-content:space-between;align-items:flex-start;padding-bottom:22px;border-bottom:1px solid #e5e5e5;position:relative}
+  .logo{font-size:40px;font-weight:800;letter-spacing:-1.5px;line-height:1}.logo i{color:#d90b2c;font-style:normal}
+  .tag{text-align:right;font-size:11.5px;color:#222;line-height:1.5}.tag span{color:#777}
+  .dot{position:absolute;right:0;bottom:-3px;width:5px;height:5px;border-radius:50%;background:#d90b2c}
+  h1{font-size:31px;font-weight:800;letter-spacing:-.8px;margin-top:44px}
+  .pf{font-size:12px;color:#888;margin-top:8px}.pf b{color:#d90b2c}
+  .intro{font-size:13px;line-height:1.65;margin-top:20px;color:#111}
+  h3{font-size:16px;font-weight:600;margin:28px 0 12px}h3 span{color:#d90b2c}
+  table{width:100%;border-collapse:collapse}
+  th{font-size:11px;font-weight:700;text-align:left;padding:8px 10px;border-bottom:1.5px solid #111}
+  td{font-size:13px;padding:12px 10px;border-bottom:1px solid #e8e8e8;vertical-align:top}
+  .num{color:#888;width:46px}.c{text-align:center;width:50px}.r{text-align:right;white-space:nowrap}
+  th.c{text-align:center}th.r{text-align:right}
+  .svc{font-weight:700}.desc{font-size:12px;color:#777;margin-top:5px;line-height:1.45}
+  .pts{margin:5px 0 0 16px;font-size:12px;color:#555;line-height:1.55}
+  .tot{margin:16px 0 0 auto;width:62%}
+  .tr{display:flex;justify-content:space-between;font-size:13px;padding:9px 14px}
+  .grand{background:#111;color:#fff;font-weight:700;font-size:17px;padding:15px 14px;margin-top:6px}
+  .bl{margin-left:18px;font-size:13px;line-height:1.75}
+  .close{font-size:13px;margin-top:26px}
+  .sig{margin-top:22px}.sig b{font-size:14px}.sig div{font-size:12px;color:#888;margin-top:3px}
+  .foot{margin-top:auto;padding-top:14px;border-top:1px solid #e5e5e5;display:flex;justify-content:space-between;font-size:10.5px;color:#888}
+  .foot b{color:#111}
+  </style></head><body><div class="page">
+  <div class="top"><div class="logo">admepro<i>.</i></div><div class="tag">Digital Advertising &amp; Media Production<br/><span>New Cairo · Egypt · admepro.com</span></div><div class="dot"></div></div>
+  <h1>${esc(title)}</h1>
+  <div class="pf">${isInv?"Billed to":"Prepared for"} <b>${esc(x.client_name||"")}</b>${dateStr?` · ${esc(dateStr)}`:""}${ref?` · Ref. ${esc(ref)}`:""}${isInv&&x.due_date?` · Due ${esc(x.due_date)}`:""}</div>
+  ${lines(m.intro!=null?m.intro:SF_DOC_DEFAULTS.intro).map(l=>`<p class="intro">${esc(l)}</p>`).join("")}
+  ${H("Scope &amp; pricing")}
+  <table><thead><tr><th>#</th><th>Service</th><th class="c">Qty</th><th class="r">Unit price (${esc(cur)})</th><th class="r">Total (${esc(cur)})</th></tr></thead><tbody>${rows}</tbody></table>
+  <div class="tot">
+    <div class="tr"><span>Subtotal</span><span>${n(calc.subtotal)} ${esc(cur)}</span></div>
+    ${calc.discAmt>0?`<div class="tr"><span>Discount${x.discount_type==="percent"?` (${n(x.discount_value)}%)`:""}</span><span>− ${n(calc.discAmt)} ${esc(cur)}</span></div>`:""}
+    ${calc.taxAmt>0?`<div class="tr"><span>VAT (${n(x.tax_rate)}%)</span><span>${n(calc.taxAmt)} ${esc(cur)}</span></div>`:""}
+    <div class="tr grand"><span>Total</span><span>${n(calc.total)} ${esc(cur)}</span></div>
+    ${isInv&&paid>0?`<div class="tr"><span>Paid</span><span>− ${n(paid)} ${esc(cur)}</span></div><div class="tr" style="font-weight:700"><span>Balance due</span><span>${n(Math.max(0,calc.total-paid))} ${esc(cur)}</span></div>`:""}
+  </div>
+  ${pay?H("Payment terms")+pay:""}
+  ${trm?H("Terms")+trm:""}
+  ${lines(m.closing!=null?m.closing:SF_DOC_DEFAULTS.closing).map(l=>`<p class="close">${esc(l)}</p>`).join("")}
+  ${m.signer_name?`<div class="sig"><b>${esc(m.signer_name)}</b><div>${esc(m.signer_title||SF_DOC_DEFAULTS.signer_title)}${(m.signer_email||SF_DOC_DEFAULTS.signer_email)?` · ${esc(m.signer_email||SF_DOC_DEFAULTS.signer_email)}`:""}</div></div>`:""}
+  <div class="foot"><span><b>admepro.</b> · ${esc(title)} · ${esc(x.client_name||"")}</span><span>${esc(ref)}</span></div>
+  </div></body></html>`;
+}
+async function sfDocDownload(html, filename){
+  const parsed=(new DOMParser()).parseFromString(html,"text/html");
+  const pageEl=parsed.querySelector(".page"); const styleText=parsed.querySelector("style")?.textContent||"";
+  const st=document.createElement("style"); st.textContent=styleText; document.head.appendChild(st);
+  const wrap=document.createElement("div"); wrap.style.cssText="position:fixed;top:-9999px;left:-9999px;width:794px;background:#fff;";
+  if(pageEl) wrap.appendChild(pageEl); document.body.appendChild(wrap);
+  try{
+    await (await window.sfLib("html2pdf"))().set({margin:0,filename,image:{type:"jpeg",quality:0.98},html2canvas:{scale:2,useCORS:true,logging:false},jsPDF:{unit:"pt",format:"a4",orientation:"portrait"},pagebreak:{mode:["css","legacy"]}}).from(wrap).save();
+  } catch(e){ alert("PDF generation failed: "+(e?.message||e)); }
+  finally{ document.body.removeChild(wrap); document.head.removeChild(st); }
+}
+// Saved document templates (Settings key doc_templates). Seeded with the Admepro monthly quotation.
+const SF_DOC_TEMPLATE_SEED = [{
+  id:"tpl_monthly", name:"Monthly services (Admepro)", currency:"EGP", tax_rate:14,
+  heading:"{month}", intro:"Thank you for your continued trust. This quotation covers the work admepro delivered for {client} during {month}.",
+  items:[
+    {name:"Video editing",description:"Editing and post-production of {client} videos for {month}.",qty:1,unit_price:10000},
+    {name:"Social media management · {month}",description:"Monthly content, design and account management.\n- Campaign content: AI videos, teasers and announcement posts\n- Informative content: AI videos and carousels\n- Daily interactive stories throughout the month\n- Captions, publishing and community management",qty:1,unit_price:30000},
+  ],
+  payment_terms:"100% payment on receipt of this quotation, as all the work has been delivered",
+  terms:"Prices are in EGP. The total above includes 14% VAT.\nThis quotation is valid for 14 days from the date above.",
+  closing:"Thank you for working with admepro.",
+}];
+function sfDocTemplates(){ let t=pointsBridge.appSettings?.doc_templates; if(typeof t==="string"){ try{ t=JSON.parse(t); }catch(e){ t=null; } } return Array.isArray(t)&&t.length?t:SF_DOC_TEMPLATE_SEED; }
+function sfMonthLabel(d){ const t=d?new Date(String(d).slice(0,10)+"T12:00:00"):new Date(); return t.toLocaleDateString("en-GB",{month:"long",year:"numeric"}); }
+
 function generateQuotePDF(quote, items, branding) {
+  return sfDocHTML("Quotation", {...quote, items});
+}
+function generateQuotePDF_old(quote, items, branding) {
   const calc = calcQuote(items,quote.discount_value,quote.discount_type,quote.tax_rate);
   const cur = quote.currency||"USD";
   const accent = branding?.primary_color || "#d90b2c";
@@ -30841,6 +30949,9 @@ function generateQuotePDF(quote, items, branding) {
 // matches the reference design exactly. Red is used sparingly (just the
 // dot + a couple of small labels), everything else is black/gray.
 async function downloadQuotePDF(quote, items, branding) {
+  return sfDocDownload(sfDocHTML("Quotation", {...quote, items}), `${quote.quote_number||"quote"}.pdf`);
+}
+async function downloadQuotePDF_old(quote, items, branding) {
   const jsPDFCtor = (await window.sfLib("jspdf"))?.jsPDF;
   if (!jsPDFCtor) { alert("PDF library failed to load — please refresh and try again."); return; }
   try {
@@ -31008,7 +31119,7 @@ async function downloadQuotePDF(quote, items, branding) {
 }
 
 // ── Quote Form Modal ───────────────────────────────────────────
-function QuoteFormModal({open,onClose,clients,existingQuotes,editQuote,onSave,currentUser,brandingAssets}) {
+function QuoteFormModal({open,onClose,clients,existingQuotes,editQuote,onSave,currentUser,brandingAssets,prefill=null}) {
   const isEdit = !!editQuote;
   const blank = {
     client_id:"",client_name:"",client_phone:"",client_email:"",
@@ -31027,7 +31138,33 @@ function QuoteFormModal({open,onClose,clients,existingQuotes,editQuote,onSave,cu
   const [sendingQuote,setSendingQuote] = useState(false);
   const [quoteSent,setQuoteSent] = useState(false);
 
-  useEffect(()=>{ if(open&&!isEdit) setF({...blank,quote_number:autoQuoteNum(existingQuotes)}); },[open]);
+  useEffect(()=>{ if(open&&!isEdit) setF({...blank,quote_number:autoQuoteNum(existingQuotes),...(prefill||{}),doc_meta:JSON.stringify({signer_name:currentUser?.name||"",...sfDocMeta(prefill||{})})}); },[open]);
+  const meta = sfDocMeta(f);
+  const setMeta = (k,v) => setF(p=>({...p,doc_meta:JSON.stringify({...sfDocMeta(p),[k]:v})}));
+  const [tplId,setTplId] = useState("");
+  const templates = sfDocTemplates();
+  const applyTemplate = (id) => {
+    setTplId(id); const t=templates.find(x=>x.id===id); if(!t) return;
+    setF(p=>({...p, currency:t.currency||p.currency, tax_rate:t.tax_rate!=null?Number(t.tax_rate):p.tax_rate,
+      discount_value:t.discount_value!=null?Number(t.discount_value):p.discount_value, discount_type:t.discount_type||p.discount_type,
+      title:t.title!=null?t.title:p.title, payment_terms:t.payment_terms!=null?t.payment_terms:p.payment_terms,
+      items:(t.items||[]).length?(t.items||[]).map(it=>({id:uid(),name:it.name||"",description:it.description||"",qty:it.qty??1,unit_price:it.unit_price??0})):p.items,
+      doc_meta:JSON.stringify({...sfDocMeta(p),...["heading","intro","terms","closing","signer_title","signer_email"].reduce((a,k)=>(t[k]!=null?{...a,[k]:t[k]}:a),{})}) }));
+  };
+  const saveTemplate = async (overwrite) => {
+    const cur = templates.find(x=>x.id===tplId);
+    const name = overwrite&&cur ? cur.name : window.prompt("Template name", cur?.name ? cur.name+" (copy)" : "New template");
+    if(!name) return;
+    const t = {id: overwrite&&cur?cur.id:"tpl_"+uid(), name, currency:f.currency, tax_rate:f.tax_rate, discount_value:f.discount_value, discount_type:f.discount_type, title:f.title, payment_terms:f.payment_terms,
+      items:f.items.map(it=>({name:it.name,description:it.description,qty:it.qty,unit_price:it.unit_price})),
+      heading:meta.heading||"", intro:meta.intro??"", terms:meta.terms??"", closing:meta.closing??"", signer_title:meta.signer_title||"", signer_email:meta.signer_email||""};
+    const next = overwrite&&cur ? templates.map(x=>x.id===cur.id?t:x) : [...templates, t];
+    if(pointsBridge.onSaveSettings) { await pointsBridge.onSaveSettings({doc_templates: next}); setTplId(t.id); alert(`Template "${name}" saved.`); }
+  };
+  const deleteTemplate = async () => {
+    const cur = templates.find(x=>x.id===tplId); if(!cur || !window.confirm(`Delete template "${cur.name}"?`)) return;
+    if(pointsBridge.onSaveSettings) { await pointsBridge.onSaveSettings({doc_templates: templates.filter(x=>x.id!==cur.id)}); setTplId(""); }
+  };
 
   const s = (k,v) => setF(p=>({...p,[k]:v}));
   const calc = calcQuote(f.items,f.discount_value,f.discount_type,f.tax_rate);
@@ -31113,6 +31250,20 @@ function QuoteFormModal({open,onClose,clients,existingQuotes,editQuote,onSave,cu
       <div style={{flex:1,overflowY:"auto",padding:"24px",display:"flex",justifyContent:"center"}}>
       <div style={{display:"flex",flexDirection:"column",gap:20,width:"100%",maxWidth:780,margin:"auto 0"}}>
 
+        {/* TEMPLATE */}
+        <div style={{display:"flex",gap:8,alignItems:"flex-end",flexWrap:"wrap",padding:12,borderRadius:12,background:"var(--surface2)",border:"1px solid var(--border)"}}>
+          <Field label="Start from a template">
+            <select value={tplId} onChange={e=>applyTemplate(e.target.value)} style={{...inputSt,minWidth:220}}>
+              <option value="">— Choose a template —</option>
+              {templates.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </Field>
+          {tplId&&<Btn size="sm" variant="secondary" onClick={()=>saveTemplate(true)}>Update template</Btn>}
+          <Btn size="sm" variant="secondary" onClick={()=>saveTemplate(false)}>Save as new template</Btn>
+          {tplId&&<Btn size="sm" variant="secondary" onClick={deleteTemplate}>Delete</Btn>}
+          <p style={{fontSize:11,color:"var(--text3)",flexBasis:"100%"}}>Use {"{client}"} and {"{month}"} in any text; they are filled in on the PDF. Start a description line with "-" to make it a bullet.</p>
+        </div>
+
         {/* CLIENT INFO */}
         <div style={{display:"flex",flexDirection:"column",gap:12}}>
           <p style={{fontSize:11,fontWeight:800,color:"var(--accent)",letterSpacing:"0.08em",textTransform:"uppercase"}}>Client Information</p>
@@ -31177,7 +31328,7 @@ function QuoteFormModal({open,onClose,clients,existingQuotes,editQuote,onSave,cu
             return (
               <div key={item.id} style={{display:"grid",gridTemplateColumns:"2fr 2fr 80px 120px 110px 36px",overflowX:"auto",gap:8,alignItems:"center"}} className="fade-in">
                 <input value={item.name} onChange={e=>setItem(idx,"name",e.target.value)} placeholder="Service name" style={{...inputSt,fontSize:13}}/>
-                <input value={item.description} onChange={e=>setItem(idx,"description",e.target.value)} placeholder="Description" style={{...inputSt,fontSize:13}}/>
+                <textarea rows={2} value={item.description} onChange={e=>setItem(idx,"description",e.target.value)} placeholder={"Description\n- bullet point"} style={{...inputSt,fontSize:13,resize:"vertical"}}/>
                 <input type="number" min="0" value={item.qty} onChange={e=>setItem(idx,"qty",e.target.value)} style={{...inputSt,textAlign:"center",fontSize:13}}/>
                 <input type="number" min="0" value={item.unit_price} onChange={e=>setItem(idx,"unit_price",e.target.value)} placeholder="0.00" style={{...inputSt,textAlign:"right",fontSize:13}}/>
                 <div style={{padding:"10px 12px",background:"var(--surface2)",border:"1px solid var(--border)",borderRadius:"var(--rs)",textAlign:"right",fontSize:13,fontWeight:700,color:"var(--text)"}}>{fmtMoney(lineTotal,f.currency)}</div>
@@ -31234,6 +31385,20 @@ function QuoteFormModal({open,onClose,clients,existingQuotes,editQuote,onSave,cu
           <Field label="Notes">
             <textarea value={f.notes} onChange={e=>s("notes",e.target.value)} rows={3} placeholder="Any additional notes for the client" style={inputSt}/>
           </Field>
+        </div>
+
+        {/* DOCUMENT WORDING (PDF) */}
+        <div style={{display:"flex",flexDirection:"column",gap:12}}>
+          <p style={{fontSize:11,fontWeight:800,color:"var(--accent)",letterSpacing:"0.08em",textTransform:"uppercase"}}>Document wording (PDF)</p>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(260px,100%),1fr))",gap:12}}>
+            <Field label="Heading after “Quotation ·”"><input value={meta.heading||""} onChange={e=>setMeta("heading",e.target.value)} placeholder="e.g. {month}" style={inputSt}/></Field>
+            <Field label="Signed by"><input value={meta.signer_name||""} onChange={e=>setMeta("signer_name",e.target.value)} placeholder="Name" style={inputSt}/></Field>
+            <Field label="Signer title"><input value={meta.signer_title??SF_DOC_DEFAULTS.signer_title} onChange={e=>setMeta("signer_title",e.target.value)} style={inputSt}/></Field>
+            <Field label="Signer email"><input value={meta.signer_email??SF_DOC_DEFAULTS.signer_email} onChange={e=>setMeta("signer_email",e.target.value)} style={inputSt}/></Field>
+          </div>
+          <Field label="Opening paragraph"><textarea rows={2} value={meta.intro??SF_DOC_DEFAULTS.intro} onChange={e=>setMeta("intro",e.target.value)} style={inputSt}/></Field>
+          <Field label="Terms (one per line)"><textarea rows={3} value={meta.terms??SF_DOC_DEFAULTS.terms} onChange={e=>setMeta("terms",e.target.value)} style={inputSt}/></Field>
+          <Field label="Closing line"><textarea rows={2} value={meta.closing??SF_DOC_DEFAULTS.closing} onChange={e=>setMeta("closing",e.target.value)} style={inputSt}/></Field>
         </div>
 
         {/* STATUS */}
@@ -32039,8 +32204,20 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
           <A k="proposal" icon="proposal" label="Proposal"/>
           <A k="followup" icon="followup" label="Follow-up"/>
           <A k="note" icon="note" label="Log activity"/>
+          <A k="quote" icon="proposal" label="Quote" onClick={()=>window.dispatchEvent(new CustomEvent("sf-lead-doc",{detail:{kind:"quote",lead}}))}/>
+          <A k="invoice" icon="proposal" label="Invoice" onClick={()=>window.dispatchEvent(new CustomEvent("sf-lead-doc",{detail:{kind:"invoice",lead}}))}/>
           {lead.status==="closed_won"&&!Number(lead.converted)&&<A k="convert" icon="converted" label="Convert to client" primary onClick={()=>onConvert(lead)}/>}
         </div>
+        {(()=>{ const qs=(pointsBridge.quotes||[]).filter(q=>sfDocMeta(q).lead_id===lead.id); const iv=(pointsBridge.invoices||[]).filter(q=>sfDocMeta(q).lead_id===lead.id); if(!qs.length&&!iv.length) return null;
+          return <div style={{display:"flex",flexDirection:"column",gap:6}}>
+            {[...qs.map(q=>({k:"Quote",n:q.quote_number,d:q,dl:()=>downloadQuotePDF(q,parseItems(q.items))})),...iv.map(v=>({k:"Invoice",n:v.invoice_number,d:v,dl:()=>sfDocDownload(generateInvoicePDF(v,[]),`${v.invoice_number||"invoice"}.pdf`)}))].map((r,i)=>(
+              <div key={i} style={{display:"flex",alignItems:"center",gap:8,padding:"8px 10px",borderRadius:10,border:"1px solid var(--border)",background:"var(--surface2)",fontSize:12}}>
+                <b>{r.k} {r.n}</b><span style={{color:"var(--text3)"}}>{fmtMoney(r.d.total,r.d.currency)} · {r.d.status||""}</span>
+                <span style={{flex:1}}/>
+                {r.k==="Quote"&&<button onClick={()=>window.dispatchEvent(new CustomEvent("sf-lead-doc",{detail:{kind:"invoice",lead,quote:r.d}}))} style={{fontSize:11,fontWeight:700,color:"var(--accent)",background:"none",border:"none",cursor:"pointer"}}>Make invoice</button>}
+                <button onClick={r.dl} style={{fontSize:11,fontWeight:700,color:"var(--accent)",background:"none",border:"none",cursor:"pointer"}}>PDF</button>
+              </div>))}
+          </div>; })()}
 
         {/* ACTION PANELS */}
         {panel==="call"&&<div style={box}>
@@ -43831,6 +44008,10 @@ const isOverdueInvoice = (inv) =>
 
 // ── Invoice PDF generator ──
 function generateInvoicePDF(inv, payments, branding) {
+  const paid=(payments||[]).filter(p=>p.invoice_id===inv.id).reduce((a,p)=>a+(Number(p.amount)||0),0);
+  return sfDocHTML("Invoice", {...inv, _paid:paid});
+}
+function generateInvoicePDF_old(inv, payments, branding) {
   const items = parseJ(inv.items);
   const cur = inv.currency||"USD";
   const calc = calcQuote(items,inv.discount_value,inv.discount_type,inv.tax_rate);
@@ -44952,6 +45133,7 @@ function CreateInvoiceModal({open,onClose,clients,existingInvoices,sourceQuote,o
     notes:sourceQuote.notes||"",
     quote_id:sourceQuote.id,
     currency:sourceQuote.currency||"USD",
+    ...(sourceQuote.doc_meta?{doc_meta:sourceQuote.doc_meta}:{}),
   }:blank;
 
   const [f,setF]=useState(init);
@@ -45019,7 +45201,7 @@ function CreateInvoiceModal({open,onClose,clients,existingInvoices,sourceQuote,o
             return (
               <div key={item.id||idx} style={{display:"grid",gridTemplateColumns:"2fr 2fr 70px 110px 100px 32px",overflowX:"auto",gap:8,alignItems:"center"}}>
                 <input value={item.name} onChange={e=>setItem(idx,"name",e.target.value)} placeholder="Service name" style={{...inputSt,fontSize:13}}/>
-                <input value={item.description} onChange={e=>setItem(idx,"description",e.target.value)} placeholder="Description" style={{...inputSt,fontSize:13}}/>
+                <textarea rows={2} value={item.description} onChange={e=>setItem(idx,"description",e.target.value)} placeholder={"Description\n- bullet point"} style={{...inputSt,fontSize:13,resize:"vertical"}}/>
                 <input type="number" min="0" value={item.qty} onChange={e=>setItem(idx,"qty",e.target.value)} style={{...inputSt,textAlign:"center",fontSize:13}}/>
                 <input type="number" min="0" value={item.unit_price} onChange={e=>setItem(idx,"unit_price",e.target.value)} style={{...inputSt,textAlign:"right",fontSize:13}}/>
                 <div style={{padding:"10px 12px",background:"var(--surface2)",border:"1px solid var(--border)",borderRadius:"var(--rs)",textAlign:"right",fontSize:13,fontWeight:700}}>{fmtMoney(lt,f.currency)}</div>
@@ -57844,6 +58026,15 @@ function App() {
   const effectiveWallpaper = wallpaper==="auto" ? (systemPrefersDark?"dark":"light") : wallpaper;
   // Invoice conversion flow
   const [convertQuote, setConvertQuote] = useState(null);
+  const [leadQuote, setLeadQuote] = useState(null);   // prefill for a quote started from the Leads center
+  useEffect(()=>{
+    const h=(e)=>{ const {kind,lead,quote}=e.detail||{}; if(!lead) return;
+      const who={client_name:lead.company||lead.name||"",client_phone:lead.phone||"",client_email:lead.email||"",doc_meta:JSON.stringify({lead_id:lead.id})};
+      if(kind==="quote") setLeadQuote(who);
+      else { setConvertQuote(quote?{...quote,doc_meta:JSON.stringify({...sfDocMeta(quote),lead_id:lead.id})}:{...who,items:"[]"}); setPage("invoices"); }
+    };
+    window.addEventListener("sf-lead-doc",h); return ()=>window.removeEventListener("sf-lead-doc",h);
+  },[]);
 
   const [data,setData] = useState({
     // None of these are seeded with SEED's hardcoded demo rows — doing so
@@ -59423,7 +59614,7 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
       ce("LeaveCreditEvent",[{team_member_id:m.id, member_name:m.name, credit_type:"vacation_days", amount:-v, month_key:monthKey, work_date:today, reason:"points_prize"}]).catch(()=>{});
     }
   };
-  pointsBridge.appSettings = appSettings; pointsBridge.leads = data.leads||[]; pointsBridge.team = data.team||[]; pointsBridge.leaves = data.leaveRequests||[]; pointsBridge.prayers = data.prayerLogs||[]; pointsBridge.onSaveSettings = (x)=>saveAppSettings(x); pointsBridge.currentUser = currentUser;
+  pointsBridge.appSettings = appSettings; pointsBridge.leads = data.leads||[]; pointsBridge.team = data.team||[]; pointsBridge.leaves = data.leaveRequests||[]; pointsBridge.prayers = data.prayerLogs||[]; pointsBridge.quotes = data.quotes||[]; pointsBridge.invoices = data.invoices||[]; pointsBridge.onSaveSettings = (x)=>saveAppSettings(x); pointsBridge.currentUser = currentUser;
   clientAssetsBridge.assets = data.assets; clientAssetsBridge.addAsset = addAsset; clientAssetsBridge.clients = data.clients||[];
 
   const updateAsset = async (id, patch) => {
@@ -63103,6 +63294,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
 
     {/* Toast */}
     {toast&&<Toast message={toast} onDone={()=>setToast(null)}/>}
+    {leadQuote&&<QuoteFormModal open prefill={leadQuote} onClose={()=>setLeadQuote(null)} clients={data.clients||[]} existingQuotes={data.quotes||[]} currentUser={currentUser} brandingAssets={brandingAssets} onSave={async(payload)=>{ await saveQuote(payload,false); setLeadQuote(null); }}/>}
     {currentUser&&currentUser.role!=="client"&&<PrayerReminder email={currentUser.email} logs={data.prayerLogs||[]}/>}
     {reconInteg&&<IntegrationWizard open reconnect existingIntegration={reconInteg} currentUser={currentUser} clients={data.clients||[]}
       onClose={()=>setReconInteg(null)}
