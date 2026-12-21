@@ -587,17 +587,19 @@ final class IslandModel: ObservableObject {
     // MARK: Actions (approvals, quick add, uploads) — the server checks the role for each one
     @Published var actionMessage = ""
     @Published var uploadingTo: String?
-    func action(_ body: [String: Any], done: ((Bool) -> Void)? = nil) {
+    func action(_ body: [String: Any], done: ((Bool) -> Void)? = nil) { actionJSON(body) { ok, _ in done?(ok) } }
+    func actionJSON(_ body: [String: Any], done: ((Bool, [String: Any]) -> Void)? = nil) {
         guard let req = request("/island.php", method: "POST", body: try? JSONSerialization.data(withJSONObject: body)) else { return }
         URLSession.shared.dataTask(with: req) { [weak self] b, resp, _ in
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 500
             var err = "Something went wrong"
-            if let b = b, let j = try? JSONSerialization.jsonObject(with: b) as? [String: Any], let e = j["error"] as? String { err = e }
+            var json: [String: Any] = [:]
+            if let b = b, let j = try? JSONSerialization.jsonObject(with: b) as? [String: Any] { json = j; if let e = j["error"] as? String { err = e } }
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.actionMessage = code < 300 ? "" : err
                 if code < 300 { self.refresh() }
-                done?(code < 300)
+                done?(code < 300, json)
             }
         }.resume()
     }
@@ -739,22 +741,31 @@ final class IslandModel: ObservableObject {
     @Published var fAmount = ""
     @Published var fCategory = ""
     @Published var fMoneyIn = false
+    @Published var fBrief = ""
+    @Published var fFiles: [URL] = []
+    func pickFiles() {
+        let p = NSOpenPanel(); p.allowsMultipleSelection = true; p.canChooseDirectories = false; p.title = "Attach files to the task"
+        NSApp.activate(ignoringOtherApps: true)
+        if p.runModal() == .OK { fFiles.append(contentsOf: p.urls.filter { u in !fFiles.contains(u) }) }
+    }
     func submitAdd() {
         var body: [String: Any] = [:]
         switch addKind {
         case .task:
             let d = DateFormatter(); d.dateFormat = "yyyy-MM-dd"; let t = DateFormatter(); t.dateFormat = "HH:mm"
-            body = ["action": "add_task", "title": fTitle, "client_id": fClient, "due_date": d.string(from: fDate), "due_time": t.string(from: fDate)]
+            if fBrief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { actionMessage = "Add a brief for the task"; return }
+            body = ["action": "add_task", "title": fTitle, "description": fBrief, "client_id": fClient, "due_date": d.string(from: fDate), "due_time": t.string(from: fDate)]
         case .lead:
             body = ["action": "add_lead", "name": fTitle, "company": fCompany, "phone": fPhone, "notes": fNotes]
         case .transaction:
             body = ["action": "add_transaction", "type": fMoneyIn ? "in" : "out", "amount": Double(fAmount.replacingOccurrences(of: ",", with: "")) ?? 0, "category": fCategory.isEmpty ? "other" : fCategory, "description": fNotes]
         }
-        let kind = addKind
-        action(body) { [weak self] ok in
+        let kind = addKind, files = fFiles, title = fTitle
+        actionJSON(body) { [weak self] ok, json in
             guard let self = self, ok else { return }
             self.show(IslandAlert(icon: "checkmark.circle.fill", text: "\(kind.title) saved to SocialFlow", tint: .green))
-            self.fTitle = ""; self.fCompany = ""; self.fPhone = ""; self.fNotes = ""; self.fAmount = ""; self.fCategory = ""
+            if kind == .task, !files.isEmpty, let id = json["id"] as? String { self.upload(files, to: id, title: title) }
+            self.fTitle = ""; self.fCompany = ""; self.fPhone = ""; self.fNotes = ""; self.fAmount = ""; self.fCategory = ""; self.fBrief = ""; self.fFiles = []
         }
     }
 
@@ -1569,6 +1580,33 @@ struct IslandView: View {
                             ForEach(m.data?.clients ?? []) { c in Text(c.name).tag(c.id) }
                         }.labelsHidden().frame(width: 170)
                         DatePicker("", selection: $m.fDate).labelsHidden().frame(width: 190)
+                    }
+                    TextField("Brief — what needs to be done (required)", text: $m.fBrief, axis: .vertical)
+                        .lineLimit(2...5).textFieldStyle(.plain).font(.system(size: 12))
+                        .padding(.horizontal, 10).padding(.vertical, 8).background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.09)))
+                    HStack(spacing: 6) {
+                        Button { m.pickFiles() } label: {
+                            Label("Attach files", systemImage: "paperclip").font(.system(size: 11, weight: .bold)).padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(Color.white.opacity(0.1)))
+                        }.buttonStyle(.plain)
+                        Text(m.fFiles.isEmpty ? "or drop files here" : "").font(.system(size: 10)).foregroundColor(.white.opacity(0.45))
+                        ForEach(m.fFiles, id: \.self) { u in
+                            HStack(spacing: 4) {
+                                Image(systemName: "doc.fill").font(.system(size: 9))
+                                Text(u.lastPathComponent).font(.system(size: 10, weight: .semibold)).lineLimit(1).frame(maxWidth: 140)
+                                Button { m.fFiles.removeAll { $0 == u } } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 10)) }.buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 8).padding(.vertical, 4).background(Capsule().fill(WidgetKind.tasks.color.opacity(0.3)))
+                        }
+                    }
+                    .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
+                        for pr in providers {
+                            pr.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                                var url: URL?
+                                if let d = item as? Data { url = URL(dataRepresentation: d, relativeTo: nil) } else if let u = item as? URL { url = u }
+                                if let u = url { DispatchQueue.main.async { if !m.fFiles.contains(u) { m.fFiles.append(u) } } }
+                            }
+                        }
+                        return true
                     }
                 case .lead:
                     HStack(spacing: 8) { field("Name", $m.fTitle); field("Company", $m.fCompany); field("Phone", $m.fPhone); field("Notes", $m.fNotes) }
