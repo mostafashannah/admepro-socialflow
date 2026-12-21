@@ -121,10 +121,10 @@ const downloadAllMedia = async (assets, zipName="media") => {
 };
 
 // Upload a file to self-hosted storage (vps-migration/storage.php) — returns public URL
-// Max 2 uploads in flight at once. Browsers allow ~6 connections per host; starting 4+ big uploads (plus
+// Max 4 uploads in flight at once (HTTP/2). Browsers allow ~6 connections per host; starting 4+ big uploads (plus
 // thumbnails loading) queued them all at 0% until the timeout fired. Waiting here costs no timeout time.
 const uploadQueue = {active:0, waiters:[]};
-const uploadSlot = async () => { if(uploadQueue.active>=2) await new Promise(r=>uploadQueue.waiters.push(r)); uploadQueue.active++; };
+const uploadSlot = async () => { if(uploadQueue.active>=4) await new Promise(r=>uploadQueue.waiters.push(r)); uploadQueue.active++; };
 const uploadSlotRelease = () => { uploadQueue.active--; const n = uploadQueue.waiters.shift(); if(n) n(); };
 // Keep the Choose-Media grid light: never load every thumbnail at once (images lazy, videos not preloaded).
 try { new MutationObserver(ms=>{ ms.forEach(m=>m.addedNodes.forEach(n=>{ if(n.nodeType!==1) return; (n.tagName==="IMG"?[n]:Array.from(n.querySelectorAll?.("img")||[])).forEach(i=>{ if(!i.getAttribute("loading")) { i.setAttribute("loading","lazy"); i.setAttribute("decoding","async"); } }); })); }).observe(document.documentElement,{childList:true,subtree:true}); } catch(e) {}
