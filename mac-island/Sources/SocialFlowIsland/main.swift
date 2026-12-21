@@ -171,7 +171,7 @@ func hijriLine(_ d: Date) -> String {
 // Light look: the dark design flipped to white, with hues kept (so green stays green, blue stays blue)
 struct LightTheme: ViewModifier {
     let on: Bool
-    func body(content: Content) -> some View {
+    @ViewBuilder func body(content: Content) -> some View {
         if on { content.colorInvert().hueRotation(.degrees(180)) } else { content }
     }
 }
