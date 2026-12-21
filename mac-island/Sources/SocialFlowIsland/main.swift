@@ -13,8 +13,10 @@ let kWidgetsDefault = "sf_island_widgets"
 let kPeekDefault = "sf_island_peek"
 let kAccentDefault = "sf_island_accent"
 let kThemeDefault = "sf_island_theme"
-let kPanelSize = NSSize(width: 1000, height: 600)
-let kWide: CGFloat = 920
+// Set at launch from the screen width: the island spans almost the whole top edge.
+var kPanelSize = NSSize(width: 1000, height: 600)
+var kWide: CGFloat = 920
+let kTabBarSpace: CGFloat = 46
 let kCollapsed = CGSize(width: 340, height: 34)
 
 // MARK: - Data from island.php
@@ -419,6 +421,9 @@ struct IslandView: View {
             }
             .frame(width: m.expanded ? m.contentSize.width : (m.alert != nil ? 460 : kCollapsed.width), height: m.expanded ? m.contentSize.height : kCollapsed.height, alignment: .top)
             .clipped()
+            if m.expanded {
+                tabBar.padding(.top, 8).transition(.opacity.combined(with: .move(edge: .top)))
+            }
             Spacer(minLength: 0)
         }
         .frame(width: kPanelSize.width, height: kPanelSize.height, alignment: .top)
@@ -496,28 +501,29 @@ struct IslandView: View {
         HStack(spacing: 4) {
             ForEach(tabs) { t in
                 Button { withAnimation(.easeInOut(duration: 0.2)) { m.tab = t } } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: t.icon).font(.system(size: 12, weight: .semibold))
-                        Text(t.label).font(.system(size: 12, weight: .semibold))
-                    }
-                    .padding(.horizontal, 14).frame(height: 30)
-                    .background(Capsule().fill(m.tab == t ? m.accent : Color.clear))
-                    .foregroundColor(m.tab == t ? .white : .white.opacity(0.6))
-                    .contentShape(Capsule())
+                    Image(systemName: t.icon).font(.system(size: 12, weight: .semibold))
+                        .frame(width: 36, height: 28)
+                        .background(Circle().fill(m.tab == t ? Color.white.opacity(0.18) : Color.clear))
+                        .foregroundColor(m.tab == t ? .white : .white.opacity(0.55))
+                        .contentShape(Rectangle())
+                        .help(t.label)
                 }.buttonStyle(.plain)
             }
         }
-        .padding(4).background(Capsule().fill(Color.white.opacity(0.06)))
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background(Capsule().fill(Color.black).shadow(color: .black.opacity(0.4), radius: 10, y: 4))
+        .overlay(Capsule().stroke(Color.white.opacity(0.08), lineWidth: 1))
     }
     @ViewBuilder var page: some View {
         switch m.tab {
         case .home:
             HStack(alignment: .top, spacing: 10) {
-                clockCard.frame(width: 170)
-                ForEach(Array(cardKinds.prefix(4))) { k in mini(k) }
+                clockCard.frame(width: 160)
+                ForEach(Array(cardKinds.prefix(5))) { k in
+                    mini(k).frame(maxWidth: k == .prayers ? .infinity : 260)
+                }
             }
-            .frame(height: 150)
+            .frame(height: 140)
         case .tasks:
             HStack(alignment: .top, spacing: 10) {
                 tasksCard
@@ -580,6 +586,7 @@ struct IslandView: View {
             let done = list.filter { $0.done }.count
             miniBox(k, .prayer) {
                 HStack(spacing: 10) {
+                    Spacer().frame(width: 0)
                     ZStack {
                         Circle().stroke(Color.white.opacity(0.1), lineWidth: 5)
                         Circle().trim(from: 0, to: CGFloat(done) / 5).stroke(Color.green, style: StrokeStyle(lineWidth: 5, lineCap: .round)).rotationEffect(.degrees(-90))
@@ -593,8 +600,19 @@ struct IslandView: View {
                         }
                     }
                 }
-                HStack(spacing: 4) {
-                    ForEach(list) { p in Circle().fill(p.done ? Color.green : Color.white.opacity(0.15)).frame(width: 7, height: 7) }
+                HStack(spacing: 5) {
+                    ForEach(list) { p in
+                        let past = (m.prayerDate(p.time) ?? Date.distantFuture) <= m.now
+                        Button { if past { m.tickPrayer(p.key) } } label: {
+                            VStack(spacing: 2) {
+                                Image(systemName: p.done ? "checkmark.circle.fill" : "circle").font(.system(size: 11)).foregroundColor(p.done ? .green : .white.opacity(0.5))
+                                Text(p.name).font(.system(size: 9, weight: .bold)).lineLimit(1)
+                                Text(String(ampm(p.time).dropLast(3))).font(.system(size: 9)).foregroundColor(.white.opacity(0.5))
+                            }
+                            .frame(maxWidth: .infinity).padding(.vertical, 4)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(m.nextPrayer?.0.key == p.key ? m.accent.opacity(0.85) : Color.white.opacity(0.06)))
+                        }.buttonStyle(.plain)
+                    }
                 }
             }
         case .tasks:
@@ -709,9 +727,8 @@ struct IslandView: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             page
-            tabBar
         }
-        .padding(.horizontal, 18).padding(.top, 40).padding(.bottom, 16)
+        .padding(.horizontal, 16).padding(.top, 34).padding(.bottom, 14)
         .frame(width: kWide, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: true)
         .background(GeometryReader { g in Color.clear.preference(key: SizeKey.self, value: g.size) })
@@ -758,16 +775,17 @@ struct IslandView: View {
                 Text(clock).font(.system(size: 22, weight: .bold, design: .rounded)).monospacedDigit()
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(greeting).font(.system(size: 15, weight: .bold))
+                Text(greeting).font(.system(size: m.tab == .home ? 12 : 15, weight: .bold))
                 if let e = m.error {
                     Text(e).font(.system(size: 11)).foregroundColor(.orange).lineLimit(2)
-                } else if let d = m.data {
+                } else if let d = m.data, m.tab != .home {
                     Text("Tracked today \(hm(d.tracked_today)) · \(d.tasks.filter { $0.today || $0.overdue }.count) tasks due")
                         .font(.system(size: 11)).foregroundColor(.white.opacity(0.5))
                 }
             }
             Spacer()
             HStack(spacing: 6) {
+                if let d = m.data { Text("Tracked \(hm(d.tracked_today))").font(.system(size: 10, weight: .semibold)).foregroundColor(.white.opacity(0.5)).padding(.trailing, 4) }
                 if let u = m.data?.unread, u > 0 { chip("bell.fill", "\(u)") }
                 if let l = m.data?.leads, l.new > 0 { chip("person.fill.badge.plus", "\(l.new)") }
                 iconButton("arrow.up.right.square") { NSWorkspace.shared.open(URL(string: kServer)!) }
@@ -1043,6 +1061,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
                                                      forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
 
+        let sw = screen().frame.width
+        kWide = min(max(sw - 90, 760), 1380)
+        kPanelSize = NSSize(width: kWide + 60, height: 600)
         panel = IslandPanel(contentRect: panelFrame(), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false
         panel.level = .statusBar + 1
@@ -1079,7 +1100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Visible island rect in screen coordinates
     func islandRect() -> NSRect {
         let f = panelFrame()
-        let size = model.expanded ? model.contentSize : kCollapsed
+        let size = model.expanded ? CGSize(width: model.contentSize.width, height: model.contentSize.height + kTabBarSpace) : kCollapsed
         return NSRect(x: f.midX - size.width / 2, y: f.maxY - size.height, width: size.width, height: size.height)
     }
     func track() {
