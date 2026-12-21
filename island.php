@@ -6,7 +6,7 @@ require_once __DIR__ . '/auth-lib.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Headers: X-SF-Session');
+header('Access-Control-Allow-Headers: X-SF-Session, Content-Type');
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') exit;
 
 $AUTH = authResolve();
@@ -90,6 +90,31 @@ if (in_array($role, ['admin', 'accountant'], true)) {
     } catch (Throwable $e) { $finance = null; }
 }
 
+// Timeline for today: tracked blocks (time entries) + tasks at their due times. Admins / ADs also get a lane per team member.
+$timeline = ['blocks' => [], 'lanes' => []];
+try {
+    $toCairo = function ($utc) use ($tz) { if (!$utc) return null; $d = new DateTime($utc, new DateTimeZone('UTC')); $d->setTimezone($tz); return $d; };
+    $st = $pdo->prepare("SELECT t.started_at, t.total_seconds, t.status, p.title, p.client_name FROM time_entries t LEFT JOIN posts p ON p.id = t.post_id WHERE t.user_email = ? AND t.date = ? ORDER BY t.started_at");
+    $st->execute([$email, $today]);
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $secs = (int)$r['total_seconds']; $start = $toCairo($r['started_at']);
+        if ($r['status'] === 'active' && $start) $secs += max(0, time() - $start->getTimestamp());
+        if (!$start || $secs < 60) continue;
+        $end = (clone $start)->modify("+$secs seconds");
+        if ($r['status'] !== 'active') { $start = (clone $start); }
+        $timeline['blocks'][] = ['title' => (string)($r['title'] ?? 'Task'), 'client' => (string)($r['client_name'] ?? ''), 'start' => $start->format('H:i'), 'end' => $end->format('H:i'), 'active' => $r['status'] === 'active'];
+    }
+    if (in_array($role, ['admin', 'account_director'], true)) {
+        $st = $pdo->prepare("SELECT t.name, t.email, p.title, p.due_time, p.client_name FROM posts p JOIN team_members t ON t.email IN (p.assigned_to, p.design_assigned_to, p.content_assigned_to)
+            WHERE p.due_date = ? AND (p.stage IS NULL OR p.stage NOT IN ('published','scheduled','approved','rejected','done','completed','cancelled')) AND t.status = 'active' ORDER BY t.name, p.due_time LIMIT 200");
+        $st->execute([$today]); $lanes = [];
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $lanes[$r['name']][] = ['title' => (string)$r['title'], 'time' => $r['due_time'] ? substr((string)$r['due_time'], 0, 5) : '', 'client' => (string)($r['client_name'] ?? '')];
+        $st = $pdo->prepare("SELECT tm.name, t.status FROM time_entries t JOIN team_members tm ON tm.email = t.user_email WHERE t.date = ? AND t.status = 'active'"); $st->execute([$today]);
+        $working = []; foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $working[$r['name']] = true;
+        foreach ($lanes as $n => $items) $timeline['lanes'][] = ['name' => (string)$n, 'working' => isset($working[$n]), 'items' => array_slice($items, 0, 8)];
+    }
+} catch (Throwable $e) {}
+
 // Prayers ticked this month (points)
 $prayMonth = 0;
 try { $st = $pdo->prepare("SELECT COUNT(*) FROM prayer_logs WHERE user_email = ? AND prayer_date >= ?"); $st->execute([$email, substr($today, 0, 7) . '-01']); $prayMonth = (int)$st->fetchColumn(); } catch (Throwable $e) {}
@@ -104,6 +129,160 @@ $today = $now->format('Y-m-d');
 
 $name = $email; $memberId = ''; $role = (string)($AUTH['session']['role'] ?? '');
 try { $st = $pdo->prepare("SELECT id, name FROM team_members WHERE email = ? LIMIT 1"); $st->execute([$email]); if ($r = $st->fetch(PDO::FETCH_ASSOC)) { $name = (string)($r['name'] ?: $email); $memberId = (string)$r['id']; } } catch (Throwable $e) {}
+
+// ───────────── Actions from the island (POST JSON). Every action checks the person's role, like the web app. ─────────────
+$CAN_FINANCE = in_array($role, ['admin', 'accountant'], true);
+$CAN_LEADS = in_array($role, ['admin', 'account_director', 'account_manager', 'account_executive', 'sales'], true);
+$CAN_DECIDE_ALL = in_array($role, ['admin', 'account_director', 'account_manager'], true);
+
+// Calls another SocialFlow endpoint as this same signed-in person.
+function sf_self_call($path, array $body) {
+    $url = 'https://' . ($_SERVER['HTTP_HOST'] ?? 'socialflow.admepro.com') . $path;
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-SF-Session: ' . ($_SERVER['HTTP_X_SF_SESSION'] ?? '')],
+        CURLOPT_POSTFIELDS => json_encode($body)]);
+    $r = curl_exec($ch); curl_close($ch); return $r;
+}
+function sf_uuid() { $d = random_bytes(16); $d[6] = chr(ord($d[6]) & 0x0f | 0x40); $d[8] = chr(ord($d[8]) & 0x3f | 0x80); return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($d), 4)); }
+function sf_credit(PDO $pdo, $mid, $type, $amount, $month, $date, $reason) {
+    try { $pdo->prepare("INSERT INTO leave_credit_events (id, team_member_id, credit_type, amount, month_key, work_date, reason) VALUES (?, ?, ?, ?, ?, ?, ?)")
+              ->execute([sf_uuid(), $mid, $type, $amount, $month, $date, $reason]); } catch (Throwable $e) {}
+}
+function sf_out($code, $arr) { http_response_code($code); echo json_encode($arr); exit; }
+function sf_log(PDO $pdo, $action, $cat, $details, $by) { try { $pdo->prepare("INSERT INTO activity_logs (id, action, category, details, status, performed_by) VALUES (UUID(), ?, ?, ?, 'success', ?)")->execute([$action, $cat, $details, $by]); } catch (Throwable $e) {} }
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    $in = json_decode(file_get_contents('php://input'), true) ?: [];
+    $act = (string)($in['action'] ?? '');
+
+    // Approve / reject a leave or WFH request — the same rules as the web app's decideLeaveRequest.
+    if ($act === 'decide_leave') {
+        $st = $pdo->prepare("SELECT * FROM leave_requests WHERE id = ?"); $st->execute([(string)($in['id'] ?? '')]); $req = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$req) sf_out(404, ['error' => 'Request not found']);
+        if (($req['status'] ?? '') !== 'pending') sf_out(200, ['ok' => true, 'already' => $req['status']]);
+        $st = $pdo->prepare("SELECT * FROM team_members WHERE id = ?"); $st->execute([$req['team_member_id']]); $member = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+        if (!($CAN_DECIDE_ALL || ($member && $memberId && ($member['manager_id'] ?? '') === $memberId))) sf_out(403, ['error' => 'Not allowed']);
+        $status = ($in['decision'] ?? '') === 'approve' ? 'approved' : 'rejected';
+        $note = trim((string)($in['note'] ?? '')) ?: null;
+        $pdo->prepare("UPDATE leave_requests SET status = ?, decision_note = ?, decided_at = ? WHERE id = ?")->execute([$status, $note, gmdate('Y-m-d H:i:s'), $req['id']]);
+        $month = substr((string)$req['start_date'], 0, 7);
+        if ($status === 'approved' && $member) {
+            if ($req['type'] === 'personal_leave') {
+                $pdo->prepare("UPDATE team_members SET personal_leave_hours_used = GREATEST(0, COALESCE(personal_leave_hours_used,0) + ?) WHERE id = ?")->execute([(float)$req['hours'], $member['id']]);
+                sf_credit($pdo, $member['id'], 'personal_leave_hours', (float)$req['hours'], $month, $req['start_date'], 'leave_request_approved');
+            } else {
+                $col = $req['type'] === 'vacation' ? 'vacation_days_used' : 'wfh_days_used';
+                $st = $pdo->prepare("SELECT id, work_date FROM attendance_records WHERE team_member_id = ? AND status = 'absent' AND absence_deducted = 1 AND work_date BETWEEN ? AND ?");
+                $st->execute([$member['id'], $req['start_date'], $req['end_date'] ?: $req['start_date']]); $stale = $st->fetchAll(PDO::FETCH_ASSOC);
+                $credit = (float)($req['days'] ?: 1); $overflow = 0;
+                if ($req['type'] === 'wfh') {
+                    $left = max(0, (float)($member['wfh_days_total'] ?? 2) - (float)($member['wfh_days_used'] ?? 0));
+                    $overflow = max(0, $credit - $left); $credit -= $overflow;
+                }
+                $newUsed = max(0, (float)($member[$col] ?? 0) + $credit - count($stale) * 2);
+                $pdo->prepare("UPDATE team_members SET $col = ? WHERE id = ?")->execute([$newUsed, $member['id']]);
+                if ($credit > 0) sf_credit($pdo, $member['id'], $req['type'] === 'vacation' ? 'vacation_days' : 'wfh_days', $credit, $month, $req['start_date'], 'leave_request_approved');
+                if ($overflow > 0) {
+                    sf_self_call('/attendance-checkin.php', ['action' => 'wfh_decided', 'request_id' => $req['id'], 'overflow_days' => $overflow]);
+                    $on = "$overflow of {$req['days']} day(s) over the monthly WFH quota — counted as half-day.";
+                    $pdo->prepare("UPDATE leave_requests SET decision_note = ? WHERE id = ?")->execute([implode(' — ', array_filter([$note, $on])), $req['id']]);
+                }
+                foreach ($stale as $a) {
+                    $pdo->prepare("UPDATE attendance_records SET absence_deducted = 0 WHERE id = ?")->execute([$a['id']]);
+                    sf_credit($pdo, $member['id'], 'vacation_days', -2, substr((string)$a['work_date'], 0, 7), $a['work_date'], 'stale_absence_refund');
+                }
+            }
+        }
+        if ($status === 'rejected' && $req['type'] === 'wfh' && ($req['source'] ?? '') === 'checkin') sf_self_call('/attendance-checkin.php', ['action' => 'wfh_decided', 'request_id' => $req['id']]);
+        $label = $req['type'] === 'vacation' ? 'vacation' : ($req['type'] === 'personal_leave' ? 'personal leave' : 'WFH');
+        if ($member && !empty($member['whatsapp_number'])) sf_self_call('/whatsapp.php', ['to' => $member['whatsapp_number'], 'body' => "Your $label request for {$req['start_date']} has been " . ($status === 'approved' ? 'approved ✅' : 'rejected ❌') . " by $name." . ($note ? "\nNote: $note" : '')]);
+        if ($member && !empty($member['email'])) { try { $pdo->prepare("INSERT INTO notifications (id, recipient_email, title, message, type, is_read) VALUES (UUID(), ?, ?, ?, 'info', 0)")->execute([$member['email'], ucfirst($label) . ' request ' . $status, "Your $label request for {$req['start_date']} was $status by $name."]); } catch (Throwable $e) {} }
+        sf_log($pdo, 'Leave Request ' . ucfirst($status) . ' (Mac island)', 'users', ($req['member_name'] ?? ($member['name'] ?? '')) . " — {$req['type']} ({$req['start_date']})", $email);
+        sf_out(200, ['ok' => true, 'status' => $status]);
+    }
+
+    // Attach an uploaded file to a task (the island uploads it to /storage first)
+    if ($act === 'attach') {
+        $st = $pdo->prepare("SELECT id, title, design_assets, assigned_to, design_assigned_to, content_assigned_to FROM posts WHERE id = ?"); $st->execute([(string)($in['post_id'] ?? '')]); $p = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$p) sf_out(404, ['error' => 'Task not found']);
+        if (!(in_array($email, [$p['assigned_to'], $p['design_assigned_to'], $p['content_assigned_to']], true) || $CAN_DECIDE_ALL)) sf_out(403, ['error' => 'Not your task']);
+        $url = (string)($in['url'] ?? '');
+        if (!preg_match('#^https?://[^/]+/storage/#', $url)) sf_out(400, ['error' => 'Bad file link']);
+        $assets = json_decode((string)$p['design_assets'], true); if (!is_array($assets)) $assets = [];
+        $assets[] = ['name' => mb_substr((string)($in['name'] ?? 'file'), 0, 180), 'type' => in_array($in['type'] ?? '', ['image', 'video', 'file'], true) ? $in['type'] : 'file', 'url' => $url, 'uploaded_at' => gmdate('c'), 'uploaded_by' => $email];
+        $pdo->prepare("UPDATE posts SET design_assets = ? WHERE id = ?")->execute([json_encode($assets, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $p['id']]);
+        sf_log($pdo, 'File uploaded (Mac island)', 'tasks', ($in['name'] ?? 'file') . ' → ' . $p['title'], $email);
+        sf_out(200, ['ok' => true, 'count' => count($assets)]);
+    }
+
+    // Quick add: task (for yourself; admins / account managers can give it to someone)
+    if ($act === 'add_task') {
+        if ($role === 'client') sf_out(403, ['error' => 'Not allowed']);
+        $title = trim((string)($in['title'] ?? '')); if ($title === '') sf_out(400, ['error' => 'Add a title']);
+        $cid = (string)($in['client_id'] ?? ''); $cname = '';
+        if ($cid !== '') { $st = $pdo->prepare("SELECT name FROM clients WHERE id = ?"); $st->execute([$cid]); $cname = (string)($st->fetchColumn() ?: ''); }
+        $to = $CAN_DECIDE_ALL && !empty($in['assigned_to']) ? (string)$in['assigned_to'] : $email;
+        $due = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($in['due_date'] ?? '')) ? $in['due_date'] : $today;
+        $time = preg_match('/^\d{2}:\d{2}$/', (string)($in['due_time'] ?? '')) ? $in['due_time'] . ':00' : null;
+        $id = sf_uuid();
+        $pdo->prepare("INSERT INTO posts (id, title, description, client_id, client_name, stage, assigned_to, due_date, due_time, created_by_email) VALUES (?, ?, ?, ?, ?, 'client_request', ?, ?, ?, ?)")
+            ->execute([$id, mb_substr($title, 0, 250), (string)($in['description'] ?? ''), $cid ?: null, $cname, $to, $due, $time, $email]);
+        if ($to !== $email) { try { $pdo->prepare("INSERT INTO notifications (id, recipient_email, title, message, type, is_read, link_type, link_id) VALUES (UUID(), ?, ?, ?, 'info', 0, 'post', ?)")->execute([$to, 'New task: ' . $title, "$name gave you a task" . ($cname ? " for $cname" : ''), $id]); } catch (Throwable $e) {} }
+        sf_log($pdo, 'Task Created (Mac island)', 'tasks', $title . ($cname ? " — $cname" : ''), $email);
+        sf_out(200, ['ok' => true, 'id' => $id]);
+    }
+
+    // Quick add: lead (people with lead access only)
+    if ($act === 'add_lead') {
+        if (!$CAN_LEADS) sf_out(403, ['error' => 'No lead access']);
+        $lname = trim((string)($in['name'] ?? '')); if ($lname === '') sf_out(400, ['error' => 'Add a name']);
+        $phone = preg_replace('/[^0-9+]/', '', (string)($in['phone'] ?? ''));
+        if ($phone !== '') {
+            $st = $pdo->prepare("SELECT COUNT(*) FROM leads WHERE REPLACE(REPLACE(phone,' ',''),'+','') = ?"); $st->execute([ltrim($phone, '+')]);
+            if ((int)$st->fetchColumn() > 0) sf_out(409, ['error' => 'A lead with this phone already exists']);
+        }
+        $id = sf_uuid();
+        $pdo->prepare("INSERT INTO leads (id, name, company, phone, email, source, status, notes, category, assigned_to, assigned_at) VALUES (?, ?, ?, ?, ?, 'mac_island', 'new', ?, 'lead', ?, ?)")
+            ->execute([$id, $lname, (string)($in['company'] ?? ''), $phone, (string)($in['email'] ?? ''), (string)($in['notes'] ?? ''), $email, gmdate('Y-m-d H:i:s')]);
+        sf_log($pdo, 'Lead Created (Mac island)', 'leads', $lname, $email);
+        sf_out(200, ['ok' => true, 'id' => $id]);
+    }
+
+    // Quick add: transaction (money in / out) — finance roles only
+    if ($act === 'add_transaction') {
+        if (!$CAN_FINANCE) sf_out(403, ['error' => 'No finance access']);
+        $amount = (float)($in['amount'] ?? 0); if ($amount <= 0) sf_out(400, ['error' => 'Add an amount']);
+        $type = ($in['type'] ?? '') === 'in' ? 'in' : 'out';
+        $id = sf_uuid();
+        $pdo->prepare("INSERT INTO expenses (id, type, category, description, amount, currency, date, method) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+            ->execute([$id, $type, (string)($in['category'] ?? 'other'), (string)($in['description'] ?? ''), $amount, (string)($in['currency'] ?? 'EGP'), $today, (string)($in['method'] ?? 'Cash')]);
+        sf_log($pdo, 'Transaction Added (Mac island)', 'finance', ($type === 'in' ? '+' : '−') . $amount . ' — ' . ($in['description'] ?? ''), $email);
+        sf_out(200, ['ok' => true, 'id' => $id]);
+    }
+    sf_out(400, ['error' => 'Unknown action']);
+}
+
+// Approvals waiting for this person
+$approvals = [];
+try {
+    $sql = "SELECT r.id, r.type, r.start_date, r.days, r.hours, r.reason, t.name FROM leave_requests r JOIN team_members t ON t.id = r.team_member_id WHERE r.status = 'pending'" . ($CAN_DECIDE_ALL ? '' : ' AND t.manager_id = ?') . " ORDER BY r.created_at ASC LIMIT 10";
+    $st = $pdo->prepare($sql); $st->execute($CAN_DECIDE_ALL ? [] : [$memberId]);
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $n = $r['days'] ?: 1;
+        $what = $r['type'] === 'personal_leave' ? ((float)$r['hours']) . 'h personal leave' : ($n . ' day' . ($n == 1 ? '' : 's') . ' ' . ($r['type'] === 'wfh' ? 'WFH' : $r['type']));
+        $approvals[] = ['kind' => 'leave', 'id' => (string)$r['id'], 'title' => (string)$r['name'], 'detail' => $what . ' · ' . substr((string)$r['start_date'], 0, 10), 'note' => (string)($r['reason'] ?? '')];
+    }
+    if ($CAN_DECIDE_ALL) {
+        $st = $pdo->prepare("SELECT id, title, client_name, stage FROM posts WHERE stage IN ('internal_review','design_review') ORDER BY updated_at ASC LIMIT 8"); $st->execute();
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $approvals[] = ['kind' => 'review', 'id' => (string)$r['id'], 'title' => (string)$r['title'], 'detail' => trim(($r['client_name'] ?? '') . ' · ' . str_replace('_', ' ', $r['stage'])), 'note' => ''];
+    }
+} catch (Throwable $e) {}
+
+// Clients for the quick-add task form
+$clientsList = [];
+try { if ($role !== 'client') { $st = $pdo->query("SELECT id, name FROM clients WHERE status IS NULL OR status = 'active' ORDER BY name LIMIT 200"); foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $clientsList[] = ['id' => (string)$r['id'], 'name' => (string)$r['name']]; } } catch (Throwable $e) {}
+$caps = ['finance' => $CAN_FINANCE, 'leads' => $CAN_LEADS, 'assign' => $CAN_DECIDE_ALL];
 
 // Open tasks assigned to this person
 $closed = ['published','scheduled','approved','rejected','done','completed','cancelled'];
@@ -193,5 +372,5 @@ echo json_encode([
     'timer' => $timer, 'tracked_today' => $todaySecs,
     'tasks' => $tasks, 'prayers' => $prayers, 'sunrise' => $pt['sunrise'], 'role' => $role,
     'unread' => $unread, 'notifications' => $notifs, 'leads' => $leads, 'attendance' => $attendance,
-    'going_live' => $going, 'prayers_month' => $prayMonth, 'week' => $week, 'finance' => $finance,
+    'going_live' => $going, 'prayers_month' => $prayMonth, 'week' => $week, 'finance' => $finance, 'approvals' => $approvals, 'timeline' => $timeline, 'clients' => $clientsList, 'caps' => $caps,
 ], JSON_UNESCAPED_UNICODE);

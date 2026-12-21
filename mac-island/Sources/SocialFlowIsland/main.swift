@@ -9,6 +9,8 @@ import ServiceManagement
 import Charts
 import Speech
 import AVFoundation
+import UserNotifications
+import UniformTypeIdentifiers
 
 let kServer = "https://socialflow.admepro.com"
 let kKeyDefault = "sf_island_key"
@@ -37,20 +39,36 @@ struct IslandAttendance: Codable { let check_in: String; let check_out: String; 
 struct IslandDay: Codable, Identifiable { var id: String { date }; let date: String; let day: String; let tracked: Int; let prayers: Int; let done: Int }
 struct IslandMoneyDay: Codable, Identifiable { var id: String { date }; let date: String; let amount: Double }
 struct IslandFinance: Codable { let received_month: Double; let received_last_month: Double; let unpaid: Double; let overdue_count: Int; let overdue_amount: Double; let expenses_month: Double; let days: [IslandMoneyDay] }
+struct IslandApproval: Codable, Identifiable { let kind: String; let id: String; let title: String; let detail: String; let note: String }
+struct IslandClient: Codable, Identifiable { let id: String; let name: String }
+struct IslandCaps: Codable { let finance: Bool; let leads: Bool; let assign: Bool }
+struct IslandBlock: Codable { let title: String; let client: String; let start: String; let end: String; let active: Bool }
+struct IslandLaneItem: Codable { let title: String; let time: String; let client: String }
+struct IslandLane: Codable { let name: String; let working: Bool; let items: [IslandLaneItem] }
+struct IslandTimeline: Codable { let blocks: [IslandBlock]; let lanes: [IslandLane] }
+enum AddKind: String, CaseIterable, Identifiable {
+    case task, lead, transaction
+    var id: String { rawValue }
+    var title: String { self == .task ? "Task" : (self == .lead ? "Lead" : "Transaction") }
+    var icon: String { self == .task ? "checklist" : (self == .lead ? "person.crop.circle.badge.plus" : "banknote") }
+}
 struct IslandLive: Codable, Identifiable { var id: String { title + time }; let title: String; let client: String; let time: String }
 struct IslandData: Codable {
     let name: String; let email: String?; let today: String; let timer: IslandTimer?; let tracked_today: Int
     let tasks: [IslandTask]; var prayers: [IslandPrayer]; let sunrise: String
     let unread: Int?; let notifications: [IslandNotif]?; let leads: IslandLeads?; let attendance: IslandAttendance?
-    let going_live: [IslandLive]?; let prayers_month: Int?; let week: [IslandDay]?; let finance: IslandFinance?
+    let going_live: [IslandLive]?; let prayers_month: Int?; let week: [IslandDay]?; let finance: IslandFinance?; let approvals: [IslandApproval]?; let clients: [IslandClient]?; let caps: IslandCaps?; let timeline: IslandTimeline?
 }
 
 enum IslandTab: String, CaseIterable, Identifiable {
-    case home, tasks, prayer, music, focus, pro
+    case home, timeline, tasks, approvals, prayer, music, focus, pro, add
     var id: String { rawValue }
     var label: String {
         switch self {
         case .home: return "Home"
+        case .timeline: return "Timeline"
+        case .approvals: return "Approvals"
+        case .add: return "Quick add"
         case .tasks: return "Tasks"
         case .prayer: return "Prayer"
         case .music: return "Music"
@@ -61,6 +79,9 @@ enum IslandTab: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .home: return "house.fill"
+        case .timeline: return "calendar.day.timeline.left"
+        case .approvals: return "checkmark.seal.fill"
+        case .add: return "plus"
         case .tasks: return "checklist"
         case .prayer: return "moon.stars.fill"
         case .music: return "music.note"
@@ -181,7 +202,7 @@ struct NowPlaying: Equatable { var app = ""; var title = ""; var artist = ""; va
 // MARK: - Widgets (user can turn on/off and reorder)
 
 enum WidgetKind: String, CaseIterable, Codable, Identifiable {
-    case timer, music, prayers, tasks, week, finance, goingLive, notifications, leads, attendance, pro
+    case timer, music, prayers, tasks, week, finance, approvals, timeline, add, goingLive, notifications, leads, attendance, pro
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -191,6 +212,9 @@ enum WidgetKind: String, CaseIterable, Codable, Identifiable {
         case .tasks: return "Today's tasks"
         case .week: return "This week"
         case .finance: return "Finance"
+        case .approvals: return "Approvals"
+        case .timeline: return "Timeline"
+        case .add: return "Quick add"
         case .goingLive: return "Going live today"
         case .notifications: return "Notifications"
         case .leads: return "Leads"
@@ -206,6 +230,9 @@ enum WidgetKind: String, CaseIterable, Codable, Identifiable {
         case .tasks: return "checklist"
         case .week: return "chart.bar.fill"
         case .finance: return "banknote.fill"
+        case .approvals: return "checkmark.seal.fill"
+        case .timeline: return "calendar.day.timeline.left"
+        case .add: return "plus.circle.fill"
         case .goingLive: return "paperplane.fill"
         case .notifications: return "bell.fill"
         case .leads: return "person.crop.circle.badge.plus"
@@ -213,7 +240,7 @@ enum WidgetKind: String, CaseIterable, Codable, Identifiable {
         case .pro: return "sparkles"
         }
     }
-    var wide: Bool { self == .tasks || self == .prayers || self == .pro }
+    var wide: Bool { self == .tasks || self == .prayers || self == .pro || self == .timeline || self == .approvals || self == .add }
     // SocialFlow palette: every widget has its own colour (red stays the brand touch)
     var color: Color {
         switch self {
@@ -223,6 +250,9 @@ enum WidgetKind: String, CaseIterable, Codable, Identifiable {
         case .tasks: return Color(red: 0.26, green: 0.55, blue: 1.00)
         case .week: return Color(red: 1.00, green: 0.66, blue: 0.20)
         case .finance: return Color(red: 0.30, green: 0.85, blue: 0.45)
+        case .approvals: return Color(red: 1.00, green: 0.55, blue: 0.30)
+        case .timeline: return Color(red: 0.45, green: 0.60, blue: 1.00)
+        case .add: return Color(red: 0.85, green: 0.04, blue: 0.17)
         case .goingLive: return Color(red: 1.00, green: 0.42, blue: 0.62)
         case .notifications: return Color(red: 1.00, green: 0.80, blue: 0.25)
         case .leads: return Color(red: 0.22, green: 0.80, blue: 0.95)
@@ -284,6 +314,7 @@ final class IslandModel: ObservableObject {
     // Live alert shown in the notch for a few seconds
     @Published var alert: IslandAlert?
     private var lastUnread = -1
+    private var lastApprovals = -1
     private var alerted = Set<String>()
     // Pro
     @Published var proInput = ""
@@ -320,6 +351,7 @@ final class IslandModel: ObservableObject {
     func isOn(_ k: WidgetKind) -> Bool { widgets.first { $0.kind == k }?.on ?? false }
 
     func start() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
         refresh(); readMusic()
         timers.append(Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() })
         timers.append(Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.refresh() })
@@ -343,7 +375,13 @@ final class IslandModel: ObservableObject {
                 if (resp as? HTTPURLResponse)?.statusCode == 401 { self.error = "Signed out — reconnect from SocialFlow → My account."; return }
                 guard let body = body, let d = try? JSONDecoder().decode(IslandData.self, from: body) else { self.error = "Could not read SocialFlow data."; return }
                 let u = d.unread ?? 0
-                if self.lastUnread >= 0 && u > self.lastUnread, let n = d.notifications?.first { self.show(IslandAlert(icon: "bell.fill", text: n.title, tint: self.accent)) }
+                if self.lastUnread >= 0 && u > self.lastUnread, let n = d.notifications?.first {
+                    self.show(IslandAlert(icon: "bell.fill", text: n.title, tint: self.accent))
+                    self.notify(n.title, n.message)
+                }
+                let ap = d.approvals?.count ?? 0
+                if self.lastApprovals >= 0 && ap > self.lastApprovals, let a = d.approvals?.last { self.notify("Approval needed", "\(a.title) — \(a.detail)") }
+                self.lastApprovals = ap
                 self.lastUnread = u
                 self.data = d; self.error = nil; self.fetchedAt = Date()
             }
@@ -465,6 +503,7 @@ final class IslandModel: ObservableObject {
         Open tasks:
         \(tasks.isEmpty ? "none" : tasks)
         Prayer times today (Cairo): \(prayers).
+        If the user asks you to play music (any language, e.g. "شغل حاجة هادية"), reply briefly and add one last line exactly like: PLAY: <2-4 English search words such as calm piano, Amr Diab, quran Mishary, lofi>.
         """
         let payload: [String: Any] = ["model": "claude-sonnet-5-5", "max_tokens": 700, "system": system, "messages": proHistory]
         guard let req = request("/ai-proxy.php", method: "POST", body: try? JSONSerialization.data(withJSONObject: payload)) else { return }
@@ -479,12 +518,149 @@ final class IslandModel: ObservableObject {
             }
             DispatchQueue.main.async {
                 guard let self = self else { return }
+                var text = text
+                if let r = text.range(of: "PLAY:", options: .backwards) {
+                    let q = text[r.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n").first ?? ""
+                    text = String(text[..<r.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !q.isEmpty { self.playMusic(q) }
+                }
                 self.proBusy = false; self.proReply = text
                 self.proHistory.append(["role": "assistant", "content": text])
                 self.onProReply?(text)
             }
         }.resume()
     }
+
+    // MARK: Actions (approvals, quick add, uploads) — the server checks the role for each one
+    @Published var actionMessage = ""
+    @Published var uploadingTo: String?
+    func action(_ body: [String: Any], done: ((Bool) -> Void)? = nil) {
+        guard let req = request("/island.php", method: "POST", body: try? JSONSerialization.data(withJSONObject: body)) else { return }
+        URLSession.shared.dataTask(with: req) { [weak self] b, resp, _ in
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 500
+            var err = "Something went wrong"
+            if let b = b, let j = try? JSONSerialization.jsonObject(with: b) as? [String: Any], let e = j["error"] as? String { err = e }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.actionMessage = code < 300 ? "" : err
+                if code < 300 { self.refresh() }
+                done?(code < 300)
+            }
+        }.resume()
+    }
+    func decide(_ a: IslandApproval, approve: Bool) {
+        action(["action": "decide_leave", "id": a.id, "decision": approve ? "approve" : "reject"]) { [weak self] ok in
+            if ok { self?.show(IslandAlert(icon: approve ? "checkmark.seal.fill" : "xmark.seal.fill", text: "\(a.title): \(approve ? "approved" : "rejected")", tint: approve ? .green : .red)) }
+        }
+    }
+    func openTask(_ id: String) {
+        if let u = URL(string: kServer + "/?open_post=" + (id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? id)) { NSWorkspace.shared.open(u) }
+    }
+    // Upload dropped files to the task: /storage first, then attach to the task's files
+    func upload(_ urls: [URL], to postId: String, title: String) {
+        uploadingTo = postId
+        let group = DispatchGroup(); var okCount = 0; var lastErr = ""
+        for url in urls {
+            guard let data = try? Data(contentsOf: url), data.count < 300 * 1024 * 1024 else { lastErr = "Could not read \(url.lastPathComponent)"; continue }
+            let safe = url.lastPathComponent.replacingOccurrences(of: "[^A-Za-z0-9._-]", with: "_", options: .regularExpression)
+            let path = "island/\(Int(Date().timeIntervalSince1970 * 1000))_\(safe)"
+            guard var req = request("/storage/object/socialflow-media/\(path)", method: "POST", body: data) else { continue }
+            let ext = url.pathExtension.lowercased()
+            let isImg = ["jpg", "jpeg", "png", "gif", "webp", "heic"].contains(ext), isVid = ["mp4", "mov", "m4v", "webm"].contains(ext)
+            req.setValue(isImg ? "image/\(ext == "jpg" ? "jpeg" : ext)" : (isVid ? "video/\(ext == "mov" ? "quicktime" : ext)" : "application/octet-stream"), forHTTPHeaderField: "Content-Type")
+            req.setValue("true", forHTTPHeaderField: "x-upsert")
+            req.timeoutInterval = 600
+            group.enter()
+            URLSession.shared.dataTask(with: req) { [weak self] b, resp, _ in
+                guard let self = self else { group.leave(); return }
+                if ((resp as? HTTPURLResponse)?.statusCode ?? 500) < 300, let b = b,
+                   let j = try? JSONSerialization.jsonObject(with: b) as? [String: Any], let pub = j["publicUrl"] as? String {
+                    DispatchQueue.main.async {
+                        self.action(["action": "attach", "post_id": postId, "url": pub, "name": url.lastPathComponent, "type": isImg ? "image" : (isVid ? "video" : "file")]) { ok in
+                            if ok { okCount += 1 } else { lastErr = self.actionMessage }
+                            group.leave()
+                        }
+                    }
+                } else { lastErr = "Upload failed for \(url.lastPathComponent)"; group.leave() }
+            }.resume()
+        }
+        group.notify(queue: .main) { [weak self] in
+            self?.uploadingTo = nil
+            if okCount > 0 { self?.show(IslandAlert(icon: "arrow.up.doc.fill", text: "\(okCount) file\(okCount == 1 ? "" : "s") added to \(title)", tint: .green)) }
+            if !lastErr.isEmpty { self?.show(IslandAlert(icon: "exclamationmark.triangle.fill", text: lastErr, tint: .orange)) }
+        }
+    }
+
+    // Quick-add form
+    @Published var addKind: AddKind = .task
+    @Published var fTitle = ""
+    @Published var fClient = ""
+    @Published var fDate = Date()
+    @Published var fCompany = ""
+    @Published var fPhone = ""
+    @Published var fNotes = ""
+    @Published var fAmount = ""
+    @Published var fCategory = ""
+    @Published var fMoneyIn = false
+    func submitAdd() {
+        var body: [String: Any] = [:]
+        switch addKind {
+        case .task:
+            let d = DateFormatter(); d.dateFormat = "yyyy-MM-dd"; let t = DateFormatter(); t.dateFormat = "HH:mm"
+            body = ["action": "add_task", "title": fTitle, "client_id": fClient, "due_date": d.string(from: fDate), "due_time": t.string(from: fDate)]
+        case .lead:
+            body = ["action": "add_lead", "name": fTitle, "company": fCompany, "phone": fPhone, "notes": fNotes]
+        case .transaction:
+            body = ["action": "add_transaction", "type": fMoneyIn ? "in" : "out", "amount": Double(fAmount.replacingOccurrences(of: ",", with: "")) ?? 0, "category": fCategory.isEmpty ? "other" : fCategory, "description": fNotes]
+        }
+        let kind = addKind
+        action(body) { [weak self] ok in
+            guard let self = self, ok else { return }
+            self.show(IslandAlert(icon: "checkmark.circle.fill", text: "\(kind.title) saved to SocialFlow", tint: .green))
+            self.fTitle = ""; self.fCompany = ""; self.fPhone = ""; self.fNotes = ""; self.fAmount = ""; self.fCategory = ""
+        }
+    }
+
+    // Native macOS notifications
+    func notify(_ title: String, _ body: String) {
+        let c = UNMutableNotificationContent(); c.title = title; c.body = body; c.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+    }
+
+    // "Hi Pro, play something calm" → Pro answers with PLAY: <words>; we start it in Music / Spotify
+    func playMusic(_ q: String) {
+        let query = q.replacingOccurrences(of: "\"", with: "")
+        DispatchQueue.global().async {
+            let musicScript = """
+            tell application "Music"
+                set q to "\(query)"
+                set pl to (every user playlist whose name contains q)
+                if (count of pl) > 0 then
+                    play item 1 of pl
+                    return "ok"
+                end if
+                set tr to (every track of library playlist 1 whose name contains q or artist contains q or genre contains q or album contains q)
+                if (count of tr) > 0 then
+                    play item 1 of tr
+                    return "ok"
+                end if
+                return "none"
+            end tell
+            """
+            var err: NSDictionary?
+            let r = NSAppleScript(source: musicScript)?.executeAndReturnError(&err).stringValue ?? "none"
+            if r != "ok" {
+                if !NSRunningApplication.runningApplications(withBundleIdentifier: "com.spotify.client").isEmpty || FileManager.default.fileExists(atPath: "/Applications/Spotify.app") {
+                    let enc = query.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? query
+                    DispatchQueue.main.async { if let u = URL(string: "spotify:search:" + enc) { NSWorkspace.shared.open(u) } }
+                } else {
+                    _ = NSAppleScript(source: "tell application \"Music\" to set shuffle enabled to true\ntell application \"Music\" to play library playlist 1")?.executeAndReturnError(&err)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.readMusic() }
+        }
+    }
+
     func closePro() { pinned = false; proReply = ""; proHistory = []; onCloseVoice?() }
     var onProReply: ((String) -> Void)?
     var onCloseVoice: (() -> Void)?
@@ -636,7 +812,7 @@ struct IslandView: View {
     }
 
     // MARK: Expanded
-    var cardKinds: [WidgetKind] { m.widgets.filter { $0.on && $0.kind != .pro && hasContent($0.kind) }.map { $0.kind } }
+    var cardKinds: [WidgetKind] { m.widgets.filter { $0.on && $0.kind != .pro && $0.kind != .timeline && $0.kind != .add && hasContent($0.kind) }.map { $0.kind } }
 
     var tabs: [IslandTab] {
         IslandTab.allCases.filter { t in
@@ -645,6 +821,8 @@ struct IslandView: View {
             case .prayer: return m.isOn(.prayers)
             case .pro: return m.isOn(.pro)
             case .tasks: return m.isOn(.tasks)
+            case .approvals: return !(m.data?.approvals ?? []).isEmpty
+            case .add: return false
             default: return true
             }
         }
@@ -689,6 +867,12 @@ struct IslandView: View {
             VStack(spacing: 10) { prayersCard; dhikrCard }
         case .music:
             musicCard
+        case .timeline:
+            timelineCard
+        case .approvals:
+            approvalsCard
+        case .add:
+            addCard
         case .focus:
             focusCard
         case .pro:
@@ -878,6 +1062,7 @@ struct IslandView: View {
                 ForEach(Array((due.isEmpty ? all : due).prefix(3))) { t in
                     HStack(spacing: 6) {
                         RoundedRectangle(cornerRadius: 1).fill(t.overdue ? Color.red : WidgetKind.tasks.color).frame(width: 2, height: 14)
+                            .onTapGesture { m.openTask(t.id) }
                             .opacity(t.overdue && Calendar.current.component(.second, from: m.now) % 2 == 0 ? 0.3 : 1)
                             .animation(.easeInOut(duration: 0.8), value: m.now)
                         Text(t.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
@@ -968,9 +1153,172 @@ struct IslandView: View {
                 .chartXAxis { AxisMarks { _ in AxisValueLabel().font(.system(size: 8)).foregroundStyle(Color.white.opacity(0.5)) } }
                 .frame(height: 64)
             }
-        case .pro:
+        case .approvals:
+            let list = m.data?.approvals ?? []
+            miniBox(k, .approvals) {
+                Text("\(list.count) waiting").font(.system(size: 18, weight: .bold, design: .rounded)).foregroundColor(k.color)
+                ForEach(Array(list.prefix(2))) { a in Text("\(a.title) · \(a.detail)").font(.system(size: 10)).lineLimit(1) }
+            }
+        case .pro, .timeline, .add:
             EmptyView()
         }
+    }
+
+
+    // MARK: Approvals
+    var approvalsCard: some View {
+        let list = m.data?.approvals ?? []
+        return Card(kind: .approvals, accent: m.accent, trailing: "\(list.count) waiting") {
+            if list.isEmpty { Text("Nothing waiting for you").font(.system(size: 12)).foregroundColor(.white.opacity(0.6)) }
+            ForEach(list) { a in
+                HStack(spacing: 10) {
+                    Image(systemName: a.kind == "leave" ? "calendar.badge.clock" : "eye.fill").foregroundColor(WidgetKind.approvals.color).frame(width: 18)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(a.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        Text(a.detail + (a.note.isEmpty ? "" : " · " + a.note)).font(.system(size: 10)).foregroundColor(.white.opacity(0.55)).lineLimit(1)
+                    }
+                    Spacer()
+                    if a.kind == "leave" {
+                        Button { m.decide(a, approve: false) } label: {
+                            Text("Reject").font(.system(size: 11, weight: .bold)).padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(Color.red.opacity(0.25)))
+                        }.buttonStyle(.plain)
+                        Button { m.decide(a, approve: true) } label: {
+                            Text("Approve").font(.system(size: 11, weight: .bold)).padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(Color.green.opacity(0.85)))
+                        }.buttonStyle(.plain)
+                    } else {
+                        Button { m.openTask(a.id) } label: {
+                            Text("Review").font(.system(size: 11, weight: .bold)).padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(WidgetKind.approvals.color.opacity(0.8)))
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+            if !m.actionMessage.isEmpty { Text(m.actionMessage).font(.system(size: 10, weight: .semibold)).foregroundColor(.orange) }
+        }
+    }
+
+    // MARK: Timeline (8 AM → 11 PM)
+    func hourX(_ hhmm: String, _ w: CGFloat) -> CGFloat? {
+        let p = hhmm.split(separator: ":"); guard p.count >= 2, let h = Double(p[0]), let mi = Double(p[1]) else { return nil }
+        let v = (h + mi / 60 - 8) / 15
+        return v < 0 || v > 1 ? nil : CGFloat(v) * w
+    }
+    var nowHHMM: String { let f = DateFormatter(); f.dateFormat = "HH:mm"; f.timeZone = TimeZone(identifier: "Africa/Cairo"); return f.string(from: m.now) }
+    var timelineCard: some View {
+        let t = m.data?.timeline
+        return Card(kind: .timeline, accent: m.accent, trailing: "today") {
+            GeometryReader { g in
+                let w = g.size.width
+                ZStack(alignment: .topLeading) {
+                    ForEach(Array(stride(from: 8, through: 23, by: 2)), id: \.self) { h in
+                        Text("\(h % 12 == 0 ? 12 : h % 12)\(h < 12 ? "a" : "p")").font(.system(size: 8)).foregroundColor(.white.opacity(0.4))
+                            .position(x: CGFloat(h - 8) / 15 * w, y: 6)
+                        Rectangle().fill(Color.white.opacity(0.05)).frame(width: 1, height: 78).position(x: CGFloat(h - 8) / 15 * w, y: 52)
+                    }
+                    // tracked work blocks
+                    ForEach(Array((t?.blocks ?? []).enumerated()), id: \.offset) { _, b in
+                        if let x1 = hourX(b.start, w) {
+                            let x2 = hourX(b.end, w) ?? w
+                            RoundedRectangle(cornerRadius: 6).fill(LinearGradient(colors: [WidgetKind.tasks.color, WidgetKind.tasks.color.opacity(0.6)], startPoint: .top, endPoint: .bottom))
+                                .overlay(Text(b.title).font(.system(size: 9, weight: .semibold)).lineLimit(1).padding(.horizontal, 4), alignment: .leading)
+                                .frame(width: max(6, x2 - x1), height: 22).position(x: x1 + max(6, x2 - x1) / 2, y: 30)
+                                .opacity(b.active ? 1 : 0.85)
+                        }
+                    }
+                    // tasks due at a time
+                    ForEach((m.data?.tasks ?? []).filter { $0.today && !$0.due_time.isEmpty }) { task in
+                        if let x = hourX(task.due_time, w) {
+                            VStack(spacing: 1) {
+                                Circle().fill(task.overdue ? Color.red : WidgetKind.week.color).frame(width: 8, height: 8)
+                                Text(task.title).font(.system(size: 8)).lineLimit(1).frame(width: 70)
+                            }.position(x: x, y: 60).onTapGesture { m.openTask(task.id) }
+                        }
+                    }
+                    // prayers
+                    ForEach(m.data?.prayers ?? []) { p in
+                        if let x = hourX(p.time, w) {
+                            Image(systemName: "moon.fill").font(.system(size: 8)).foregroundColor(p.done ? .green : WidgetKind.prayers.color).position(x: x, y: 82)
+                        }
+                    }
+                    // now line
+                    if let x = hourX(nowHHMM, w) {
+                        Rectangle().fill(m.accent).frame(width: 2, height: 80).position(x: x, y: 50)
+                        Circle().fill(m.accent).frame(width: 7, height: 7).position(x: x, y: 10)
+                    }
+                }
+            }.frame(height: 92)
+            // team lanes (admins / account directors)
+            if let lanes = t?.lanes, !lanes.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(lanes.enumerated()), id: \.offset) { _, l in
+                            HStack(spacing: 8) {
+                                Circle().fill(l.working ? Color.green : Color.white.opacity(0.2)).frame(width: 6, height: 6)
+                                Text(l.name.split(separator: " ").first.map(String.init) ?? l.name).font(.system(size: 10, weight: .bold)).frame(width: 70, alignment: .leading)
+                                GeometryReader { g in
+                                    ZStack(alignment: .leading) {
+                                        Capsule().fill(Color.white.opacity(0.05)).frame(height: 14)
+                                        ForEach(Array(l.items.enumerated()), id: \.offset) { _, it in
+                                            if let x = hourX(it.time, g.size.width) {
+                                                Capsule().fill(WidgetKind.tasks.color.opacity(0.8)).frame(width: 34, height: 12).position(x: x, y: 7).help(it.title + (it.client.isEmpty ? "" : " · " + it.client))
+                                            }
+                                        }
+                                    }
+                                }.frame(height: 14)
+                            }
+                        }
+                    }
+                }.frame(maxHeight: 120)
+            }
+        }
+    }
+
+    // MARK: Quick add (task / lead / transaction — by role)
+    var addCard: some View {
+        let caps = m.data?.caps
+        return Card(kind: .add, accent: m.accent) {
+            HStack(spacing: 6) {
+                ForEach(AddKind.allCases.filter { k in k == .task || (k == .lead && caps?.leads == true) || (k == .transaction && caps?.finance == true) }) { k in
+                    Button { m.addKind = k } label: {
+                        Label(k.title, systemImage: k.icon).font(.system(size: 11, weight: .bold)).padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(Capsule().fill(m.addKind == k ? m.accent : Color.white.opacity(0.08)))
+                    }.buttonStyle(.plain)
+                }
+            }
+            Group {
+                switch m.addKind {
+                case .task:
+                    HStack(spacing: 8) {
+                        field("Task title", $m.fTitle).frame(maxWidth: .infinity)
+                        Picker("", selection: $m.fClient) {
+                            Text("No client").tag("")
+                            ForEach(m.data?.clients ?? []) { c in Text(c.name).tag(c.id) }
+                        }.labelsHidden().frame(width: 170)
+                        DatePicker("", selection: $m.fDate).labelsHidden().frame(width: 190)
+                    }
+                case .lead:
+                    HStack(spacing: 8) { field("Name", $m.fTitle); field("Company", $m.fCompany); field("Phone", $m.fPhone); field("Notes", $m.fNotes) }
+                case .transaction:
+                    HStack(spacing: 8) {
+                        Picker("", selection: $m.fMoneyIn) { Text("Money out").tag(false); Text("Money in").tag(true) }.labelsHidden().pickerStyle(.segmented).frame(width: 180)
+                        field("Amount (EGP)", $m.fAmount).frame(width: 130)
+                        field("Category", $m.fCategory).frame(width: 140)
+                        field("Description", $m.fNotes)
+                    }
+                }
+            }
+            HStack {
+                if !m.actionMessage.isEmpty { Text(m.actionMessage).font(.system(size: 11, weight: .semibold)).foregroundColor(.orange) }
+                Spacer()
+                Button { m.submitAdd() } label: {
+                    Text("Save to SocialFlow").font(.system(size: 12, weight: .bold)).padding(.horizontal, 16).padding(.vertical, 7).background(Capsule().fill(m.accent))
+                }.buttonStyle(.plain)
+            }
+        }
+        .onAppear { m.pinned = true }
+    }
+    func field(_ title: String, _ text: Binding<String>) -> some View {
+        TextField(title, text: text).textFieldStyle(.plain).font(.system(size: 12))
+            .padding(.horizontal, 10).padding(.vertical, 7).background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.09)))
     }
 
     var dhikrCard: some View {
@@ -1062,6 +1410,8 @@ struct IslandView: View {
         case .timer: return m.data?.timer != nil
         case .leads: return m.data?.leads != nil
         case .finance: return m.data?.finance != nil
+        case .approvals: return !(m.data?.approvals ?? []).isEmpty
+        case .timeline, .add: return false
         case .attendance: return m.data?.attendance != nil
         case .goingLive: return !(m.data?.going_live ?? []).isEmpty
         case .notifications: return (m.data?.unread ?? 0) > 0
@@ -1093,6 +1443,7 @@ struct IslandView: View {
                 if let d = m.data { Text("Tracked \(hm(d.tracked_today))").font(.system(size: 10, weight: .semibold)).foregroundColor(.white.opacity(0.5)).padding(.trailing, 4) }
                 if let u = m.data?.unread, u > 0 { chip("bell.fill", "\(u)") }
                 if let l = m.data?.leads, l.new > 0 { chip("person.fill.badge.plus", "\(l.new)") }
+                iconButton("plus") { withAnimation(.easeInOut(duration: 0.2)) { m.tab = .add; m.pinned = true } }
                 iconButton("arrow.up.right.square") { NSWorkspace.shared.open(URL(string: kServer)!) }
                 iconButton("gearshape.fill") { NotificationCenter.default.post(name: .openIslandSettings, object: nil) }
             }
@@ -1123,6 +1474,9 @@ struct IslandView: View {
         case .attendance: attendanceCard
         case .week: mini(.week)
         case .finance: mini(.finance)
+        case .approvals: approvalsCard
+        case .timeline: timelineCard
+        case .add: addCard
         case .pro: EmptyView()
         }
     }
@@ -1206,8 +1560,25 @@ struct IslandView: View {
             Spacer()
             Text(when).font(.system(size: 10, weight: .bold)).monospacedDigit().foregroundColor(t.overdue ? .red : .white.opacity(0.6))
         }
+        .padding(.vertical, 2)
+        .background(RoundedRectangle(cornerRadius: 8).fill(m.uploadingTo == t.id ? Color.green.opacity(0.2) : Color.clear))
         .contentShape(Rectangle())
-        .onTapGesture { NSWorkspace.shared.open(URL(string: kServer + "/?page=my_timeline")!) }
+        .onTapGesture { m.openTask(t.id) }
+        .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in dropFiles(providers, t) }
+        .help("Click to open · drop files here to upload them to this task")
+    }
+    func dropFiles(_ providers: [NSItemProvider], _ t: IslandTask) -> Bool {
+        var urls: [URL] = []; let g = DispatchGroup()
+        for pr in providers {
+            g.enter()
+            pr.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                if let d = item as? Data, let u = URL(dataRepresentation: d, relativeTo: nil) { urls.append(u) }
+                else if let u = item as? URL { urls.append(u) }
+                g.leave()
+            }
+        }
+        g.notify(queue: .main) { if !urls.isEmpty { m.upload(urls, to: t.id, title: t.title) } }
+        return true
     }
     var tasksCard: some View {
         let all = m.data?.tasks ?? []

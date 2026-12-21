@@ -58065,6 +58065,7 @@ function App() {
   // Invoice conversion flow
   const [convertQuote, setConvertQuote] = useState(null);
   const [leadQuote, setLeadQuote] = useState(null);   // prefill for a quote started from the Leads center
+
   useEffect(()=>{
     const h=(e)=>{ const {kind,lead,quote}=e.detail||{}; if(!lead) return;
       const who={client_name:lead.company||lead.name||"",client_phone:lead.phone||"",client_email:lead.email||"",doc_meta:JSON.stringify({lead_id:lead.id})};
@@ -59652,6 +59653,13 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
       ce("LeaveCreditEvent",[{team_member_id:m.id, member_name:m.name, credit_type:"vacation_days", amount:-v, month_key:monthKey, work_date:today, reason:"points_prize"}]).catch(()=>{});
     }
   };
+  // ?open_post=<id> (from the Mac island): open that task once the data is loaded, then tidy the URL
+  useEffect(()=>{
+    let id=null; try{ id=new URLSearchParams(window.location.search).get("open_post"); }catch(e){}
+    if(!id || !(data.posts||[]).length) return;
+    const found=(data.posts||[]).find(p=>String(p.id)===id);
+    if(found){ setSelectedPost(found); try{ const u=new URL(window.location.href); u.searchParams.delete("open_post"); window.history.replaceState({},"",u.toString()); }catch(e){} }
+  },[(data.posts||[]).length]);
   pointsBridge.appSettings = appSettings; pointsBridge.leads = data.leads||[]; pointsBridge.team = data.team||[]; pointsBridge.leaves = data.leaveRequests||[]; pointsBridge.prayers = data.prayerLogs||[]; pointsBridge.quotes = data.quotes||[]; pointsBridge.invoices = data.invoices||[]; pointsBridge.onSaveSettings = (x)=>saveAppSettings(x); pointsBridge.currentUser = currentUser;
   clientAssetsBridge.assets = data.assets; clientAssetsBridge.addAsset = addAsset; clientAssetsBridge.clients = data.clients||[];
 
