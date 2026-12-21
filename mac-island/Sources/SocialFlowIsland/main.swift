@@ -2315,13 +2315,6 @@ struct IslandView: View {
 
     var proBar: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if m.proBusy || !m.proReply.isEmpty {
-                ScrollView {
-                    Text(m.proBusy ? "Pro is thinking…" : m.proReply).font(.system(size: 12)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxHeight: 110)
-                .padding(10).background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.06)))
-            }
             if let pf = m.pendingFile {
                 HStack(spacing: 8) {
                     Image(systemName: "doc.badge.arrow.up").foregroundColor(WidgetKind.approvals.color)
