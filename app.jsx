@@ -12897,7 +12897,7 @@ function PrayerReminder({email, logs=[]}){
   return (
     <div style={{position:"fixed",right:16,bottom:"calc(84px + env(safe-area-inset-bottom))",zIndex:9999,width:"min(320px,calc(100vw - 32px))",background:"var(--surface)",border:"1px solid var(--accent)",borderRadius:16,boxShadow:"0 12px 32px rgba(0,0,0,.18)",padding:14}} className="fade-in">
       <div style={{display:"flex",gap:10,alignItems:"flex-start"}}>
-        <span style={{fontSize:22}}>🕌</span>
+        <div style={{width:32,height:32,borderRadius:9,background:"var(--surface2)",border:"1px solid var(--border)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Ico d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" size={16} stroke="var(--accent)"/></div>
         <div style={{flex:1,minWidth:0}}>
           <p style={{fontSize:14,fontWeight:800}}>You haven't marked {en} yet · {ar}</p>
           <p style={{fontSize:12,color:"var(--text3)",marginTop:2}}>{nextEn} starts in <b style={{color:"var(--accent)"}}>{mins} min</b>. Pray {en} before it's missed.</p>
@@ -12942,9 +12942,9 @@ function PrayerTimesCard({email, logs=[]}){
     <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,padding:16,minWidth:0}}>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:12,flexWrap:"wrap"}}>
         <div style={{display:"flex",alignItems:"center",gap:10,minWidth:0}}>
-          <div style={{width:32,height:32,borderRadius:9,background:"var(--surface2)",border:"1px solid var(--border)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:16}}>🕌</div>
+          <div style={{width:32,height:32,borderRadius:9,background:"var(--surface2)",border:"1px solid var(--border)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Ico d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" size={16} stroke="var(--text)"/></div>
           <div><p style={{fontSize:15,fontWeight:800}}>Prayer times</p><p style={{fontSize:11,color:"var(--text3)",display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",marginTop:2}}>
-            <span style={{fontWeight:800,color:"#fff",background:"var(--accent)",borderRadius:999,padding:"2px 9px"}}>⏳ {next[0]} in {lh>0?`${lh}h `:""}{lm}m</span>
+            <span style={{fontWeight:800,color:"#fff",background:"var(--accent)",borderRadius:999,padding:"2px 9px",display:"inline-flex",alignItems:"center",gap:4}}><Ico d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2" size={11} stroke="#fff"/>{next[0]} in {lh>0?`${lh}h `:""}{lm}m</span>
             <span>Cairo · Sunrise {fmt(pt.sunrise)}</span></p></div>
         </div>
         <span style={{fontSize:12,fontWeight:800,color:count===5?"#10b981":"var(--text3)"}}>{count}/5 prayed · +{count} pts</span>
