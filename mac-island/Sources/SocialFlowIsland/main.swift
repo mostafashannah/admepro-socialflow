@@ -422,7 +422,7 @@ final class IslandModel: ObservableObject {
     @Published var proInput = ""
     @Published var proReply = ""
     @Published var proBusy = false
-    private var proHistory: [[String: String]] = []
+    var proHistory: [[String: String]] = []
     private var fetchedAt = Date()
     private var timers: [Timer] = []
 
@@ -607,6 +607,8 @@ final class IslandModel: ObservableObject {
         let q = proInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !proBusy else { return }
         pinned = true; proBusy = true; proReply = ""; proInput = ""
+        lastQuestion = q
+        proMessages.append(["role": "user", "content": q])
         proHistory.append(["role": "user", "content": q])
         if proHistory.count > 12 { proHistory.removeFirst(proHistory.count - 12) }
         let d = data
@@ -657,6 +659,8 @@ final class IslandModel: ObservableObject {
                 }
                 self.proBusy = false; self.proReply = text
                 self.proHistory.append(["role": "assistant", "content": text])
+                self.proMessages.append(["role": "assistant", "content": text])
+                self.saveExchange(self.lastQuestion, text)
                 self.onProReply?(text)
             }
         }.resume()
@@ -988,6 +992,35 @@ final class IslandModel: ObservableObject {
         }
     }
 
+    // Recent Pro chats (the same saved conversations as Pro in SocialFlow)
+    @Published var proChats: [[String: String]] = []
+    @Published var proChatId: String?
+    @Published var proMessages: [[String: String]] = []
+    func loadChats() {
+        actionJSON(["action": "pro_chats"]) { [weak self] _, j in
+            self?.proChats = ((j["chats"] as? [[String: Any]]) ?? []).map { ["id": $0["id"] as? String ?? "", "title": $0["title"] as? String ?? "", "updated": $0["updated"] as? String ?? "", "preview": $0["preview"] as? String ?? ""] }
+        }
+    }
+    func openChat(_ id: String) {
+        proChatId = id; proReply = ""
+        actionJSON(["action": "pro_chat", "id": id]) { [weak self] _, j in
+            guard let self = self else { return }
+            let msgs = ((j["messages"] as? [[String: Any]]) ?? []).map { ["role": $0["role"] as? String ?? "user", "content": $0["content"] as? String ?? ""] }
+            self.proMessages = msgs
+            self.proHistory = msgs.suffix(12).map { ["role": $0["role"] ?? "user", "content": $0["content"] ?? ""] }
+            // the API needs the history to start with the user
+            while let f = self.proHistory.first, f["role"] != "user" { self.proHistory.removeFirst() }
+        }
+    }
+    func newChat() { proChatId = nil; proMessages = []; proHistory = []; proReply = "" }
+    func saveExchange(_ q: String, _ a: String) {
+        var body: [String: Any] = ["action": "pro_save", "messages": [["role": "user", "content": q], ["role": "assistant", "content": a]]]
+        if let id = proChatId { body["id"] = id }
+        actionJSON(body) { [weak self] ok, j in
+            if ok, let id = j["id"] as? String { self?.proChatId = id; self?.loadChats() }
+        }
+    }
+
     func closeAll() {
         pinned = false; pendingFile = nil; actionMessage = ""; proReply = ""; proInput = ""; voiceState = ""
         onCloseVoice?()
@@ -996,6 +1029,7 @@ final class IslandModel: ObservableObject {
     }
     func closePro() { pinned = false; proReply = ""; proHistory = []; onCloseVoice?() }
     var onProReply: ((String) -> Void)?
+    var lastQuestion = ""
     var onCloseVoice: (() -> Void)?
     @Published var voiceOn = UserDefaults.standard.object(forKey: "sf_island_voice") as? Bool ?? true
     @Published var voiceArabic = UserDefaults.standard.bool(forKey: "sf_island_voice_ar")
@@ -1245,7 +1279,7 @@ struct IslandView: View {
         case .focus:
             focusCard
         case .pro:
-            proBar
+            proTab
         }
     }
 
@@ -2227,6 +2261,56 @@ struct IslandView: View {
                 }
             }
         }
+    }
+
+    var proTab: some View {
+        HStack(alignment: .top, spacing: 10) {
+            // recent chats
+            VStack(alignment: .leading, spacing: 6) {
+                Button { m.newChat() } label: {
+                    Label("New chat", systemImage: "square.and.pencil").font(.system(size: 11, weight: .bold)).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10).padding(.vertical, 7).background(RoundedRectangle(cornerRadius: 10).fill(WidgetKind.pro.color.opacity(0.8)))
+                }.buttonStyle(.plain)
+                Text("RECENT CHATS").font(.system(size: 9, weight: .heavy)).foregroundColor(.white.opacity(0.45)).padding(.top, 2)
+                if m.proChats.isEmpty { Text("No chats yet").font(.system(size: 10)).foregroundColor(.white.opacity(0.45)) }
+                ForEach(Array(m.proChats.prefix(8).enumerated()), id: \.offset) { _, c in
+                    Button { m.openChat(c["id"] ?? "") } label: {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(c["title"] ?? "").font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                            Text(c["preview"] ?? "").font(.system(size: 9)).foregroundColor(.white.opacity(0.5)).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(m.proChatId == c["id"] ? Color.white.opacity(0.14) : Color.clear))
+                    }.buttonStyle(.plain)
+                }
+            }
+            .frame(width: 230)
+            // conversation
+            VStack(alignment: .leading, spacing: 8) {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if m.proMessages.isEmpty { Text("Ask Pro anything — or pick a recent chat on the left.").font(.system(size: 12)).foregroundColor(.white.opacity(0.5)) }
+                            ForEach(Array(m.proMessages.enumerated()), id: \.offset) { i, msg in
+                                let mine = msg["role"] == "user"
+                                HStack {
+                                    if mine { Spacer(minLength: 60) }
+                                    Text(msg["content"] ?? "").font(.system(size: 12)).textSelection(.enabled)
+                                        .padding(.horizontal, 10).padding(.vertical, 7)
+                                        .background(RoundedRectangle(cornerRadius: 12).fill(mine ? WidgetKind.pro.color.opacity(0.55) : Color.white.opacity(0.08)))
+                                    if !mine { Spacer(minLength: 60) }
+                                }.id(i)
+                            }
+                            if m.proBusy { Text("Pro is thinking…").font(.system(size: 11)).foregroundColor(.white.opacity(0.5)).id(-1) }
+                        }
+                    }
+                    .frame(height: 230)   // fixed height: a scroll view inside the self-sizing island needs one
+                    .onChange(of: m.proMessages.count) { n in withAnimation { proxy.scrollTo(n - 1, anchor: .bottom) } }
+                }
+                proBar
+            }
+        }
+        .onAppear { m.loadChats() }
     }
 
     var proBar: some View {

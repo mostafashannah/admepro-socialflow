@@ -139,6 +139,46 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         sf_out(200, ['results' => $res]);
     }
 
+    // Pro chats — the same saved conversations as Pro in SocialFlow (your own only)
+    $txt = function ($c) { if (is_string($c)) return $c; if (is_array($c)) { $o = ''; foreach ($c as $p) if (is_array($p) && ($p['type'] ?? '') === 'text') $o .= ($p['text'] ?? ''); return $o; } return ''; };
+    if ($act === 'pro_chats') {
+        $st = $pdo->prepare("SELECT id, title, updated_at, messages FROM pro_chat_sessions WHERE user_email = ? ORDER BY updated_at DESC LIMIT 15"); $st->execute([$email]); $out = [];
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $msgs = json_decode((string)$r['messages'], true) ?: []; $last = '';
+            for ($i = count($msgs) - 1; $i >= 0 && $last === ''; $i--) $last = trim($txt($msgs[$i]['content'] ?? ''));
+            $out[] = ['id' => (string)$r['id'], 'title' => (string)($r['title'] ?: 'Conversation'), 'updated' => substr((string)$r['updated_at'], 0, 16), 'preview' => mb_substr(preg_replace('/\s+/', ' ', $last), 0, 90)];
+        }
+        sf_out(200, ['chats' => $out]);
+    }
+    if ($act === 'pro_chat') {
+        $st = $pdo->prepare("SELECT messages FROM pro_chat_sessions WHERE id = ? AND user_email = ?"); $st->execute([(string)($in['id'] ?? ''), $email]); $raw = $st->fetchColumn();
+        if ($raw === false) sf_out(404, ['error' => 'Chat not found']);
+        $out = [];
+        foreach ((json_decode((string)$raw, true) ?: []) as $m) {
+            $role = ($m['role'] ?? '') === 'assistant' ? 'assistant' : (($m['role'] ?? '') === 'user' ? 'user' : '');
+            $t = trim($txt($m['content'] ?? '')); if ($role === '' || $t === '' || str_starts_with($t, '[{') ) continue;
+            $out[] = ['role' => $role, 'content' => mb_substr($t, 0, 4000)];
+        }
+        sf_out(200, ['messages' => array_slice($out, -30)]);
+    }
+    // Append the island's question + answer to a chat (or start a new one) so it also shows in SocialFlow
+    if ($act === 'pro_save') {
+        $add = []; foreach ((array)($in['messages'] ?? []) as $m) { $r = ($m['role'] ?? '') === 'assistant' ? 'assistant' : 'user'; $c = (string)($m['content'] ?? ''); if ($c !== '') $add[] = ['role' => $r, 'content' => $c, 'via' => 'mac_island']; }
+        if (!$add) sf_out(400, ['error' => 'Nothing to save']);
+        $id = (string)($in['id'] ?? '');
+        if ($id !== '') {
+            $st = $pdo->prepare("SELECT messages FROM pro_chat_sessions WHERE id = ? AND user_email = ?"); $st->execute([$id, $email]); $raw = $st->fetchColumn();
+            if ($raw !== false) {
+                $all = array_merge(json_decode((string)$raw, true) ?: [], $add);
+                $pdo->prepare("UPDATE pro_chat_sessions SET messages = ?, updated_at = ? WHERE id = ?")->execute([json_encode($all, JSON_UNESCAPED_UNICODE), gmdate('Y-m-d H:i:s'), $id]);
+                sf_out(200, ['ok' => true, 'id' => $id]);
+            }
+        }
+        $id = sf_uuid(); $title = mb_substr(trim((string)($add[0]['content'] ?? 'Mac island chat')), 0, 60);
+        $pdo->prepare("INSERT INTO pro_chat_sessions (id, user_email, client_id, title, messages, shared_with, is_shared_copy) VALUES (?, ?, '', ?, ?, '[]', 0)")->execute([$id, $email, $title, json_encode($add, JSON_UNESCAPED_UNICODE)]);
+        sf_out(200, ['ok' => true, 'id' => $id]);
+    }
+
     // Find a task by (part of) its name, with its files — for Pro's upload / download commands
     if ($act === 'find_task') {
         $q = trim((string)($in['q'] ?? '')); if ($q === '') sf_out(400, ['error' => 'Say which task']);
