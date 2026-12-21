@@ -362,6 +362,27 @@ if (in_array($role, ['admin', 'accountant'], true)) {
             'days' => [],
         ];
         for ($i = 13; $i >= 0; $i--) { $d = date('Y-m-d', strtotime($today . " -$i days")); $finance['days'][] = ['date' => $d, 'amount' => $inBetween($d, $d)]; }
+        // Details for the Finance tab
+        $q = function ($sql, $args = []) use ($pdo) { try { $st = $pdo->prepare($sql); $st->execute($args); return $st->fetchAll(PDO::FETCH_ASSOC); } catch (Throwable $e) { return []; } };
+        $finance['months'] = [];
+        for ($i = 5; $i >= 0; $i--) { $f = date('Y-m-01', strtotime($mFrom . " -$i months")); $t = date('Y-m-t', strtotime($f)); if ($t > $today) $t = $today;
+            $finance['months'][] = ['month' => date('M', strtotime($f)), 'in' => $inBetween($f, $t), 'out' => $outBetween($f, $t)]; }
+        $finance['in_split'] = [
+            ['label' => 'Invoices', 'amount' => $one("SELECT COALESCE(SUM(amount),0) FROM payments WHERE LEFT(payment_date,10) BETWEEN ? AND ?", [$mFrom, $today])],
+            ['label' => 'Subscriptions', 'amount' => $one("SELECT COALESCE(SUM(amount),0) FROM subscription_payments WHERE LEFT(payment_date,10) BETWEEN ? AND ?", [$mFrom, $today])],
+            ['label' => 'Other income', 'amount' => $one("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE COALESCE(type,'out') = 'in' AND LEFT(date,10) BETWEEN ? AND ?", [$mFrom, $today])],
+        ];
+        $finance['out_by_category'] = array_map(function ($r) { return ['label' => ucwords(str_replace('_', ' ', (string)($r['c'] ?: 'other'))), 'amount' => (float)$r['a']]; },
+            $q("SELECT category c, SUM(amount) a FROM expenses WHERE COALESCE(type,'out') = 'out' AND (outstanding_kind IS NULL OR outstanding_kind = '') AND LEFT(date,10) BETWEEN ? AND ? GROUP BY category ORDER BY a DESC LIMIT 6", [$mFrom, $today]));
+        $finance['overdue'] = array_map(function ($r) use ($today) { return ['client' => (string)$r['client_name'], 'number' => (string)$r['invoice_number'], 'amount' => (float)$r['b'], 'days' => max(0, (int)((strtotime($today) - strtotime(substr((string)$r['due_date'], 0, 10))) / 86400))]; },
+            $q("SELECT client_name, invoice_number, due_date, $balance b $unpaidSql AND $balance > 0 AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < ? ORDER BY due_date ASC LIMIT 6", [$today]));
+        $finance['subs_due'] = array_map(function ($r) { return ['client' => (string)($r['client_name'] ?? ''), 'service' => (string)($r['service_name'] ?? ''), 'amount' => (float)$r['amount'], 'date' => substr((string)$r['next_payment_date'], 0, 10)]; },
+            $q("SELECT client_name, service_name, amount, next_payment_date FROM subscriptions WHERE status = 'active' AND next_payment_date BETWEEN ? AND ? ORDER BY next_payment_date LIMIT 6", [$today, date('Y-m-d', strtotime($today . ' +7 days'))]));
+        $recent = [];
+        foreach ($q("SELECT p.amount, p.payment_date d, i.client_name FROM payments p LEFT JOIN invoices i ON i.invoice_number = p.invoice_number ORDER BY p.payment_date DESC LIMIT 6") as $r) $recent[] = ['in' => true, 'label' => 'Payment · ' . ($r['client_name'] ?: 'invoice'), 'amount' => (float)$r['amount'], 'date' => substr((string)$r['d'], 0, 10)];
+        foreach ($q("SELECT type, amount, date d, description, category FROM expenses WHERE (outstanding_kind IS NULL OR outstanding_kind = '') ORDER BY date DESC LIMIT 6") as $r) $recent[] = ['in' => ($r['type'] ?? 'out') === 'in', 'label' => (string)($r['description'] ?: ucwords(str_replace('_', ' ', (string)$r['category']))), 'amount' => (float)$r['amount'], 'date' => substr((string)$r['d'], 0, 10)];
+        usort($recent, function ($a, $b) { return strcmp($b['date'], $a['date']); });
+        $finance['recent'] = array_slice($recent, 0, 8);
     } catch (Throwable $e) { $finance = null; }
 }
 

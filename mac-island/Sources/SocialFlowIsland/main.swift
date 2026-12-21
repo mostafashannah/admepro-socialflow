@@ -39,7 +39,13 @@ struct IslandLeads: Codable { let new: Int; let today: Int; let scope: String }
 struct IslandAttendance: Codable { let check_in: String; let check_out: String; let status: String }
 struct IslandDay: Codable, Identifiable { var id: String { date }; let date: String; let day: String; let tracked: Int; let prayers: Int; let done: Int }
 struct IslandMoneyDay: Codable, Identifiable { var id: String { date }; let date: String; let amount: Double }
-struct IslandFinance: Codable { let received_month: Double; let received_last_month: Double; let unpaid: Double; let overdue_count: Int; let overdue_amount: Double; let expenses_month: Double; let days: [IslandMoneyDay] }
+struct FinLabelAmount: Codable { let label: String; let amount: Double }
+struct FinMonth: Codable { let month: String; let `in`: Double; let out: Double }
+struct FinOverdue: Codable { let client: String; let number: String; let amount: Double; let days: Int }
+struct FinSub: Codable { let client: String; let service: String; let amount: Double; let date: String }
+struct FinTx: Codable { let `in`: Bool; let label: String; let amount: Double; let date: String }
+struct IslandFinance: Codable { let received_month: Double; let received_last_month: Double; let unpaid: Double; let overdue_count: Int; let overdue_amount: Double; let expenses_month: Double; let days: [IslandMoneyDay]
+    let months: [FinMonth]?; let in_split: [FinLabelAmount]?; let out_by_category: [FinLabelAmount]?; let overdue: [FinOverdue]?; let subs_due: [FinSub]?; let recent: [FinTx]? }
 struct IslandApproval: Codable, Identifiable { let kind: String; let id: String; let title: String; let detail: String; let note: String }
 struct IslandClient: Codable, Identifiable { let id: String; let name: String }
 struct IslandCaps: Codable { let finance: Bool; let leads: Bool; let assign: Bool }
@@ -62,12 +68,13 @@ struct IslandData: Codable {
 }
 
 enum IslandTab: String, CaseIterable, Identifiable {
-    case home, timeline, tasks, approvals, prayer, music, focus, pro, add
+    case home, timeline, tasks, finance, approvals, prayer, music, focus, pro, add
     var id: String { rawValue }
     var label: String {
         switch self {
         case .home: return "Home"
         case .timeline: return "Timeline"
+        case .finance: return "Finance"
         case .approvals: return "Approvals"
         case .add: return "Quick add"
         case .tasks: return "Tasks"
@@ -81,6 +88,7 @@ enum IslandTab: String, CaseIterable, Identifiable {
         switch self {
         case .home: return "house.fill"
         case .timeline: return "calendar.day.timeline.left"
+        case .finance: return "banknote.fill"
         case .approvals: return "checkmark.seal.fill"
         case .add: return "plus"
         case .tasks: return "checklist"
@@ -979,6 +987,7 @@ struct IslandView: View {
             case .pro: return m.isOn(.pro)
             case .tasks: return m.isOn(.tasks)
             case .approvals: return !(m.data?.approvals ?? []).isEmpty
+            case .finance: return m.data?.finance != nil
             case .add: return false
             default: return true
             }
@@ -1026,6 +1035,8 @@ struct IslandView: View {
             musicCard
         case .timeline:
             timelineCard
+        case .finance:
+            financeTab
         case .approvals:
             approvalsCard
         case .add:
@@ -1275,7 +1286,7 @@ struct IslandView: View {
         case .finance:
             let f = m.data?.finance
             let up = (f?.received_last_month ?? 0) > 0 ? ((f?.received_month ?? 0) / (f?.received_last_month ?? 1) - 1) * 100 : 0
-            miniBox(k, .home) {
+            miniBox(k, .finance) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(money((f?.received_month ?? 0) * Double(m.grow))).font(.system(size: 17, weight: .bold, design: .rounded)).monospacedDigit()
                     Text("received").font(.system(size: 9)).foregroundColor(.white.opacity(0.5))
@@ -1325,6 +1336,98 @@ struct IslandView: View {
 
 
     // MARK: Approvals
+
+    // MARK: Finance tab (admins / accountants — the server only sends it to them)
+    func finRow(_ label: String, _ amount: Double, _ color: Color, _ max: Double) -> some View {
+        HStack(spacing: 8) {
+            Text(label).font(.system(size: 10, weight: .semibold)).lineLimit(1).frame(width: 110, alignment: .leading)
+            GeometryReader { g in
+                Capsule().fill(color.opacity(0.85)).frame(width: max > 0 ? g.size.width * CGFloat(amount / max) * m.grow : 0, height: 8).frame(maxHeight: .infinity, alignment: .center)
+            }.frame(height: 10)
+            Text(money(amount)).font(.system(size: 10, weight: .bold)).monospacedDigit().frame(width: 52, alignment: .trailing)
+        }
+    }
+    var financeTab: some View {
+        let f = m.data?.finance
+        let inM = f?.received_month ?? 0, outM = f?.expenses_month ?? 0, net = inM - outM
+        let last = f?.received_last_month ?? 0
+        let ch = last > 0 ? (inM / last - 1) * 100 : 0
+        return VStack(spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                // headline numbers
+                Card(kind: .finance, accent: m.accent, trailing: "this month") {
+                    HStack(spacing: 18) {
+                        VStack(alignment: .leading, spacing: 2) { Text("Money in").font(.system(size: 9)).foregroundColor(.white.opacity(0.5)); Text(money(inM * Double(m.grow))).font(.system(size: 22, weight: .bold, design: .rounded)).foregroundColor(.green) }
+                        VStack(alignment: .leading, spacing: 2) { Text("Money out").font(.system(size: 9)).foregroundColor(.white.opacity(0.5)); Text(money(outM * Double(m.grow))).font(.system(size: 22, weight: .bold, design: .rounded)).foregroundColor(.red.opacity(0.9)) }
+                        VStack(alignment: .leading, spacing: 2) { Text("Net").font(.system(size: 9)).foregroundColor(.white.opacity(0.5)); Text(money(net * Double(m.grow))).font(.system(size: 22, weight: .bold, design: .rounded)) }
+                    }
+                    HStack(spacing: 10) {
+                        if ch != 0 { Text("\(ch > 0 ? "▲" : "▼") \(Int(abs(ch)))% vs last month").font(.system(size: 10, weight: .bold)).foregroundColor(ch > 0 ? .green : .red) }
+                        Text("Unpaid \(money(f?.unpaid ?? 0))").font(.system(size: 10, weight: .semibold)).foregroundColor(.white.opacity(0.6))
+                        if (f?.overdue_count ?? 0) > 0 { Text("\(f?.overdue_count ?? 0) overdue · \(money(f?.overdue_amount ?? 0))").font(.system(size: 10, weight: .bold)).foregroundColor(.red) }
+                    }
+                    let split = f?.in_split ?? []
+                    let mx = split.map { $0.amount }.max() ?? 0
+                    ForEach(Array(split.enumerated()), id: \.offset) { _, r in finRow(r.label, r.amount, .green, mx) }
+                }
+                // 6-month in/out chart
+                Card(kind: .week, accent: m.accent, trailing: "6 months") {
+                    Chart {
+                        ForEach(Array((f?.months ?? []).enumerated()), id: \.offset) { _, mo in
+                            BarMark(x: .value("Month", mo.month), y: .value("EGP", mo.in * Double(m.grow))).foregroundStyle(by: .value("Type", "In")).position(by: .value("Type", "In")).cornerRadius(3)
+                            BarMark(x: .value("Month", mo.month), y: .value("EGP", mo.out * Double(m.grow))).foregroundStyle(by: .value("Type", "Out")).position(by: .value("Type", "Out")).cornerRadius(3)
+                        }
+                    }
+                    .chartForegroundStyleScale(["In": Color.green, "Out": Color.red.opacity(0.8)])
+                    .chartYAxis { AxisMarks { v in AxisValueLabel { if let d = v.as(Double.self) { Text(money(d)).font(.system(size: 8)) } } } }
+                    .chartLegend(position: .top, alignment: .trailing)
+                    .frame(height: 130)
+                }
+                // where the money went
+                Card(kind: .finance, accent: m.accent, trailing: "spent by category") {
+                    let cats = f?.out_by_category ?? []
+                    let mx = cats.map { $0.amount }.max() ?? 0
+                    if cats.isEmpty { Text("No spending this month").font(.system(size: 11)).foregroundColor(.white.opacity(0.6)) }
+                    ForEach(Array(cats.enumerated()), id: \.offset) { _, r in finRow(r.label, r.amount, .orange, mx) }
+                }
+            }
+            HStack(alignment: .top, spacing: 10) {
+                Card(kind: .approvals, accent: m.accent, trailing: "overdue invoices") {
+                    let od = f?.overdue ?? []
+                    if od.isEmpty { Text("Nothing overdue 🎉").font(.system(size: 11)).foregroundColor(.white.opacity(0.6)) }
+                    ForEach(Array(od.enumerated()), id: \.offset) { _, o in
+                        HStack { Text(o.client.isEmpty ? o.number : o.client).font(.system(size: 11, weight: .semibold)).lineLimit(1); Spacer()
+                            Text("\(o.days)d late").font(.system(size: 9, weight: .bold)).foregroundColor(.red); Text(money(o.amount)).font(.system(size: 11, weight: .bold)).monospacedDigit() }
+                    }
+                }
+                Card(kind: .goingLive, accent: m.accent, trailing: "subscriptions due · 7 days") {
+                    let sd = f?.subs_due ?? []
+                    if sd.isEmpty { Text("No renewals this week").font(.system(size: 11)).foregroundColor(.white.opacity(0.6)) }
+                    ForEach(Array(sd.enumerated()), id: \.offset) { _, x in
+                        HStack { Text(x.client).font(.system(size: 11, weight: .semibold)).lineLimit(1); Text(x.service).font(.system(size: 9)).foregroundColor(.white.opacity(0.5)).lineLimit(1); Spacer()
+                            Text(String(x.date.suffix(5))).font(.system(size: 9)).foregroundColor(.white.opacity(0.6)); Text(money(x.amount)).font(.system(size: 11, weight: .bold)).monospacedDigit() }
+                    }
+                }
+                Card(kind: .finance, accent: m.accent, trailing: "latest") {
+                    ForEach(Array((f?.recent ?? []).enumerated()), id: \.offset) { _, r in
+                        HStack(spacing: 6) {
+                            Image(systemName: r.in ? "arrow.down.left.circle.fill" : "arrow.up.right.circle.fill").font(.system(size: 11)).foregroundColor(r.in ? .green : .red)
+                            Text(r.label).font(.system(size: 10, weight: .semibold)).lineLimit(1); Spacer()
+                            Text(String(r.date.suffix(5))).font(.system(size: 9)).foregroundColor(.white.opacity(0.5))
+                            Text((r.in ? "+" : "−") + money(r.amount)).font(.system(size: 10, weight: .bold)).monospacedDigit().foregroundColor(r.in ? .green : .white)
+                        }
+                    }
+                }
+            }
+            HStack {
+                Spacer()
+                Button { NSWorkspace.shared.open(URL(string: kServer + "/?page=finance")!) } label: {
+                    Label("Open Finance in SocialFlow", systemImage: "arrow.up.right.square").font(.system(size: 11, weight: .bold)).padding(.horizontal, 12).padding(.vertical, 6).background(Capsule().fill(Color.white.opacity(0.1)))
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+
     var approvalsCard: some View {
         let list = m.data?.approvals ?? []
         return Card(kind: .approvals, accent: m.accent, trailing: "\(list.count) waiting") {
