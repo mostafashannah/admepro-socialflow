@@ -12891,14 +12891,18 @@ function PrayerReminder({email, logs=[]}){
   const [now,setNow]=useState(new Date());
   const [hide,setHide]=useState({});
   const [saved,setSaved]=useState({});
+  const [fresh,setFresh]=useState([]); // today's rows re-read from the server (ticks made on another tab, the Mac island or a phone)
   useEffect(()=>{const t=setInterval(()=>setNow(new Date()),30000);return ()=>clearInterval(t);},[]);
+  const _lc=String(email||"").toLowerCase();
+  useEffect(()=>{ if(!email) return; let dead=false; const load=()=>{ try{ Promise.resolve(qe("PrayerLog",{user_email:email},"-prayer_date",20)).then(r=>{ if(!dead) setFresh(Array.isArray(r)?r:(r?.entities||[])); }).catch(()=>{}); }catch(_){} };
+    load(); const t=setInterval(load,5*60000); return ()=>{dead=true;clearInterval(t);}; },[email]);
   if(!email) return null;
   const cairo=new Date(now.toLocaleString("en-US",{timeZone:"Africa/Cairo"}));
   const day=`${cairo.getFullYear()}-${String(cairo.getMonth()+1).padStart(2,"0")}-${String(cairo.getDate()).padStart(2,"0")}`;
   const pt=sfPrayerTimes(cairo); const nowH=cairo.getHours()+cairo.getMinutes()/60;
   const seq=[["fajr","Fajr","الفجر","dhuhr","Dhuhr"],["dhuhr","Dhuhr","الظهر","asr","Asr"],["asr","Asr","العصر","maghrib","Maghrib"],["maghrib","Maghrib","المغرب","isha","Isha"]];
-  const all=[...(logs||[]),...(pointsBridge.prayers||[])];
-  const isDone=k=>saved[k]||all.some(r=>r.user_email===email&&String(r.prayer_date||"").slice(0,10)===day&&r.prayer===k);
+  const all=[...(logs||[]),...(pointsBridge.prayers||[]),...fresh];
+  const isDone=k=>saved[k]||all.some(r=>String(r.user_email||"").toLowerCase()===_lc&&String(r.prayer_date||"").slice(0,10)===day&&r.prayer===k);
   const hit=seq.find(([k,,,n])=>{const left=pt[n]-nowH; return nowH>=pt[k] && left>0 && left<=0.25 && !isDone(k) && !hide[day+k];});
   if(!hit) return null;
   const [k,en,ar,,nextEn]=hit; const mins=Math.max(1,Math.round((pt[hit[3]]-nowH)*60));
