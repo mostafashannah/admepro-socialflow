@@ -10,5 +10,8 @@ rm -rf "/Applications/SocialFlow Island.app"
 ditto -x -k "$TMP/island.zip" /Applications
 xattr -dr com.apple.quarantine "/Applications/SocialFlow Island.app" 2>/dev/null || true
 rm -rf "$TMP"
+# refresh macOS's cached icon so notifications show the SocialFlow logo
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/SocialFlow Island.app" 2>/dev/null || true
+killall NotificationCenter 2>/dev/null || true
 open "/Applications/SocialFlow Island.app"
 echo "Done! Now go back to SocialFlow and click 'Connect this Mac'."

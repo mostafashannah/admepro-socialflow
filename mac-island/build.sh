@@ -21,7 +21,10 @@ if [ -f ../icon-1024.png ]; then
     sips -z $sz $sz ../icon-1024.png --out "$ICON/icon_${sz}x${sz}.png" >/dev/null 2>&1
     sips -z $((sz*2)) $((sz*2)) ../icon-1024.png --out "$ICON/icon_${sz}x${sz}@2x.png" >/dev/null 2>&1
   done
-  iconutil -c icns "$ICON" -o "$APP/Contents/Resources/AppIcon.icns" 2>/dev/null || true
+  iconutil -c icns "$ICON" -o "$APP/Contents/Resources/AppIcon.icns" || echo "⚠️  App icon could not be made (iconutil) — the app will work but show a blank icon"
+  sips -z 256 256 ../icon-1024.png --out "$APP/Contents/Resources/sf-logo.png" >/dev/null 2>&1 || true
+else
+  echo "⚠️  ../icon-1024.png not found — build from inside the admepro-socialflow folder to get the SocialFlow icon"
 fi
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

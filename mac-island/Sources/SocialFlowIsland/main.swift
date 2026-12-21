@@ -958,6 +958,11 @@ final class IslandModel: ObservableObject {
     // Native macOS notifications
     func notify(_ title: String, _ body: String) {
         let c = UNMutableNotificationContent(); c.title = title; c.body = body; c.sound = .default
+        // SocialFlow logo as the notification picture (the system moves the file, so hand it a copy)
+        if let logo = Bundle.main.url(forResource: "sf-logo", withExtension: "png") {
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("sf-logo-\(UUID().uuidString).png")
+            if (try? FileManager.default.copyItem(at: logo, to: tmp)) != nil, let att = try? UNNotificationAttachment(identifier: "logo", url: tmp) { c.attachments = [att] }
+        }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
     }
 
