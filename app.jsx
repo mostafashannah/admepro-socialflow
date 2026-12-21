@@ -47763,7 +47763,7 @@ function PointsLeaderboard({team, cfg, data, month, setMonth, canAdjust, onSaveS
               <span style={{width:26,height:26,borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",fontWeight:900,fontSize:12,flexShrink:0,background:i===0?"#f59e0b22":i===1?"#94a3b822":i===2?"#b4530922":"var(--surface2)",color:i===0?"#f59e0b":i===1?"#94a3b8":i===2?"#b45309":"var(--text3)"}}>{i<3?<Ico d={Icons.trophy} size={13} stroke="currentColor"/>:i+1}</span>
               <div style={{flex:1,minWidth:0}}>
                 <p style={{fontSize:13,fontWeight:700,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{m.name}</p>
-                <p style={{fontSize:11,color:"var(--text3)"}}>{roleLabel(m.role)} · {r.lines.length} entr{r.lines.length===1?"y":"ies"}</p>
+                <p style={{fontSize:11,color:"var(--text3)"}}>{roleLabel(m.role)} · {r.lines.length} entr{r.lines.length===1?"y":"ies"}{(()=>{ const pr=(pointsBridge.prayers||[]).filter(x=>x.user_email===m.email); const mon=pr.filter(x=>String(x.prayer_date||"").slice(0,7)===month).length; const td=new Date().toLocaleDateString("en-CA",{timeZone:"Africa/Cairo"}); const tdN=pr.filter(x=>String(x.prayer_date||"").slice(0,10)===td).length; return <span> · <b style={{color:"#10b981"}}>{mon} prayer{mon===1?"":"s"}</b> this month · today {tdN}/5</span>; })()}</p>
               </div>
               <span style={{fontSize:18,fontWeight:900,color:r.total>=0?"#10b981":"#ef4444"}}>{r.total}</span>
             </div>
