@@ -1,6 +1,7 @@
 <?php
 // Data for the SocialFlow Mac notch island (mac-island/). GET with header X-SF-Session: <token>.
 // Returns the signed-in team member's running timer, open tasks for today, next tasks, and Cairo prayer times.
+require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/auth-lib.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
