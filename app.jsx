@@ -12876,26 +12876,44 @@ function sfPrayerTimes(date){
   Object.keys(r).forEach(k=>{out[k]=fix(r[k]+off-lng/15+(adj[k]||0));});
   return out;
 }
-function PrayerTimesCard(){
+function PrayerTimesCard({userKey="me"}){
   const [now,setNow]=useState(new Date());
   useEffect(()=>{const t=setInterval(()=>setNow(new Date()),30000);return ()=>clearInterval(t);},[]);
   const cairo=new Date(now.toLocaleString("en-US",{timeZone:"Africa/Cairo"}));
+  const day=`${cairo.getFullYear()}-${String(cairo.getMonth()+1).padStart(2,"0")}-${String(cairo.getDate()).padStart(2,"0")}`;
+  const store="sf_prayed_"+userKey+"_"+day;
+  const [done,setDone]=useState({});
+  useEffect(()=>{try{setDone(JSON.parse(localStorage.getItem(store)||"{}"));}catch(e){setDone({});}},[store]);
+  const toggle=(k)=>setDone(d=>{const n={...d,[k]:!d[k]};try{localStorage.setItem(store,JSON.stringify(n));}catch(e){}return n;});
   const pt=sfPrayerTimes(cairo);
-  const list=[["Fajr","الفجر","fajr"],["Sunrise","الشروق","sunrise"],["Dhuhr","الظهر","dhuhr"],["Asr","العصر","asr"],["Maghrib","المغرب","maghrib"],["Isha","العشاء","isha"]];
+  const list=[["Fajr","الفجر","fajr"],["Dhuhr","الظهر","dhuhr"],["Asr","العصر","asr"],["Maghrib","المغرب","maghrib"],["Isha","العشاء","isha"]];
   const nowH=cairo.getHours()+cairo.getMinutes()/60;
   const fmt=(h)=>{const m=Math.round(h*60)%1440;let hh=Math.floor(m/60),mm=m%60;const ap=hh>=12?"PM":"AM";hh=hh%12||12;return `${hh}:${String(mm).padStart(2,"0")} ${ap}`;};
-  const prayers=list.filter(x=>x[2]!=="sunrise");
-  const next=prayers.find(x=>pt[x[2]]>nowH)||prayers[0];
+  const next=list.find(x=>pt[x[2]]>nowH)||list[0];
   let left=pt[next[2]]-nowH; if(left<0) left+=24;
   const lh=Math.floor(left), lm=Math.round((left-lh)*60);
+  const count=list.filter(x=>done[x[2]]).length;
   return (
-    <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",fontSize:11,color:"var(--text3)"}}>
-      <span style={{fontWeight:700,color:"var(--text2)"}}>🕌 Prayer</span>
-      {list.map(([en,ar,k])=>{const isNext=k===next[2];return (
-        <span key={k} title={ar} style={{padding:"2px 8px",borderRadius:999,border:`1px solid ${isNext?"var(--accent)":"var(--border)"}`,color:isNext?"var(--accent)":"inherit",fontWeight:isNext?700:500,opacity:k==="sunrise"?.6:1,whiteSpace:"nowrap"}}>
-          {en} {fmt(pt[k]).replace(" ","\u00a0")}
-        </span>);})}
-      <span style={{whiteSpace:"nowrap"}}>· {next[0]} in {lh>0?`${lh}h `:""}{lm}m</span>
+    <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,padding:16,minWidth:0}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:12,flexWrap:"wrap"}}>
+        <div style={{display:"flex",alignItems:"center",gap:10,minWidth:0}}>
+          <div style={{width:32,height:32,borderRadius:9,background:"var(--surface2)",border:"1px solid var(--border)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:16}}>🕌</div>
+          <div><p style={{fontSize:15,fontWeight:800}}>Prayer times</p><p style={{fontSize:11,color:"var(--text3)"}}>Cairo · {next[0]} in {lh>0?`${lh}h `:""}{lm}m · Sunrise {fmt(pt.sunrise)}</p></div>
+        </div>
+        <span style={{fontSize:12,fontWeight:800,color:count===5?"#10b981":"var(--text3)"}}>{count}/5 prayed</span>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(5,minmax(0,1fr))",gap:6}}>
+        {list.map(([en,ar,k])=>{const isNext=k===next[2], ok=!!done[k], past=pt[k]<=nowH;return (
+          <button key={k} onClick={()=>toggle(k)} title={ok?"Tap to undo":"Tap when you have prayed"}
+            style={{cursor:"pointer",textAlign:"center",padding:"8px 2px",borderRadius:12,minWidth:0,
+              border:`1px solid ${ok?"#10b981":isNext?"var(--accent)":"var(--border)"}`,
+              background:ok?"#10b98114":"transparent",color:"var(--text)"}}>
+            <p style={{fontSize:10,color:ok?"#10b981":isNext?"var(--accent)":"var(--text3)",fontWeight:700,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{ok?"✓ ":""}{en}</p>
+            <p style={{fontSize:13,fontWeight:800,marginTop:2,whiteSpace:"nowrap"}}>{fmt(pt[k]).replace(/ (AM|PM)/,"")}</p>
+            <p style={{fontSize:10,color:"var(--text3)",marginTop:1}}>{ar}</p>
+            {!ok&&past&&<p style={{fontSize:9,color:"var(--text3)",marginTop:2}}>tap ✓</p>}
+          </button>);})}
+      </div>
     </div>
   );
 }
@@ -13100,7 +13118,6 @@ No markdown, no explanation.`;
 
   return (
     <div style={{display:"flex",flexDirection:"column",gap:20}} className="fade-in">
-      <PrayerTimesCard/>
 
       {/* ── AI OUTAGE WARNING — set by ai-outage-notify.php the moment an
           Anthropic/OpenAI call fails for a billing/quota reason, cleared
@@ -13154,6 +13171,7 @@ No markdown, no explanation.`;
           ))}
         </div>
       )}
+      {tab!=="insights"&&<PrayerTimesCard userKey={currentUser?.id||"me"}/>}
       <div style={{display:"contents"}}>
         {(isAdmin||currentUser?.role==="account_director")&&tab==="insights"&&(
           <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
