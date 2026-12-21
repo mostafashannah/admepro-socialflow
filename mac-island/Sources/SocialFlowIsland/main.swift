@@ -1434,7 +1434,7 @@ struct IslandView: View {
                                         if let x = hourX(nowHHMM, g.size.width) { Rectangle().fill(m.accent.opacity(0.8)).frame(width: 1.5, height: 18).position(x: x, y: 8) }
                                     }
                                 }.frame(height: 16)
-                                Text("\((l.blocks ?? []).count == 0 && l.items.isEmpty ? "—" : "\(l.items.count) due")").font(.system(size: 9)).foregroundColor(.white.opacity(0.45)).frame(width: 44, alignment: .trailing)
+                                Text(l.items.isEmpty ? ((l.blocks ?? []).isEmpty ? "—" : "") : String(l.items.count) + " due").font(.system(size: 9)).foregroundColor(.white.opacity(0.45)).frame(width: 44, alignment: .trailing)
                             }
                         }
                     }
