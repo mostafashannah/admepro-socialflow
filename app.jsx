@@ -1693,6 +1693,7 @@ const SB_TABLE = {
   MaiReportSession:"mai_report_sessions",
   LeaveCreditEvent:"leave_credit_events",
   PayrollRun:"payroll_runs",
+  PrayerLog:"prayer_logs",
 };
 
 function sbTable(entityName) {
@@ -12876,15 +12877,25 @@ function sfPrayerTimes(date){
   Object.keys(r).forEach(k=>{out[k]=fix(r[k]+off-lng/15+(adj[k]||0));});
   return out;
 }
-function PrayerTimesCard({userKey="me"}){
+function PrayerTimesCard({email, logs=[]}){
   const [now,setNow]=useState(new Date());
   useEffect(()=>{const t=setInterval(()=>setNow(new Date()),30000);return ()=>clearInterval(t);},[]);
   const cairo=new Date(now.toLocaleString("en-US",{timeZone:"Africa/Cairo"}));
   const day=`${cairo.getFullYear()}-${String(cairo.getMonth()+1).padStart(2,"0")}-${String(cairo.getDate()).padStart(2,"0")}`;
-  const store="sf_prayed_"+userKey+"_"+day;
-  const [done,setDone]=useState({});
-  useEffect(()=>{try{setDone(JSON.parse(localStorage.getItem(store)||"{}"));}catch(e){setDone({});}},[store]);
-  const toggle=(k)=>setDone(d=>{const n={...d,[k]:!d[k]};try{localStorage.setItem(store,JSON.stringify(n));}catch(e){}return n;});
+  // Saved on the server (prayer_logs): one row per person, day and prayer. Each row is worth points (rule "prayer").
+  const mine=(logs||[]).filter(r=>r.user_email===email && String(r.prayer_date||"").slice(0,10)===day);
+  const [over,setOver]=useState({});   // taps not yet reloaded from the server: k -> row | null
+  useEffect(()=>{setOver({});},[logs,day]);
+  const rowOf=(k)=> k in over ? over[k] : (mine.find(r=>r.prayer===k)||null);
+  const done={}; ["fajr","dhuhr","asr","maghrib","isha"].forEach(k=>{done[k]=!!rowOf(k);});
+  const toggle=async(k)=>{
+    if(!email) return;
+    const row=rowOf(k);
+    if(row){ setOver(o=>({...o,[k]:null})); if(row.id) { try{ await de("PrayerLog",row.id); pointsBridge.prayers=(pointsBridge.prayers||[]).filter(x=>x.id!==row.id); }catch(e){ setOver(o=>({...o,[k]:row})); } } }
+    else { const tmp={user_email:email,prayer_date:day,prayer:k}; setOver(o=>({...o,[k]:tmp}));
+      try{ const res=await ce("PrayerLog",[tmp]); const saved=(Array.isArray(res)?res[0]:res)||tmp; setOver(o=>({...o,[k]:saved})); pointsBridge.prayers=[...(pointsBridge.prayers||[]),saved]; }
+      catch(e){ setOver(o=>({...o,[k]:null})); } }
+  };
   const pt=sfPrayerTimes(cairo);
   const list=[["Fajr","الفجر","fajr"],["Dhuhr","الظهر","dhuhr"],["Asr","العصر","asr"],["Maghrib","المغرب","maghrib"],["Isha","العشاء","isha"]];
   const nowH=cairo.getHours()+cairo.getMinutes()/60;
@@ -12900,7 +12911,7 @@ function PrayerTimesCard({userKey="me"}){
           <div style={{width:32,height:32,borderRadius:9,background:"var(--surface2)",border:"1px solid var(--border)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:16}}>🕌</div>
           <div><p style={{fontSize:15,fontWeight:800}}>Prayer times</p><p style={{fontSize:11,color:"var(--text3)"}}>Cairo · {next[0]} in {lh>0?`${lh}h `:""}{lm}m · Sunrise {fmt(pt.sunrise)}</p></div>
         </div>
-        <span style={{fontSize:12,fontWeight:800,color:count===5?"#10b981":"var(--text3)"}}>{count}/5 prayed</span>
+        <span style={{fontSize:12,fontWeight:800,color:count===5?"#10b981":"var(--text3)"}}>{count}/5 prayed · +{count} pts</span>
       </div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(5,minmax(0,1fr))",gap:6}}>
         {list.map(([en,ar,k])=>{const isNext=k===next[2], ok=!!done[k], past=pt[k]<=nowH;return (
@@ -13171,7 +13182,7 @@ No markdown, no explanation.`;
           ))}
         </div>
       )}
-      {tab!=="insights"&&<PrayerTimesCard userKey={currentUser?.id||"me"}/>}
+      {tab!=="insights"&&<PrayerTimesCard email={currentUser?.email} logs={data.prayerLogs||[]}/>}
       <div style={{display:"contents"}}>
         {(isAdmin||currentUser?.role==="account_director")&&tab==="insights"&&(
           <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
@@ -47368,6 +47379,7 @@ const POINTS_RULES_DEFAULT = [
   ["mai_full",       "Mai check-in completed, all points",      5],
   ["mai_missed",     "Mai check-in missed",                   -10],
   ["lead_won",       "Lead closed won",                        25],
+  ["prayer",         "Prayer marked done (each prayer)",        1],
   // From the time tracked on tasks: after 9 PM (Cairo) each working day, under 7 tracked hours = a deduction for that day.
   ["short_day",      "Tracked task time under 7 hours (daily, after 9 PM)", -10],
   // Team leaders also earn/lose from how their team performs (each task delivered by someone they lead).
@@ -47431,6 +47443,9 @@ function calcMemberPoints(member, month, {perfLogs, posts, maiSessions, leads, c
     if (s.account_manager_email !== email || !inM(s.report_date || s.started_at)) return;
     if (s.status === "missed") add(s.report_date, "mai_missed", `Missed Mai check-in (${s.report_type})`);
     else if (s.score != null && s.max_score && Number(s.score) >= Number(s.max_score)) add(s.report_date, "mai_full", `Full Mai check-in (${s.report_type})`);
+  });
+  (pointsBridge.prayers||[]).forEach(r => {
+    if (r.user_email === email && inM(r.prayer_date)) add(r.prayer_date, "prayer", `Prayer: ${String(r.prayer||"").replace(/^./,c=>c.toUpperCase())}`);
   });
   (leads||[]).forEach(l => {
     if (l.status !== "closed_won" || !(l.assigned_to === email || l.assigned_to === member.id)) return;
@@ -58089,6 +58104,7 @@ function App() {
         qe("MaiReportSession",{},"-started_at",2000), // 48
         qe("LeaveCreditEvent",{},"-created_at",5000), // 49
         qe("PayrollRun",{},"-created_at",500), // 50
+        qe("PrayerLog",{},"-prayer_date",5000), // 51
         // JobOpening/JobApplication removed here — RecruitmentPage already
         // fetches both itself on mount (see its own `load()`), so these were
         // an unread duplicate fetch on every single app load/refresh.
@@ -58146,6 +58162,7 @@ function App() {
         maiReportSessions: pick(wave2[48], d.maiReportSessions||[]),
         leaveCreditEvents: pick(wave2[49], d.leaveCreditEvents||[]),
         payrollRuns: pick(wave2[50], d.payrollRuns||[]),
+        prayerLogs: pick(wave2[51], d.prayerLogs||[]),
       }));
     }
     loadAllDataRef.current = load;
@@ -59370,7 +59387,7 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
       ce("LeaveCreditEvent",[{team_member_id:m.id, member_name:m.name, credit_type:"vacation_days", amount:-v, month_key:monthKey, work_date:today, reason:"points_prize"}]).catch(()=>{});
     }
   };
-  pointsBridge.appSettings = appSettings; pointsBridge.leads = data.leads||[]; pointsBridge.team = data.team||[]; pointsBridge.leaves = data.leaveRequests||[]; pointsBridge.onSaveSettings = (x)=>saveAppSettings(x); pointsBridge.currentUser = currentUser;
+  pointsBridge.appSettings = appSettings; pointsBridge.leads = data.leads||[]; pointsBridge.team = data.team||[]; pointsBridge.leaves = data.leaveRequests||[]; pointsBridge.prayers = data.prayerLogs||[]; pointsBridge.onSaveSettings = (x)=>saveAppSettings(x); pointsBridge.currentUser = currentUser;
   clientAssetsBridge.assets = data.assets; clientAssetsBridge.addAsset = addAsset; clientAssetsBridge.clients = data.clients||[];
 
   const updateAsset = async (id, patch) => {
