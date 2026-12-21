@@ -23,11 +23,13 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIdentifier</key><string>com.admepro.socialflow.island</string>
   <key>CFBundleExecutable</key><string>SocialFlowIsland</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>CFBundleShortVersionString</key><string>2.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
   <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>SocialFlow Island</string><key>CFBundleURLSchemes</key><array><string>socialflow-island</string></array></dict></array>
+  <key>NSMicrophoneUsageDescription</key><string>SocialFlow Island listens for "Hi Pro" so you can talk to Pro.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>SocialFlow Island understands your questions to Pro.</string>
   <key>NSAppleEventsUsageDescription</key><string>SocialFlow Island shows and controls the song playing in Spotify or Music.</string>
 </dict></plist>
 PLIST

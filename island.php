@@ -50,6 +50,46 @@ try {
     foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $going[] = ['title' => (string)$r['title'], 'client' => (string)($r['client_name'] ?? ''), 'time' => $r['scheduled_time'] ? substr((string)$r['scheduled_time'], 0, 5) : ''];
 } catch (Throwable $e) {}
 
+// Last 7 days for the charts: hours tracked, prayers ticked, tasks delivered
+$week = [];
+try {
+    $from = date('Y-m-d', strtotime($today . ' -6 days'));
+    $tr = []; $pr = []; $dn = [];
+    $st = $pdo->prepare("SELECT date, SUM(total_seconds) s FROM time_entries WHERE user_email = ? AND date >= ? GROUP BY date"); $st->execute([$email, $from]);
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $tr[substr((string)$r['date'], 0, 10)] = (int)$r['s'];
+    try { $st = $pdo->prepare("SELECT prayer_date d, COUNT(*) n FROM prayer_logs WHERE user_email = ? AND prayer_date >= ? GROUP BY prayer_date"); $st->execute([$email, $from]);
+          foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $pr[substr((string)$r['d'], 0, 10)] = (int)$r['n']; } catch (Throwable $e) {}
+    try { $st = $pdo->prepare("SELECT DATE(completed_at) d, COUNT(*) n FROM performance_logs WHERE user_email = ? AND completed_at >= ? GROUP BY DATE(completed_at)"); $st->execute([$email, $from]);
+          foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $dn[substr((string)$r['d'], 0, 10)] = (int)$r['n']; } catch (Throwable $e) {}
+    for ($i = 6; $i >= 0; $i--) {
+        $d = date('Y-m-d', strtotime($today . " -$i days"));
+        $week[] = ['date' => $d, 'day' => date('D', strtotime($d)), 'tracked' => $tr[$d] ?? 0, 'prayers' => $pr[$d] ?? 0, 'done' => $dn[$d] ?? 0];
+    }
+} catch (Throwable $e) {}
+
+// Finance — only for admins and accountants (same as the web app's finance pages)
+$finance = null;
+if (in_array($role, ['admin', 'accountant'], true)) {
+    try {
+        $one = function ($sql, $args = []) use ($pdo) { $st = $pdo->prepare($sql); $st->execute($args); return (float)$st->fetchColumn(); };
+        $mFrom = substr($today, 0, 7) . '-01';
+        $pmFrom = date('Y-m-01', strtotime($mFrom . ' -1 month')); $pmTo = date('Y-m-t', strtotime($pmFrom));
+        $finance = [
+            'received_month' => $one("SELECT COALESCE(SUM(amount),0) FROM payments WHERE LEFT(payment_date,10) BETWEEN ? AND ?", [$mFrom, $today]),
+            'received_last_month' => $one("SELECT COALESCE(SUM(amount),0) FROM payments WHERE LEFT(payment_date,10) BETWEEN ? AND ?", [$pmFrom, $pmTo]),
+            'unpaid' => $one("SELECT COALESCE(SUM(balance_due),0) FROM invoices WHERE status NOT IN ('paid','cancelled','draft')"),
+            'overdue_count' => (int)$one("SELECT COUNT(*) FROM invoices WHERE status NOT IN ('paid','cancelled','draft') AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < ?", [$today]),
+            'overdue_amount' => $one("SELECT COALESCE(SUM(balance_due),0) FROM invoices WHERE status NOT IN ('paid','cancelled','draft') AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < ?", [$today]),
+            'expenses_month' => $one("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE LEFT(date,10) BETWEEN ? AND ?", [$mFrom, $today]),
+            'days' => [],
+        ];
+        $st = $pdo->prepare("SELECT LEFT(payment_date,10) d, SUM(amount) a FROM payments WHERE LEFT(payment_date,10) >= ? GROUP BY LEFT(payment_date,10)");
+        $st->execute([date('Y-m-d', strtotime($today . ' -13 days'))]); $byDay = [];
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $byDay[$r['d']] = (float)$r['a'];
+        for ($i = 13; $i >= 0; $i--) { $d = date('Y-m-d', strtotime($today . " -$i days")); $finance['days'][] = ['date' => $d, 'amount' => $byDay[$d] ?? 0]; }
+    } catch (Throwable $e) { $finance = null; }
+}
+
 // Prayers ticked this month (points)
 $prayMonth = 0;
 try { $st = $pdo->prepare("SELECT COUNT(*) FROM prayer_logs WHERE user_email = ? AND prayer_date >= ?"); $st->execute([$email, substr($today, 0, 7) . '-01']); $prayMonth = (int)$st->fetchColumn(); } catch (Throwable $e) {}
@@ -153,5 +193,5 @@ echo json_encode([
     'timer' => $timer, 'tracked_today' => $todaySecs,
     'tasks' => $tasks, 'prayers' => $prayers, 'sunrise' => $pt['sunrise'], 'role' => $role,
     'unread' => $unread, 'notifications' => $notifs, 'leads' => $leads, 'attendance' => $attendance,
-    'going_live' => $going, 'prayers_month' => $prayMonth,
+    'going_live' => $going, 'prayers_month' => $prayMonth, 'week' => $week, 'finance' => $finance,
 ], JSON_UNESCAPED_UNICODE);

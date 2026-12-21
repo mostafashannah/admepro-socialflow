@@ -6,6 +6,9 @@
 import AppKit
 import SwiftUI
 import ServiceManagement
+import Charts
+import Speech
+import AVFoundation
 
 let kServer = "https://socialflow.admepro.com"
 let kKeyDefault = "sf_island_key"
@@ -30,12 +33,15 @@ struct IslandPrayer: Codable, Identifiable { var id: String { key }; let key: St
 struct IslandNotif: Codable, Identifiable { var id: String { title + at }; let title: String; let message: String; let at: String }
 struct IslandLeads: Codable { let new: Int; let today: Int; let scope: String }
 struct IslandAttendance: Codable { let check_in: String; let check_out: String; let status: String }
+struct IslandDay: Codable, Identifiable { var id: String { date }; let date: String; let day: String; let tracked: Int; let prayers: Int; let done: Int }
+struct IslandMoneyDay: Codable, Identifiable { var id: String { date }; let date: String; let amount: Double }
+struct IslandFinance: Codable { let received_month: Double; let received_last_month: Double; let unpaid: Double; let overdue_count: Int; let overdue_amount: Double; let expenses_month: Double; let days: [IslandMoneyDay] }
 struct IslandLive: Codable, Identifiable { var id: String { title + time }; let title: String; let client: String; let time: String }
 struct IslandData: Codable {
     let name: String; let email: String?; let today: String; let timer: IslandTimer?; let tracked_today: Int
     let tasks: [IslandTask]; var prayers: [IslandPrayer]; let sunrise: String
     let unread: Int?; let notifications: [IslandNotif]?; let leads: IslandLeads?; let attendance: IslandAttendance?
-    let going_live: [IslandLive]?; let prayers_month: Int?
+    let going_live: [IslandLive]?; let prayers_month: Int?; let week: [IslandDay]?; let finance: IslandFinance?
 }
 
 enum IslandTab: String, CaseIterable, Identifiable {
@@ -70,7 +76,7 @@ struct NowPlaying: Equatable { var app = ""; var title = ""; var artist = ""; va
 // MARK: - Widgets (user can turn on/off and reorder)
 
 enum WidgetKind: String, CaseIterable, Codable, Identifiable {
-    case timer, music, prayers, tasks, goingLive, notifications, leads, attendance, pro
+    case timer, music, prayers, tasks, week, finance, goingLive, notifications, leads, attendance, pro
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -78,6 +84,8 @@ enum WidgetKind: String, CaseIterable, Codable, Identifiable {
         case .music: return "Now playing"
         case .prayers: return "Prayer times"
         case .tasks: return "Today's tasks"
+        case .week: return "This week"
+        case .finance: return "Finance"
         case .goingLive: return "Going live today"
         case .notifications: return "Notifications"
         case .leads: return "Leads"
@@ -91,6 +99,8 @@ enum WidgetKind: String, CaseIterable, Codable, Identifiable {
         case .music: return "music.note"
         case .prayers: return "moon.stars.fill"
         case .tasks: return "checklist"
+        case .week: return "chart.bar.fill"
+        case .finance: return "banknote.fill"
         case .goingLive: return "paperplane.fill"
         case .notifications: return "bell.fill"
         case .leads: return "person.crop.circle.badge.plus"
@@ -99,6 +109,22 @@ enum WidgetKind: String, CaseIterable, Codable, Identifiable {
         }
     }
     var wide: Bool { self == .tasks || self == .prayers || self == .pro }
+    // SocialFlow palette: every widget has its own colour (red stays the brand touch)
+    var color: Color {
+        switch self {
+        case .timer: return Color(red: 0.20, green: 0.83, blue: 0.53)
+        case .music: return Color(red: 0.66, green: 0.42, blue: 1.00)
+        case .prayers: return Color(red: 0.16, green: 0.80, blue: 0.66)
+        case .tasks: return Color(red: 0.26, green: 0.55, blue: 1.00)
+        case .week: return Color(red: 1.00, green: 0.66, blue: 0.20)
+        case .finance: return Color(red: 0.30, green: 0.85, blue: 0.45)
+        case .goingLive: return Color(red: 1.00, green: 0.42, blue: 0.62)
+        case .notifications: return Color(red: 1.00, green: 0.80, blue: 0.25)
+        case .leads: return Color(red: 0.22, green: 0.80, blue: 0.95)
+        case .attendance: return Color(red: 0.55, green: 0.75, blue: 0.30)
+        case .pro: return Color(red: 0.85, green: 0.04, blue: 0.17)
+        }
+    }
 }
 struct WidgetSetting: Codable, Identifiable, Equatable { var kind: WidgetKind; var on: Bool; var id: String { kind.rawValue } }
 
@@ -161,10 +187,13 @@ final class IslandModel: ObservableObject {
         let ud = UserDefaults.standard
         if let d = ud.data(forKey: kWidgetsDefault), let w = try? JSONDecoder().decode([WidgetSetting].self, from: d) {
             var list = w
-            for k in WidgetKind.allCases where !list.contains(where: { $0.kind == k }) { list.append(WidgetSetting(kind: k, on: true)) }
+            for k in WidgetKind.allCases where !list.contains(where: { $0.kind == k }) {
+                let at = (list.firstIndex { $0.kind == .tasks }).map { $0 + 1 } ?? list.count
+                list.insert(WidgetSetting(kind: k, on: true), at: min(at, list.count))
+            }
             widgets = list
         } else {
-            widgets = [WidgetKind.timer, .music, .prayers, .tasks, .notifications, .leads, .attendance, .goingLive, .pro].map { WidgetSetting(kind: $0, on: true) }
+            widgets = [WidgetKind.timer, .finance, .prayers, .tasks, .week, .music, .notifications, .leads, .attendance, .goingLive, .pro].map { WidgetSetting(kind: $0, on: true) }
         }
         peek = Peek(rawValue: ud.string(forKey: kPeekDefault) ?? "auto") ?? .auto
         accentIndex = ud.integer(forKey: kAccentDefault)
@@ -339,13 +368,20 @@ final class IslandModel: ObservableObject {
                 guard let self = self else { return }
                 self.proBusy = false; self.proReply = text
                 self.proHistory.append(["role": "assistant", "content": text])
+                self.onProReply?(text)
             }
         }.resume()
     }
-    func closePro() { pinned = false; proReply = ""; proHistory = [] }
+    func closePro() { pinned = false; proReply = ""; proHistory = []; onCloseVoice?() }
+    var onProReply: ((String) -> Void)?
+    var onCloseVoice: (() -> Void)?
+    @Published var voiceOn = UserDefaults.standard.object(forKey: "sf_island_voice") as? Bool ?? true
+    @Published var voiceArabic = UserDefaults.standard.bool(forKey: "sf_island_voice_ar")
+    @Published var voiceState = ""   // "", "listening", "thinking", "speaking"
 }
 
 func hms(_ s: Int) -> String { let h = s / 3600, m = (s % 3600) / 60, x = s % 60; return h > 0 ? String(format: "%d:%02d:%02d", h, m, x) : String(format: "%02d:%02d", m, x) }
+func money(_ v: Double) -> String { v >= 1_000_000 ? String(format: "%.1fM", v / 1_000_000) : (v >= 1000 ? String(format: "%.0fK", v / 1000) : String(format: "%.0f", v)) }
 func hm(_ s: Int) -> String { let h = s / 3600, m = (s % 3600) / 60; return h > 0 ? "\(h)h \(m)m" : "\(m)m" }
 func left(_ t: TimeInterval) -> String { let m = Int(t) / 60; return m >= 60 ? "\(m / 60)h \(m % 60)m" : "\(m)m" }
 func ampm(_ hhmm: String) -> String {
@@ -377,7 +413,7 @@ struct Card<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: kind.icon).font(.system(size: 10, weight: .bold)).foregroundColor(accent)
+                Image(systemName: kind.icon).font(.system(size: 10, weight: .bold)).foregroundColor(kind.color)
                 Text(kind.title.uppercased()).font(.system(size: 9, weight: .heavy)).kerning(0.8).foregroundColor(.white.opacity(0.5))
                 Spacer()
                 if !trailing.isEmpty { Text(trailing).font(.system(size: 9, weight: .bold)).foregroundColor(.white.opacity(0.5)) }
@@ -386,8 +422,9 @@ struct Card<Content: View>: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.07)))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.06), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .fill(LinearGradient(colors: [kind.color.opacity(0.16), Color.white.opacity(0.04)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(kind.color.opacity(0.16), lineWidth: 1))
     }
 }
 
@@ -400,36 +437,31 @@ struct SizeKey: PreferenceKey {
 
 struct IslandView: View {
     @ObservedObject var m: IslandModel
+    @ViewBuilder func islandBackground(_ r: CGFloat) -> some View {
+        if m.glass {
+            NotchShape(radius: r).fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
+                .overlay(NotchShape(radius: r).fill(Color.black.opacity(0.35)))
+        } else {
+            NotchShape(radius: r).fill(Color.black)
+        }
+    }
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack(alignment: .top) {
-                if m.glass && m.expanded {
-                    NotchShape(radius: 32).fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
-                        .overlay(NotchShape(radius: 32).fill(Color.black.opacity(0.35)))
-                        .shadow(color: .black.opacity(0.4), radius: 24, y: 10)
-                } else {
-                    NotchShape(radius: m.expanded ? 32 : 16)
-                        .fill(Color.black)
-                        .shadow(color: .black.opacity(m.expanded ? 0.45 : 0), radius: 24, y: 10)
-                }
-                if m.expanded {
-                    expandedView
-                        .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .top)), removal: .opacity))
-                } else {
-                    collapsedView.transition(.opacity)
-                }
-            }
-            .frame(width: m.expanded ? kWide : (m.alert != nil ? 460 : kCollapsed.width), height: m.expanded ? m.contentSize.height : kCollapsed.height, alignment: .top)
-            .clipped()
+        VStack(spacing: 8) {
             if m.expanded {
-                tabBar.padding(.top, 8).transition(.opacity.combined(with: .move(edge: .top)))
+                expandedView
+                    .background(islandBackground(32).shadow(color: .black.opacity(0.45), radius: 24, y: 10))
+                    .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.97, anchor: .top)), removal: .opacity))
+                tabBar.transition(.opacity)
+            } else {
+                collapsedView
+                    .background(NotchShape(radius: 16).fill(Color.black))
+                    .transition(.opacity)
             }
             Spacer(minLength: 0)
         }
         .frame(width: kPanelSize.width, height: kPanelSize.height, alignment: .top)
         .foregroundColor(.white)
         .animation(.spring(response: 0.42, dampingFraction: 0.82), value: m.expanded)
-        .animation(.spring(response: 0.42, dampingFraction: 0.82), value: m.contentSize)
         .animation(.spring(response: 0.42, dampingFraction: 0.82), value: m.alert)
     }
 
@@ -466,7 +498,14 @@ struct IslandView: View {
         }
     }
     @ViewBuilder var collapsedView: some View {
-        if let a = m.alert {
+        if m.voiceState == "listening" || m.voiceState == "thinking" {
+            HStack(spacing: 8) {
+                Image(systemName: "waveform").foregroundColor(WidgetKind.pro.color)
+                Text(m.proInput.isEmpty ? "Pro is listening…" : m.proInput).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16).frame(width: 460, height: kCollapsed.height)
+        } else if let a = m.alert {
             HStack(spacing: 8) {
                 Image(systemName: a.icon).font(.system(size: 11, weight: .bold)).foregroundColor(a.tint)
                 Text(a.text).font(.system(size: 12, weight: .semibold)).lineLimit(1)
@@ -560,14 +599,14 @@ struct IslandView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(LinearGradient(colors: [m.accent.opacity(0.35), Color.white.opacity(0.05)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(LinearGradient(colors: [Color(red: 0.36, green: 0.30, blue: 0.95).opacity(0.55), Color(red: 0.85, green: 0.04, blue: 0.17).opacity(0.25)], startPoint: .topLeading, endPoint: .bottomTrailing)))
     }
 
     // Compact cards for the Home row (fixed height, side by side)
     func miniBox<C: View>(_ k: WidgetKind, _ tab: IslandTab, @ViewBuilder _ c: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
-                Image(systemName: k.icon).font(.system(size: 9, weight: .bold)).foregroundColor(m.accent)
+                Image(systemName: k.icon).font(.system(size: 9, weight: .bold)).foregroundColor(k.color)
                 Text(k.title.uppercased()).font(.system(size: 9, weight: .heavy)).kerning(0.6).foregroundColor(.white.opacity(0.5)).lineLimit(1)
             }
             c()
@@ -575,7 +614,9 @@ struct IslandView: View {
         }
         .padding(11)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.07)))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .fill(LinearGradient(colors: [k.color.opacity(0.20), Color.white.opacity(0.04)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(k.color.opacity(0.18), lineWidth: 1))
         .contentShape(Rectangle())
         .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { m.tab = tab } }
     }
@@ -596,7 +637,7 @@ struct IslandView: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(np.0.name).font(.system(size: 14, weight: .bold))
                             Text(ampm(np.0.time)).font(.system(size: 11)).foregroundColor(.white.opacity(0.6))
-                            Text("in \(left(np.1))").font(.system(size: 11, weight: .bold)).foregroundColor(m.accent)
+                            Text("in \(left(np.1))").font(.system(size: 11, weight: .bold)).foregroundColor(WidgetKind.prayers.color)
                         }
                     }
                 }
@@ -610,7 +651,7 @@ struct IslandView: View {
                                 Text(String(ampm(p.time).dropLast(3))).font(.system(size: 9)).foregroundColor(.white.opacity(0.5))
                             }
                             .frame(maxWidth: .infinity).padding(.vertical, 4)
-                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(m.nextPrayer?.0.key == p.key ? m.accent.opacity(0.85) : Color.white.opacity(0.06)))
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(m.nextPrayer?.0.key == p.key ? WidgetKind.prayers.color.opacity(0.85) : Color.white.opacity(0.06)))
                         }.buttonStyle(.plain)
                     }
                 }
@@ -621,7 +662,7 @@ struct IslandView: View {
             miniBox(k, .tasks) {
                 ForEach(Array((due.isEmpty ? all : due).prefix(3))) { t in
                     HStack(spacing: 6) {
-                        RoundedRectangle(cornerRadius: 1).fill(t.overdue ? Color.red : m.accent).frame(width: 2, height: 14)
+                        RoundedRectangle(cornerRadius: 1).fill(t.overdue ? Color.red : WidgetKind.tasks.color).frame(width: 2, height: 14)
                         Text(t.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
                     }
                 }
@@ -664,6 +705,46 @@ struct IslandView: View {
                 ForEach(Array((m.data?.going_live ?? []).prefix(3))) { p in
                     Text("\(p.time.isEmpty ? "" : ampm(p.time) + " ")\(p.client.isEmpty ? p.title : p.client)").font(.system(size: 10, weight: .semibold)).lineLimit(1)
                 }
+            }
+        case .finance:
+            let f = m.data?.finance
+            let up = (f?.received_last_month ?? 0) > 0 ? ((f?.received_month ?? 0) / (f?.received_last_month ?? 1) - 1) * 100 : 0
+            miniBox(k, .home) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(money(f?.received_month ?? 0)).font(.system(size: 17, weight: .bold, design: .rounded))
+                    Text("received").font(.system(size: 9)).foregroundColor(.white.opacity(0.5))
+                    if up != 0 { Text("\(up > 0 ? "▲" : "▼")\(Int(abs(up)))%").font(.system(size: 9, weight: .bold)).foregroundColor(up > 0 ? .green : .red) }
+                }
+                Chart(f?.days ?? []) { d in
+                    AreaMark(x: .value("Day", d.date), y: .value("EGP", d.amount))
+                        .foregroundStyle(LinearGradient(colors: [k.color.opacity(0.5), k.color.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                        .interpolationMethod(.catmullRom)
+                    LineMark(x: .value("Day", d.date), y: .value("EGP", d.amount)).foregroundStyle(k.color).interpolationMethod(.catmullRom)
+                }
+                .chartXAxis(.hidden).chartYAxis(.hidden).frame(height: 34)
+                HStack(spacing: 8) {
+                    Text("Unpaid \(money(f?.unpaid ?? 0))").font(.system(size: 9, weight: .semibold)).foregroundColor(.white.opacity(0.6))
+                    if (f?.overdue_count ?? 0) > 0 { Text("\(f?.overdue_count ?? 0) overdue").font(.system(size: 9, weight: .bold)).foregroundColor(.red) }
+                }
+            }
+        case .week:
+            let w = m.data?.week ?? []
+            miniBox(k, .home) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(hm(w.reduce(0) { $0 + $1.tracked })).font(.system(size: 16, weight: .bold, design: .rounded))
+                    Text("tracked · \(w.reduce(0) { $0 + $1.done }) delivered").font(.system(size: 9)).foregroundColor(.white.opacity(0.5)).lineLimit(1)
+                }
+                Chart(w) { d in
+                    BarMark(x: .value("Day", String(d.day.prefix(2))), y: .value("Hours", Double(d.tracked) / 3600))
+                        .foregroundStyle(LinearGradient(colors: [WidgetKind.week.color, WidgetKind.week.color.opacity(0.4)], startPoint: .top, endPoint: .bottom))
+                        .cornerRadius(3)
+                    LineMark(x: .value("Day", String(d.day.prefix(2))), y: .value("Prayers", Double(d.prayers) * 1.6))
+                        .foregroundStyle(WidgetKind.prayers.color).interpolationMethod(.catmullRom)
+                        .symbol(Circle()).symbolSize(12)
+                }
+                .chartYAxis(.hidden)
+                .chartXAxis { AxisMarks { _ in AxisValueLabel().font(.system(size: 8)).foregroundStyle(Color.white.opacity(0.5)) } }
+                .frame(height: 64)
             }
         case .pro:
             EmptyView()
@@ -731,10 +812,11 @@ struct IslandView: View {
         .padding(.horizontal, 16).padding(.top, 34).padding(.bottom, 14)
         .frame(width: kWide, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: true)
-        .background(GeometryReader { g in Color.clear.preference(key: SizeKey.self, value: g.size) })
-        .onPreferenceChange(SizeKey.self) { s in
-            if s.height > 0 { m.contentSize = CGSize(width: kWide, height: min(s.height, kPanelSize.height)) }
-        }
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { m.contentSize = g.size }
+                .onChange(of: g.size) { v in m.contentSize = v }
+        })
     }
 
     // Wide widgets take a full row; small ones share a row (up to 3) in the order you chose.
@@ -757,6 +839,7 @@ struct IslandView: View {
         switch k {
         case .timer: return m.data?.timer != nil
         case .leads: return m.data?.leads != nil
+        case .finance: return m.data?.finance != nil
         case .attendance: return m.data?.attendance != nil
         case .goingLive: return !(m.data?.going_live ?? []).isEmpty
         case .notifications: return (m.data?.unread ?? 0) > 0
@@ -816,6 +899,8 @@ struct IslandView: View {
         case .notifications: notificationsCard
         case .leads: leadsCard
         case .attendance: attendanceCard
+        case .week: mini(.week)
+        case .finance: mini(.finance)
         case .pro: EmptyView()
         }
     }
@@ -973,6 +1058,14 @@ struct IslandView: View {
                 .frame(maxHeight: 110)
                 .padding(10).background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.06)))
             }
+            if !m.voiceState.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: m.voiceState == "speaking" ? "speaker.wave.2.fill" : (m.voiceState == "thinking" ? "ellipsis" : "waveform"))
+                        .foregroundColor(WidgetKind.pro.color)
+                    Text(m.voiceState == "listening" ? "Listening… ask your question" : (m.voiceState == "thinking" ? "Pro is thinking…" : (m.voiceState == "speaking" ? "Pro is answering" : m.voiceState)))
+                        .font(.system(size: 11, weight: .semibold)).foregroundColor(.white.opacity(0.7))
+                }
+            }
             HStack(spacing: 10) {
                 ZStack {
                     Circle().fill(LinearGradient(colors: [m.accent, m.accent.opacity(0.5)], startPoint: .top, endPoint: .bottom))
@@ -992,9 +1085,133 @@ struct IslandView: View {
     }
 }
 
+// MARK: - "Hi Pro" voice: always listening for the wake word, then asks Pro and speaks the answer
+
+final class ProVoice: NSObject, AVSpeechSynthesizerDelegate {
+    weak var m: IslandModel?
+    private let engine = AVAudioEngine()
+    private var req: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private var recognizer: SFSpeechRecognizer?
+    private var awake = false
+    private var wakeEnd: String.Index?
+    private var lastText = ""
+    private var silence: Timer?
+    private var restartTimer: Timer?
+    private var running = false
+    private let synth = AVSpeechSynthesizer()
+    var speakReplies = false
+
+    init(model: IslandModel) {
+        super.init(); m = model; synth.delegate = self
+        model.onProReply = { [weak self] text in self?.speak(text) }
+        model.onCloseVoice = { [weak self] in self?.synth.stopSpeaking(at: .immediate) }
+    }
+
+    func start() {
+        guard m?.voiceOn == true else { return }
+        SFSpeechRecognizer.requestAuthorization { st in
+            DispatchQueue.main.async {
+                guard st == .authorized else { self.m?.voiceState = "Allow Speech Recognition in System Settings"; return }
+                AVCaptureDevice.requestAccess(for: .audio) { ok in DispatchQueue.main.async { if ok { self.running = true; self.begin() } } }
+            }
+        }
+    }
+    func stop() {
+        running = false; restartTimer?.invalidate(); silence?.invalidate()
+        task?.cancel(); task = nil; req?.endAudio(); req = nil
+        if engine.isRunning { engine.stop() }
+        engine.inputNode.removeTap(onBus: 0)
+        m?.voiceState = ""
+    }
+    private func begin() {
+        guard running else { return }
+        task?.cancel(); task = nil; req?.endAudio()
+        recognizer = SFSpeechRecognizer(locale: Locale(identifier: (m?.voiceArabic ?? false) ? "ar-EG" : "en-US"))
+        let r = SFSpeechAudioBufferRecognitionRequest()
+        r.shouldReportPartialResults = true
+        if recognizer?.supportsOnDeviceRecognition == true { r.requiresOnDeviceRecognition = true }
+        req = r
+        let input = engine.inputNode
+        input.removeTap(onBus: 0)
+        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self] buf, _ in self?.req?.append(buf) }
+        if !engine.isRunning { engine.prepare(); try? engine.start() }
+        lastText = ""; wakeEnd = nil
+        task = recognizer?.recognitionTask(with: r) { [weak self] res, err in
+            guard let self = self else { return }
+            if let res = res { DispatchQueue.main.async { self.heard(res.bestTranscription.formattedString) } }
+            if err != nil || (res?.isFinal ?? false) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if self.running && !self.awake && !self.synth.isSpeaking { self.begin() } }
+            }
+        }
+        // Recognition sessions last about a minute: refresh before that.
+        restartTimer?.invalidate()
+        restartTimer = Timer.scheduledTimer(withTimeInterval: 50, repeats: false) { [weak self] _ in
+            guard let self = self, !self.awake, !self.synth.isSpeaking else { return }
+            self.begin()
+        }
+    }
+    private func heard(_ text: String) {
+        lastText = text
+        if !awake {
+            let lower = text.lowercased()
+            let words = ["hi pro", "hey pro", "pro", "برو", "هاي برو"]
+            for w in words {
+                if let r = lower.range(of: w, options: .backwards), isWordBoundary(lower, r) {
+                    awake = true
+                    wakeEnd = text.index(text.startIndex, offsetBy: lower.distance(from: lower.startIndex, to: r.upperBound), limitedBy: text.endIndex)
+                    NSSound(named: "Pop")?.play()
+                    m?.voiceState = "listening"; m?.expanded = true; m?.pinned = true; m?.tab = .pro; m?.proReply = ""
+                    break
+                }
+            }
+            if !awake { return }
+        }
+        let q = wakeEnd.map { String(text[$0...]) } ?? ""
+        m?.proInput = q.trimmingCharacters(in: CharacterSet(charactersIn: " ,.!?،"))
+        silence?.invalidate()
+        silence = Timer.scheduledTimer(withTimeInterval: (m?.proInput.isEmpty ?? true) ? 6 : 1.6, repeats: false) { [weak self] _ in self?.finishQuestion() }
+    }
+    private func isWordBoundary(_ s: String, _ r: Range<String.Index>) -> Bool {
+        let before = r.lowerBound == s.startIndex || !(s[s.index(before: r.lowerBound)].isLetter)
+        let after = r.upperBound == s.endIndex || !(s[r.upperBound].isLetter)
+        return before && after
+    }
+    private func finishQuestion() {
+        awake = false
+        guard let m = m else { return }
+        if m.proInput.isEmpty { m.voiceState = ""; begin(); return }
+        m.voiceState = "thinking"
+        speakReplies = true
+        task?.cancel(); req?.endAudio()
+        m.askPro()
+    }
+    func speak(_ text: String) {
+        guard speakReplies else { return }
+        speakReplies = false
+        let clean = text.replacingOccurrences(of: "*", with: "").replacingOccurrences(of: "#", with: "")
+        let u = AVSpeechUtterance(string: clean)
+        let arabic = clean.unicodeScalars.contains { $0.value >= 0x0600 && $0.value <= 0x06FF }
+        u.voice = AVSpeechSynthesisVoice(language: arabic ? "ar-SA" : "en-US")
+        u.rate = 0.5
+        m?.voiceState = "speaking"
+        if engine.isRunning { engine.stop() }
+        synth.speak(u)
+    }
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
+        DispatchQueue.main.async { self.m?.voiceState = ""; self.begin() }
+    }
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) {
+        DispatchQueue.main.async { self.m?.voiceState = ""; self.begin() }
+    }
+}
+
 // MARK: - Settings window
 
-extension Notification.Name { static let openIslandSettings = Notification.Name("openIslandSettings") }
+extension Notification.Name {
+    static let openIslandSettings = Notification.Name("openIslandSettings")
+    static let islandVoiceChanged = Notification.Name("islandVoiceChanged")
+}
 
 struct SettingsView: View {
     @ObservedObject var m: IslandModel
@@ -1018,6 +1235,10 @@ struct SettingsView: View {
                 }
                 Picker("Accent colour", selection: Binding(get: { m.accentIndex }, set: { v in m.accentIndex = v; m.saveSettings() })) {
                     ForEach(accents.indices, id: \.self) { i in Text(accents[i].0).tag(i) }
+                }
+                Toggle("“Hi Pro” voice (wake word)", isOn: Binding(get: { m.voiceOn }, set: { v in m.voiceOn = v; UserDefaults.standard.set(v, forKey: "sf_island_voice"); NotificationCenter.default.post(name: .islandVoiceChanged, object: nil) }))
+                Picker("Voice language", selection: Binding(get: { m.voiceArabic }, set: { v in m.voiceArabic = v; UserDefaults.standard.set(v, forKey: "sf_island_voice_ar"); NotificationCenter.default.post(name: .islandVoiceChanged, object: nil) })) {
+                    Text("English (say “Hi Pro”)").tag(false); Text("Arabic (قول “هاي برو”)").tag(true)
                 }
                 Toggle("Glass look (instead of black)", isOn: Binding(get: { m.glass }, set: { v in m.glass = v; m.saveSettings() }))
                 Toggle("Open at login", isOn: Binding(get: { launchAtLogin }, set: { on in
@@ -1054,6 +1275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var settingsWindow: NSWindow?
     var monitors: [Any] = []
     var collapseWork: DispatchWorkItem?
+    var voice: ProVoice!
 
     func applicationDidFinishLaunching(_ n: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -1074,6 +1296,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.orderFrontRegardless()
 
         model.start()
+        voice = ProVoice(model: model)
+        voice.start()
+        NotificationCenter.default.addObserver(forName: .islandVoiceChanged, object: nil, queue: .main) { [weak self] _ in
+            guard let self = self else { return }
+            self.voice.stop(); if self.model.voiceOn { self.voice.start() }
+        }
         setupMenu(); setupEditMenu()
         // Track the mouse ourselves: the window never resizes, so nothing shakes.
         if let g = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: { [weak self] _ in self?.track() }) { monitors.append(g) }
