@@ -2618,6 +2618,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var monitors: [Any] = []
     var collapseWork: DispatchWorkItem?
     var lastActivity = Date()
+    var openMaxHeight: CGFloat = 0      // tallest the island has been while open — the safe area never shrinks under the mouse
+    var lastTabChange = Date.distantPast
+    var lastTab: IslandTab = .home
     var voice: ProVoice!
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -2712,26 +2715,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Visible island rect in screen coordinates
     func islandRect() -> NSRect {
         let f = panelFrame()
-        let size = model.expanded ? CGSize(width: kWide, height: model.contentSize.height + kTabBarSpace) : kCollapsed
+        if model.expanded { openMaxHeight = max(openMaxHeight, model.contentSize.height) } else { openMaxHeight = 0 }
+        let size = model.expanded ? CGSize(width: kWide, height: max(openMaxHeight, model.contentSize.height) + kTabBarSpace + 20) : kCollapsed
         return NSRect(x: f.midX - size.width / 2, y: f.maxY - size.height, width: size.width, height: size.height)
     }
     func track() {
         let p = NSEvent.mouseLocation
         let r = islandRect()
-        let hot = model.expanded ? r.insetBy(dx: -12, dy: -12) : r.insetBy(dx: -6, dy: -4)
+        let hot = model.expanded ? r.insetBy(dx: -24, dy: -24) : r.insetBy(dx: -6, dy: -4)
         let inside = hot.contains(p)
+        if model.tab != lastTab { lastTab = model.tab; lastTabChange = Date() }
         panel.ignoresMouseEvents = !inside   // only the visible island ever takes clicks — the rest of the screen always works
         if inside { lastActivity = Date() }
         if inside {
             collapseWork?.cancel(); collapseWork = nil
             if !model.expanded { model.expanded = true }
-        } else if model.expanded && !model.pinned && collapseWork == nil {
+        } else if model.expanded && !model.pinned && collapseWork == nil && Date().timeIntervalSince(lastTabChange) > 1.5 {
             let w = DispatchWorkItem { [weak self] in
-                self?.model.expanded = false
-                self?.collapseWork = nil
+                guard let self = self else { return }
+                // still outside after the delay? then fold
+                if !self.islandRect().insetBy(dx: -24, dy: -24).contains(NSEvent.mouseLocation) { self.model.expanded = false }
+                self.collapseWork = nil
             }
             collapseWork = w
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: w)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: w)
         }
     }
 
