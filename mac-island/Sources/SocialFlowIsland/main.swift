@@ -24,6 +24,7 @@ var kWide: CGFloat = 920
 let kTabBarSpace: CGFloat = 46
 // Matched to this Mac's real notch at launch (height = notch height, width = notch + two small wings).
 var kCollapsed = CGSize(width: 340, height: 34)
+let kWing: CGFloat = 125   // room on each side of the notch for the clock / prayer text
 
 // MARK: - Data from island.php
 
@@ -960,7 +961,7 @@ struct IslandView: View {
         } else {
             HStack(spacing: 0) {
                 peekLeft
-                Spacer(minLength: kCollapsed.width - 2 * 92 + 8)
+                Spacer(minLength: kCollapsed.width - 2 * kWing + 8)
                 peekRight
             }
             .padding(.horizontal, 16).frame(width: kCollapsed.width, height: kCollapsed.height)
@@ -2075,7 +2076,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let notchH = scr.safeAreaInsets.top > 0 ? scr.safeAreaInsets.top : NSStatusBar.system.thickness
         var notchW: CGFloat = 200
         if let l = scr.auxiliaryTopLeftArea, let r = scr.auxiliaryTopRightArea { notchW = scr.frame.width - l.width - r.width }
-        kCollapsed = CGSize(width: notchW + 2 * 92, height: notchH)
+        kCollapsed = CGSize(width: notchW + 2 * kWing, height: notchH)
         let sw = scr.frame.width
         kWide = min(max(sw - 90, 760), 1380)
         kPanelSize = NSSize(width: kWide + 60, height: 600)
