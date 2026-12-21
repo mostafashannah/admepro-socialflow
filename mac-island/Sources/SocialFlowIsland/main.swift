@@ -168,6 +168,14 @@ func hijriLine(_ d: Date) -> String {
     return f.string(from: d) + " هـ"
 }
 
+// Light look: the dark design flipped to white, with hues kept (so green stays green, blue stays blue)
+struct LightTheme: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on { content.colorInvert().hueRotation(.degrees(180)) } else { content }
+    }
+}
+
 // Cards lift a little and brighten under the mouse
 struct HoverLift: ViewModifier {
     @State private var on = false
@@ -301,6 +309,7 @@ final class IslandModel: ObservableObject {
     @Published var contentSize = CGSize(width: 920, height: 300)
     @Published var tab: IslandTab = .home
     @Published var glass = false
+    @Published var light = UserDefaults.standard.bool(forKey: "sf_island_light")
     @Published var grow: CGFloat = 1
     @Published var clockStyle: ClockStyle = ClockStyle(rawValue: UserDefaults.standard.string(forKey: "sf_island_clock") ?? "") ?? .big
     // Focus (pomodoro)
@@ -346,7 +355,7 @@ final class IslandModel: ObservableObject {
     func saveSettings() {
         let ud = UserDefaults.standard
         if let d = try? JSONEncoder().encode(widgets) { ud.set(d, forKey: kWidgetsDefault) }
-        ud.set(peek.rawValue, forKey: kPeekDefault); ud.set(accentIndex, forKey: kAccentDefault); ud.set(glass, forKey: kThemeDefault); ud.set(clockStyle.rawValue, forKey: "sf_island_clock")
+        ud.set(peek.rawValue, forKey: kPeekDefault); ud.set(accentIndex, forKey: kAccentDefault); ud.set(glass, forKey: kThemeDefault); ud.set(light, forKey: "sf_island_light"); ud.set(clockStyle.rawValue, forKey: "sf_island_clock")
     }
     func isOn(_ k: WidgetKind) -> Bool { widgets.first { $0.kind == k }?.on ?? false }
 
@@ -729,7 +738,8 @@ struct IslandView: View {
     @ViewBuilder func islandBackground(_ r: CGFloat) -> some View {
         if m.glass {
             NotchShape(radius: r).fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
-                .overlay(NotchShape(radius: r).fill(Color.black.opacity(0.35)))
+                .overlay(NotchShape(radius: r).fill(Color.black.opacity(0.18)))
+                .overlay(NotchShape(radius: r).stroke(LinearGradient(colors: [Color.white.opacity(0.35), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
         } else {
             NotchShape(radius: r).fill(Color.black)
         }
@@ -750,6 +760,7 @@ struct IslandView: View {
         }
         .frame(width: kPanelSize.width, height: kPanelSize.height, alignment: .top)
         .foregroundColor(.white)
+        .modifier(LightTheme(on: m.light && !m.glass))
         .animation(.spring(response: 0.42, dampingFraction: 0.82), value: m.expanded)
         .animation(.spring(response: 0.42, dampingFraction: 0.82), value: m.alert)
     }
@@ -1836,7 +1847,9 @@ struct SettingsView: View {
                 Picker("Voice language", selection: Binding(get: { m.voiceArabic }, set: { v in m.voiceArabic = v; UserDefaults.standard.set(v, forKey: "sf_island_voice_ar"); NotificationCenter.default.post(name: .islandVoiceChanged, object: nil) })) {
                     Text("English (say “Hi Pro”)").tag(false); Text("Arabic (قول “هاي برو”)").tag(true)
                 }
-                Toggle("Glass look (instead of black)", isOn: Binding(get: { m.glass }, set: { v in m.glass = v; m.saveSettings() }))
+                Picker("Theme", selection: Binding(get: { m.glass ? 2 : (m.light ? 1 : 0) }, set: { v in m.glass = v == 2; m.light = v == 1; m.saveSettings() })) {
+                    Text("Dark").tag(0); Text("Light").tag(1); Text("Glass (transparent, Apple style)").tag(2)
+                }.pickerStyle(.segmented)
                 Toggle("Open at login", isOn: Binding(get: { launchAtLogin }, set: { on in
                     launchAtLogin = on
                     do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch {}
