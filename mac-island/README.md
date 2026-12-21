@@ -1,27 +1,14 @@
 # SocialFlow Island (Mac notch app)
 
-A Dynamic-Island style panel that lives in the MacBook notch.
+A Dynamic-Island style panel in the MacBook notch. It has tabs for Home, Tasks, Prayer (with a tasbeeh counter), Music, Focus (a Pomodoro-style timer) and Pro. Alerts for prayer time, tasks due soon and new notifications pop up in the notch. Widgets can be turned on or off and reordered, and there's a black or glass theme.
 
-- **Collapsed:** the clock (or your running task timer), plus the next prayer countdown or a music wave.
-- **Hover:** it opens to show:
-  - Music now playing in Spotify or Apple Music, with previous, play/pause and next buttons.
-  - The task you're timing.
-  - Today's and overdue tasks.
-  - Hours tracked today.
-  - Cairo prayer times, with the next one highlighted.
-  - **Ask Pro**, the SocialFlow AI assistant. It already knows your tasks, timer and prayers, and the island stays open while you chat.
+## Install (team)
 
-Data comes from `island.php` and refreshes every 30 seconds. Pro uses `ai-proxy.php`.
+1. In Terminal, run: `curl -fsSL https://socialflow.admepro.com/downloads/install-island.sh | bash`
+2. In SocialFlow, go to My account → SocialFlow Island → **Connect this Mac**.
 
-## Install
+The app is built automatically by `.github/workflows/mac-island.yml` whenever `mac-island/` changes. The built zip goes to `downloads/SocialFlowIsland.zip`.
 
-1. On the Mac, install the Xcode Command Line Tools (`xcode-select --install`). Skip this if you already have Xcode.
-2. Build and open the app:
-   ```bash
-   cd mac-island && ./build.sh && open "SocialFlow Island.app"
-   ```
-3. In SocialFlow, go to **My account → Mac notch island → Copy key**, then paste the key into the box the app shows. You can open that box again later from the menu bar icon with "Set SocialFlow key…".
-4. The first time you play music, macOS asks to allow control of Spotify or Music. Click **OK**.
-5. Optional: to start it automatically, open **System Settings → General → Login Items** and add *SocialFlow Island*.
+## Build by hand
 
-The key is your SocialFlow sign-in, so don't share it. If it expires, copy a new one.
+`cd mac-island && ./build.sh && open "SocialFlow Island.app"`

@@ -12893,7 +12893,7 @@ function PrayerReminder({email, logs=[]}){
   const hit=seq.find(([k,,,n])=>{const left=pt[n]-nowH; return nowH>=pt[k] && left>0 && left<=0.25 && !isDone(k) && !hide[day+k];});
   if(!hit) return null;
   const [k,en,ar,,nextEn]=hit; const mins=Math.max(1,Math.round((pt[hit[3]]-nowH)*60));
-  const mark=async()=>{ setSaved(x=>({...x,[k]:true})); try{ const res=await ce("PrayerLog",[{user_email:email,prayer_date:day,prayer:k}]); const r=(Array.isArray(res)?res[0]:res); if(r) pointsBridge.prayers=[...(pointsBridge.prayers||[]),r]; }catch(e){ setSaved(x=>({...x,[k]:false})); } };
+  const mark=async()=>{ setSaved(x=>({...x,[k]:true})); try{ const res=await ce("PrayerLog",[{user_email:email,prayer_date:day,prayer:k}]); const r=res?.entities?.[0]; if(!r||r._saveError) throw new Error("save failed"); pointsBridge.prayers=[...(pointsBridge.prayers||[]),r]; }catch(e){ setSaved(x=>({...x,[k]:false})); } };
   return (
     <div style={{position:"fixed",right:16,bottom:"calc(84px + env(safe-area-inset-bottom))",zIndex:9999,width:"min(320px,calc(100vw - 32px))",background:"var(--surface)",border:"1px solid var(--accent)",borderRadius:16,boxShadow:"0 12px 32px rgba(0,0,0,.18)",padding:14}} className="fade-in">
       <div style={{display:"flex",gap:10,alignItems:"flex-start"}}>
@@ -12927,7 +12927,7 @@ function PrayerTimesCard({email, logs=[]}){
     const row=rowOf(k);
     if(row){ setOver(o=>({...o,[k]:null})); if(row.id) { try{ await de("PrayerLog",row.id); pointsBridge.prayers=(pointsBridge.prayers||[]).filter(x=>x.id!==row.id); }catch(e){ setOver(o=>({...o,[k]:row})); } } }
     else { const tmp={user_email:email,prayer_date:day,prayer:k}; setOver(o=>({...o,[k]:tmp}));
-      try{ const res=await ce("PrayerLog",[tmp]); const saved=(Array.isArray(res)?res[0]:res)||tmp; setOver(o=>({...o,[k]:saved})); pointsBridge.prayers=[...(pointsBridge.prayers||[]),saved]; }
+      try{ const res=await ce("PrayerLog",[tmp]); const r0=res?.entities?.[0]; if(!r0||r0._saveError) throw new Error("save failed"); const saved=r0; setOver(o=>({...o,[k]:saved})); pointsBridge.prayers=[...(pointsBridge.prayers||[]),saved]; }
       catch(e){ setOver(o=>({...o,[k]:null})); } }
   };
   const pt=sfPrayerTimes(cairo);
@@ -40113,19 +40113,38 @@ function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange
 }
 // Key for the SocialFlow Mac notch island app (mac-island/): this browser's sign-in key, pasted once into the Mac app.
 function MacIslandKeyCard(){
-  const [show,setShow]=useState(false); const [copied,setCopied]=useState(false);
+  const [show,setShow]=useState(false); const [copied,setCopied]=useState("");
   const key=sfSession.get();
+  const cmd="curl -fsSL https://socialflow.admepro.com/downloads/install-island.sh | bash";
+  const copy=(t,w)=>{ try{ navigator.clipboard.writeText(t); setCopied(w); setTimeout(()=>setCopied(""),1600); }catch(e){} };
+  const step=(n,title,body)=>(<div style={{display:"flex",gap:10,alignItems:"flex-start"}}>
+    <span style={{width:22,height:22,borderRadius:"50%",background:"var(--accent)",color:"#fff",fontSize:11,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>{n}</span>
+    <div style={{flex:1,minWidth:0,display:"flex",flexDirection:"column",gap:6}}><p style={{fontSize:13,fontWeight:700}}>{title}</p>{body}</div></div>);
   return (
-    <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,padding:16,display:"flex",flexDirection:"column",gap:10}}>
+    <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,padding:16,display:"flex",flexDirection:"column",gap:14}}>
       <div style={{display:"flex",alignItems:"center",gap:10}}>
         <div style={{width:32,height:32,borderRadius:9,background:"var(--surface2)",border:"1px solid var(--border)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Ico d="M4 5h16a1 1 0 0 1 1 1v10H3V6a1 1 0 0 1 1-1zM1 19h22M9 5h6v1.5a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1z" size={16} stroke="var(--text)"/></div>
-        <div><p style={{fontSize:15,fontWeight:800}}>Mac notch island</p><p style={{fontSize:11,color:"var(--text3)"}}>Paste this key into the SocialFlow Island app on your Mac. Keep it private — it signs in as you.</p></div>
+        <div><p style={{fontSize:15,fontWeight:800}}>SocialFlow Island for Mac</p><p style={{fontSize:11,color:"var(--text3)"}}>Your tasks, timer, prayer times, music and Pro — live in the MacBook notch.</p></div>
       </div>
-      {key?<div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-        <code style={{flex:1,minWidth:0,padding:"8px 10px",borderRadius:8,background:"var(--surface2)",border:"1px solid var(--border)",fontSize:11,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{show?key:"••••••••••••••••••••••••"}</code>
-        <Btn size="sm" variant="secondary" onClick={()=>setShow(v=>!v)}>{show?"Hide":"Show"}</Btn>
-        <Btn size="sm" onClick={()=>{ try{ navigator.clipboard.writeText(key); setCopied(true); setTimeout(()=>setCopied(false),1500); }catch(e){} }}>{copied?"Copied":"Copy key"}</Btn>
-      </div>:<p style={{fontSize:12,color:"var(--text3)"}}>Sign out and sign in again to get a key.</p>}
+      {step(1,"Install (one time)",<>
+        <p style={{fontSize:12,color:"var(--text3)"}}>Open <b>Terminal</b> on your Mac (⌘ Space → Terminal), paste this and press Enter:</p>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+          <code style={{flex:1,minWidth:0,padding:"8px 10px",borderRadius:8,background:"var(--surface2)",border:"1px solid var(--border)",fontSize:11,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{cmd}</code>
+          <Btn size="sm" onClick={()=>copy(cmd,"cmd")}>{copied==="cmd"?"Copied":"Copy"}</Btn>
+        </div></>)}
+      {step(2,"Connect your account",<>
+        <p style={{fontSize:12,color:"var(--text3)"}}>Click the button and allow it to open SocialFlow Island.</p>
+        {key?<div><Btn size="sm" onClick={()=>{ window.location.href="socialflow-island://connect?key="+encodeURIComponent(key); }}>Connect this Mac</Btn></div>
+          :<p style={{fontSize:12,color:"var(--text3)"}}>Sign out and sign in again first.</p>}
+      </>)}
+      {key&&<details style={{fontSize:11,color:"var(--text3)"}}><summary style={{cursor:"pointer"}}>Connect manually (key)</summary>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:8}}>
+          <code style={{flex:1,minWidth:0,padding:"8px 10px",borderRadius:8,background:"var(--surface2)",border:"1px solid var(--border)",fontSize:11,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{show?key:"••••••••••••••••••••••••"}</code>
+          <Btn size="sm" variant="secondary" onClick={()=>setShow(v=>!v)}>{show?"Hide":"Show"}</Btn>
+          <Btn size="sm" variant="secondary" onClick={()=>copy(key,"key")}>{copied==="key"?"Copied":"Copy key"}</Btn>
+        </div>
+        <p style={{marginTop:6}}>Then in the island's menu bar icon choose “Paste key from clipboard”. Keep the key private — it signs in as you.</p>
+      </details>}
     </div>
   );
 }

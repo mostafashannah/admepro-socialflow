@@ -11,7 +11,50 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') exit;
 
 $AUTH = authResolve();
 if (($AUTH['kind'] ?? '') !== 'session' || ($AUTH['session']['user_type'] ?? '') !== 'team') {
-    http_response_code(401); echo json_encode(['error' => 'Sign in again: paste a fresh key from SocialFlow → My account.']); exit;
+    http_response_code(401); // Notifications (unread)
+$notifs = []; $unread = 0;
+try {
+    $st = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE recipient_email = ? AND (is_read = 0 OR is_read IS NULL)"); $st->execute([$email]); $unread = (int)$st->fetchColumn();
+    $st = $pdo->prepare("SELECT title, message, created_at FROM notifications WHERE recipient_email = ? AND (is_read = 0 OR is_read IS NULL) ORDER BY created_at DESC LIMIT 4");
+    $st->execute([$email]);
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $notifs[] = ['title' => (string)$r['title'], 'message' => mb_substr(strip_tags((string)$r['message']), 0, 120), 'at' => (string)$r['created_at']];
+} catch (Throwable $e) {}
+
+// Leads: new today + mine still open (sales roles / admins see team totals)
+$leads = null;
+try {
+    $all = in_array($role, ['admin', 'account_director'], true);
+    $w = $all ? '1=1' : '(assigned_to = ? OR assigned_to = ?)';
+    $args = $all ? [] : [$email, $memberId];
+    $st = $pdo->prepare("SELECT COUNT(*) FROM leads WHERE $w AND status = 'new'"); $st->execute($args); $newL = (int)$st->fetchColumn();
+    $st = $pdo->prepare("SELECT COUNT(*) FROM leads WHERE $w AND DATE(created_date) = ?"); $st->execute(array_merge($args, [$today])); $todayL = (int)$st->fetchColumn();
+    if ($newL || $todayL || $all || in_array($role, ['account_manager', 'account_executive', 'sales'], true)) $leads = ['new' => $newL, 'today' => $todayL, 'scope' => $all ? 'team' : 'mine'];
+} catch (Throwable $e) {}
+
+// Attendance today
+$attendance = null;
+try {
+    if ($memberId) {
+        $st = $pdo->prepare("SELECT check_in, check_out, status FROM attendance_records WHERE team_member_id = ? AND work_date = ? LIMIT 1");
+        $st->execute([$memberId, $today]);
+        if ($r = $st->fetch(PDO::FETCH_ASSOC)) $attendance = ['check_in' => $r['check_in'] ? substr((string)$r['check_in'], 0, 5) : '', 'check_out' => !empty($r['check_out']) ? substr((string)$r['check_out'], 0, 5) : '', 'status' => (string)$r['status']];
+        else $attendance = ['check_in' => '', 'check_out' => '', 'status' => 'not_checked_in'];
+    }
+} catch (Throwable $e) {}
+
+// Going live today (scheduled posts) — for this person's clients / everyone for admins
+$going = [];
+try {
+    $st = $pdo->prepare("SELECT title, client_name, scheduled_time FROM posts WHERE DATE(scheduled_date) = ? AND stage IN ('scheduled','approved') ORDER BY scheduled_time ASC LIMIT 6");
+    $st->execute([$today]);
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $going[] = ['title' => (string)$r['title'], 'client' => (string)($r['client_name'] ?? ''), 'time' => $r['scheduled_time'] ? substr((string)$r['scheduled_time'], 0, 5) : ''];
+} catch (Throwable $e) {}
+
+// Prayers ticked this month (points)
+$prayMonth = 0;
+try { $st = $pdo->prepare("SELECT COUNT(*) FROM prayer_logs WHERE user_email = ? AND prayer_date >= ?"); $st->execute([$email, substr($today, 0, 7) . '-01']); $prayMonth = (int)$st->fetchColumn(); } catch (Throwable $e) {}
+
+echo json_encode(['error' => 'Sign in again: paste a fresh key from SocialFlow → My account.']); exit;
 }
 $email = (string)$AUTH['session']['email'];
 $pdo = authPdo();
@@ -19,8 +62,8 @@ $tz = new DateTimeZone('Africa/Cairo');
 $now = new DateTime('now', $tz);
 $today = $now->format('Y-m-d');
 
-$name = $email;
-try { $st = $pdo->prepare("SELECT name FROM team_members WHERE email = ? LIMIT 1"); $st->execute([$email]); $name = (string)($st->fetchColumn() ?: $email); } catch (Throwable $e) {}
+$name = $email; $memberId = ''; $role = (string)($AUTH['session']['role'] ?? '');
+try { $st = $pdo->prepare("SELECT id, name FROM team_members WHERE email = ? LIMIT 1"); $st->execute([$email]); if ($r = $st->fetch(PDO::FETCH_ASSOC)) { $name = (string)($r['name'] ?: $email); $memberId = (string)$r['id']; } } catch (Throwable $e) {}
 
 // Open tasks assigned to this person
 $closed = ['published','scheduled','approved','rejected','done','completed','cancelled'];
@@ -106,7 +149,9 @@ foreach (['fajr' => 'Fajr', 'dhuhr' => 'Dhuhr', 'asr' => 'Asr', 'maghrib' => 'Ma
 }
 
 echo json_encode([
-    'name' => $name, 'now' => $now->format('c'), 'today' => $today,
+    'name' => $name, 'email' => $email, 'now' => $now->format('c'), 'today' => $today,
     'timer' => $timer, 'tracked_today' => $todaySecs,
-    'tasks' => $tasks, 'prayers' => $prayers, 'sunrise' => $pt['sunrise'],
+    'tasks' => $tasks, 'prayers' => $prayers, 'sunrise' => $pt['sunrise'], 'role' => $role,
+    'unread' => $unread, 'notifications' => $notifs, 'leads' => $leads, 'attendance' => $attendance,
+    'going_live' => $going, 'prayers_month' => $prayMonth,
 ], JSON_UNESCAPED_UNICODE);

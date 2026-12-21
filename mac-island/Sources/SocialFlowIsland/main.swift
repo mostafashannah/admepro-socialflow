@@ -1,11 +1,20 @@
 // SocialFlow Island — a Dynamic-Island style panel in the MacBook notch.
-// Collapsed: clock, running task timer, next prayer. Hover: expands to show
-// music now playing (Spotify / Apple Music), today's tasks, timeline and prayers.
+//
+// The window never changes size (that is what made v1 shake): it is a fixed transparent
+// panel at the top of the screen, and only the black island inside it animates. Mouse
+// tracking decides when the panel takes clicks, so the empty area never blocks the Mac.
 import AppKit
 import SwiftUI
+import ServiceManagement
 
 let kServer = "https://socialflow.admepro.com"
 let kKeyDefault = "sf_island_key"
+let kWidgetsDefault = "sf_island_widgets"
+let kPeekDefault = "sf_island_peek"
+let kAccentDefault = "sf_island_accent"
+let kThemeDefault = "sf_island_theme"
+let kPanelSize = NSSize(width: 760, height: 560)
+let kCollapsed = CGSize(width: 340, height: 34)
 
 // MARK: - Data from island.php
 
@@ -14,55 +23,296 @@ struct IslandTask: Codable, Identifiable {
     let due_date: String; let due_time: String; let overdue: Bool; let today: Bool
 }
 struct IslandTimer: Codable { let title: String; let client: String; let seconds: Int }
-struct IslandPrayer: Codable, Identifiable { var id: String { key }; let key: String; let name: String; let time: String; let done: Bool }
+struct IslandPrayer: Codable, Identifiable { var id: String { key }; let key: String; let name: String; let time: String; var done: Bool }
+struct IslandNotif: Codable, Identifiable { var id: String { title + at }; let title: String; let message: String; let at: String }
+struct IslandLeads: Codable { let new: Int; let today: Int; let scope: String }
+struct IslandAttendance: Codable { let check_in: String; let check_out: String; let status: String }
+struct IslandLive: Codable, Identifiable { var id: String { title + time }; let title: String; let client: String; let time: String }
 struct IslandData: Codable {
-    let name: String; let today: String; let timer: IslandTimer?; let tracked_today: Int
-    let tasks: [IslandTask]; let prayers: [IslandPrayer]; let sunrise: String
+    let name: String; let email: String?; let today: String; let timer: IslandTimer?; let tracked_today: Int
+    let tasks: [IslandTask]; var prayers: [IslandPrayer]; let sunrise: String
+    let unread: Int?; let notifications: [IslandNotif]?; let leads: IslandLeads?; let attendance: IslandAttendance?
+    let going_live: [IslandLive]?; let prayers_month: Int?
 }
 
+enum IslandTab: String, CaseIterable, Identifiable {
+    case home, tasks, prayer, music, focus, pro
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .home: return "house.fill"
+        case .tasks: return "checklist"
+        case .prayer: return "moon.stars.fill"
+        case .music: return "music.note"
+        case .focus: return "timer"
+        case .pro: return "sparkles"
+        }
+    }
+}
+struct IslandAlert: Identifiable, Equatable { let id = UUID(); let icon: String; let text: String; let tint: Color }
+let dhikrList: [(String, Int)] = [("سبحان الله", 33), ("الحمد لله", 33), ("الله أكبر", 34), ("لا إله إلا الله", 100), ("أستغفر الله", 100), ("اللهم صلِّ على محمد", 100)]
+
 struct NowPlaying: Equatable { var app = ""; var title = ""; var artist = ""; var playing = false }
+
+// MARK: - Widgets (user can turn on/off and reorder)
+
+enum WidgetKind: String, CaseIterable, Codable, Identifiable {
+    case timer, music, prayers, tasks, goingLive, notifications, leads, attendance, pro
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .timer: return "Task timer"
+        case .music: return "Now playing"
+        case .prayers: return "Prayer times"
+        case .tasks: return "Today's tasks"
+        case .goingLive: return "Going live today"
+        case .notifications: return "Notifications"
+        case .leads: return "Leads"
+        case .attendance: return "Attendance"
+        case .pro: return "Ask Pro"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .timer: return "timer"
+        case .music: return "music.note"
+        case .prayers: return "moon.stars.fill"
+        case .tasks: return "checklist"
+        case .goingLive: return "paperplane.fill"
+        case .notifications: return "bell.fill"
+        case .leads: return "person.crop.circle.badge.plus"
+        case .attendance: return "clock.badge.checkmark"
+        case .pro: return "sparkles"
+        }
+    }
+    var wide: Bool { self == .tasks || self == .prayers || self == .pro }
+}
+struct WidgetSetting: Codable, Identifiable, Equatable { var kind: WidgetKind; var on: Bool; var id: String { kind.rawValue } }
+
+enum Peek: String, CaseIterable, Identifiable {
+    case auto, clock, timer, prayer, music
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .auto: return "Smart (timer, then music, then clock)"
+        case .clock: return "Clock"
+        case .timer: return "Task timer"
+        case .prayer: return "Next prayer"
+        case .music: return "Music"
+        }
+    }
+}
+
+let accents: [(String, Color)] = [("Admepro red", Color(red: 0.85, green: 0.04, blue: 0.17)), ("Blue", Color(red: 0.25, green: 0.52, blue: 1)),
+                                  ("Green", Color(red: 0.2, green: 0.78, blue: 0.45)), ("Purple", Color(red: 0.62, green: 0.4, blue: 1)), ("Orange", Color(red: 1, green: 0.58, blue: 0.15))]
+
+// MARK: - Model
 
 final class IslandModel: ObservableObject {
     @Published var data: IslandData?
     @Published var error: String?
     @Published var music = NowPlaying()
     @Published var now = Date()
-    @Published var expanded = false { didSet { if expanded != oldValue { onExpand?(expanded) } } }
-    var onExpand: ((Bool) -> Void)?
-    private var fetchedAt = Date()
-    private var timers: [Timer] = []
-
-    var key: String { UserDefaults.standard.string(forKey: kKeyDefault) ?? "" }
-
-    // MARK: Pro (SocialFlow's AI assistant) — always one hover away
+    @Published var expanded = false
+    @Published var pinned = false
+    @Published var widgets: [WidgetSetting] = []
+    @Published var peek: Peek = .auto
+    @Published var accentIndex = 0
+    @Published var contentSize = CGSize(width: 700, height: 300)
+    @Published var tab: IslandTab = .home
+    @Published var glass = false
+    // Focus (pomodoro)
+    @Published var focusLeft = 25 * 60
+    @Published var focusRunning = false
+    @Published var focusIsBreak = false
+    @Published var focusDone = 0
+    // Tasbeeh
+    @Published var dhikrIndex = 0
+    @Published var dhikrCount = 0
+    // Live alert shown in the notch for a few seconds
+    @Published var alert: IslandAlert?
+    private var lastUnread = -1
+    private var alerted = Set<String>()
+    // Pro
     @Published var proInput = ""
     @Published var proReply = ""
     @Published var proBusy = false
-    @Published var pinned = false          // keeps the island open while chatting with Pro
     private var proHistory: [[String: String]] = []
+    private var fetchedAt = Date()
+    private var timers: [Timer] = []
 
+    var accent: Color { accents[min(max(accentIndex, 0), accents.count - 1)].1 }
+    var key: String { UserDefaults.standard.string(forKey: kKeyDefault) ?? "" }
+
+    init() {
+        let ud = UserDefaults.standard
+        if let d = ud.data(forKey: kWidgetsDefault), let w = try? JSONDecoder().decode([WidgetSetting].self, from: d) {
+            var list = w
+            for k in WidgetKind.allCases where !list.contains(where: { $0.kind == k }) { list.append(WidgetSetting(kind: k, on: true)) }
+            widgets = list
+        } else {
+            widgets = [WidgetKind.timer, .music, .prayers, .tasks, .notifications, .leads, .attendance, .goingLive, .pro].map { WidgetSetting(kind: $0, on: true) }
+        }
+        peek = Peek(rawValue: ud.string(forKey: kPeekDefault) ?? "auto") ?? .auto
+        accentIndex = ud.integer(forKey: kAccentDefault)
+        glass = ud.bool(forKey: kThemeDefault)
+    }
+    func saveSettings() {
+        let ud = UserDefaults.standard
+        if let d = try? JSONEncoder().encode(widgets) { ud.set(d, forKey: kWidgetsDefault) }
+        ud.set(peek.rawValue, forKey: kPeekDefault); ud.set(accentIndex, forKey: kAccentDefault); ud.set(glass, forKey: kThemeDefault)
+    }
+    func isOn(_ k: WidgetKind) -> Bool { widgets.first { $0.kind == k }?.on ?? false }
+
+    func start() {
+        refresh(); readMusic()
+        timers.append(Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() })
+        timers.append(Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.refresh() })
+        timers.append(Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.readMusic() })
+    }
+
+    private func request(_ path: String, method: String = "GET", body: Data? = nil) -> URLRequest? {
+        guard let url = URL(string: kServer + path) else { return nil }
+        var r = URLRequest(url: url); r.httpMethod = method; r.timeoutInterval = 30
+        r.setValue(key, forHTTPHeaderField: "X-SF-Session")
+        if let body = body { r.httpBody = body; r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        return r
+    }
+
+    func refresh() {
+        guard !key.isEmpty, let req = request("/island.php") else { error = "Connect your account: SocialFlow → My account → Connect this Mac."; return }
+        URLSession.shared.dataTask(with: req) { [weak self] body, resp, err in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if let err = err { self.error = err.localizedDescription; return }
+                if (resp as? HTTPURLResponse)?.statusCode == 401 { self.error = "Signed out — reconnect from SocialFlow → My account."; return }
+                guard let body = body, let d = try? JSONDecoder().decode(IslandData.self, from: body) else { self.error = "Could not read SocialFlow data."; return }
+                let u = d.unread ?? 0
+                if self.lastUnread >= 0 && u > self.lastUnread, let n = d.notifications?.first { self.show(IslandAlert(icon: "bell.fill", text: n.title, tint: self.accent)) }
+                self.lastUnread = u
+                self.data = d; self.error = nil; self.fetchedAt = Date()
+            }
+        }.resume()
+    }
+
+    // Every second: clock, focus timer, and live alerts
+    func tick() {
+        now = Date()
+        if focusRunning {
+            focusLeft -= 1
+            if focusLeft <= 0 {
+                if !focusIsBreak { focusDone += 1 }
+                focusIsBreak.toggle(); focusLeft = (focusIsBreak ? 5 : 25) * 60
+                show(IslandAlert(icon: focusIsBreak ? "cup.and.saucer.fill" : "brain.head.profile", text: focusIsBreak ? "Focus done — take 5 minutes" : "Break over — back to focus", tint: .green))
+                NSSound.beep()
+            }
+        }
+        guard let d = data else { return }
+        let cal = Calendar.current
+        for p in d.prayers {
+            if let t = prayerDate(p.time) {
+                let diff = now.timeIntervalSince(t)
+                let k = d.today + p.key
+                if diff >= 0 && diff < 60 && !alerted.contains(k) { alerted.insert(k); show(IslandAlert(icon: "moon.stars.fill", text: "It's time for \(p.name) prayer", tint: accent)) }
+            }
+        }
+        for task in d.tasks where task.today && !task.due_time.isEmpty {
+            if let t = prayerDate(task.due_time) {
+                let mins = t.timeIntervalSince(now) / 60
+                let k = "task" + task.id
+                if mins > 0 && mins <= 15 && !alerted.contains(k) { alerted.insert(k); show(IslandAlert(icon: "checklist", text: "Due in \(Int(mins.rounded()))m: \(task.title)", tint: .orange)) }
+            }
+        }
+        _ = cal
+    }
+    func show(_ a: IslandAlert) {
+        alert = a
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in if self?.alert?.id == a.id { self?.alert = nil } }
+    }
+    func toggleFocus() { focusRunning.toggle() }
+    func resetFocus() { focusRunning = false; focusIsBreak = false; focusLeft = 25 * 60 }
+    func dhikrTap() {
+        dhikrCount += 1
+        if dhikrCount >= dhikrList[dhikrIndex].1 { dhikrCount = 0; dhikrIndex = (dhikrIndex + 1) % dhikrList.count; NSSound(named: "Tink")?.play() }
+    }
+
+    var timerSeconds: Int? { guard let t = data?.timer else { return nil }; return t.seconds + Int(now.timeIntervalSince(fetchedAt)) }
+
+    // Tick a prayer from the island (+1 point in SocialFlow)
+    func tickPrayer(_ key: String) {
+        guard let d = data, let email = d.email, let i = d.prayers.firstIndex(where: { $0.key == key }), !d.prayers[i].done else { return }
+        data?.prayers[i].done = true
+        let body = try? JSONSerialization.data(withJSONObject: ["user_email": email, "prayer_date": d.today, "prayer": key])
+        guard var req = request("/api/prayer_logs", method: "POST", body: body) else { return }
+        req.setValue("return=representation", forHTTPHeaderField: "Prefer")
+        URLSession.shared.dataTask(with: req) { [weak self] _, resp, _ in
+            let ok = ((resp as? HTTPURLResponse)?.statusCode ?? 500) < 300
+            DispatchQueue.main.async { if !ok { self?.refresh() } }
+        }.resume()
+    }
+
+    // MARK: Music (AppleScript; macOS asks once per player)
+    private func run(_ src: String) -> String? { var err: NSDictionary?; return NSAppleScript(source: src)?.executeAndReturnError(&err).stringValue }
+    private func isRunning(_ bundle: String) -> Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty }
+    func readMusic() {
+        guard isOn(.music) else { return }
+        DispatchQueue.global(qos: .utility).async {
+            var m = NowPlaying()
+            for (app, bundle) in [("Spotify", "com.spotify.client"), ("Music", "com.apple.Music")] where self.isRunning(bundle) {
+                let s = "tell application \"\(app)\" to if player state is playing then return \"1|\" & name of current track & \"|\" & artist of current track else if player state is paused then return \"0|\" & name of current track & \"|\" & artist of current track else return \"\""
+                if let r = self.run(s), !r.isEmpty {
+                    let p = r.components(separatedBy: "|")
+                    m = NowPlaying(app: app, title: p.count > 1 ? p[1] : "", artist: p.count > 2 ? p[2] : "", playing: p.first == "1")
+                    if m.playing { break }
+                }
+            }
+            DispatchQueue.main.async { if self.music != m { self.music = m } }
+        }
+    }
+    func musicCommand(_ cmd: String) {
+        let app = music.app.isEmpty ? "Music" : music.app
+        DispatchQueue.global().async {
+            _ = self.run("tell application \"\(app)\" to \(cmd)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.readMusic() }
+        }
+    }
+
+    // MARK: Prayers
+    func prayerDate(_ hhmm: String) -> Date? {
+        let p = hhmm.split(separator: ":"); guard p.count == 2, let h = Int(p[0]), let m = Int(p[1]) else { return nil }
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "Africa/Cairo")!
+        return cal.date(bySettingHour: h, minute: m, second: 0, of: now)
+    }
+    var nextPrayer: (IslandPrayer, TimeInterval)? {
+        guard let ps = data?.prayers else { return nil }
+        for p in ps { if let d = prayerDate(p.time), d > now { return (p, d.timeIntervalSince(now)) } }
+        if let f = ps.first, let d = prayerDate(f.time) { return (f, d.addingTimeInterval(86400).timeIntervalSince(now)) }
+        return nil
+    }
+
+    // MARK: Pro
     func askPro() {
         let q = proInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty, !proBusy, let url = URL(string: kServer + "/ai-proxy.php") else { return }
+        guard !q.isEmpty, !proBusy else { return }
         pinned = true; proBusy = true; proReply = ""; proInput = ""
         proHistory.append(["role": "user", "content": q])
         if proHistory.count > 12 { proHistory.removeFirst(proHistory.count - 12) }
         let d = data
         let tasks = (d?.tasks ?? []).prefix(15).map { "- \($0.title) (\($0.client), \($0.stage), due \($0.due_date) \($0.due_time))\($0.overdue ? " OVERDUE" : "")" }.joined(separator: "\n")
-        let prayers = (d?.prayers ?? []).map { "\($0.name) \($0.time)\($0.done ? " ✓" : "")" }.joined(separator: ", ")
+        let prayers = (d?.prayers ?? []).map { "\($0.name) \($0.time)\($0.done ? " done" : "")" }.joined(separator: ", ")
         let f = DateFormatter(); f.dateFormat = "EEEE d MMMM yyyy, h:mm a"; f.timeZone = TimeZone(identifier: "Africa/Cairo")
+        let timerLine = d?.timer.map { "\($0.title) (\($0.client))" } ?? "none"
         let system = """
         You are Pro, the AI assistant inside SocialFlow by admepro, answering from the Mac notch island. Keep answers short (2-5 lines), friendly and practical. Reply in the user's language.
         Now in Cairo: \(f.string(from: Date())). User: \(d?.name ?? "team member").
-        Running timer: \(d?.timer.map { "\($0.title) (\($0.client))" } ?? "none"). Tracked today: \(hms(d?.tracked_today ?? 0)).
+        Running timer: \(timerLine). Tracked today: \(hms(d?.tracked_today ?? 0)).
+        Unread notifications: \(d?.unread ?? 0). New leads: \(d?.leads?.new ?? 0).
         Open tasks:
         \(tasks.isEmpty ? "none" : tasks)
         Prayer times today (Cairo): \(prayers).
         """
-        let body: [String: Any] = ["model": "claude-sonnet-5-5", "max_tokens": 600, "system": system, "messages": proHistory]
-        var req = URLRequest(url: url); req.httpMethod = "POST"; req.timeoutInterval = 60
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type"); req.setValue(key, forHTTPHeaderField: "X-SF-Session")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        let payload: [String: Any] = ["model": "claude-sonnet-5-5", "max_tokens": 700, "system": system, "messages": proHistory]
+        guard let req = request("/ai-proxy.php", method: "POST", body: try? JSONSerialization.data(withJSONObject: payload)) else { return }
         URLSession.shared.dataTask(with: req) { [weak self] b, _, err in
             var text = err?.localizedDescription ?? "Pro could not answer right now."
             if let b = b, let j = try? JSONSerialization.jsonObject(with: b) as? [String: Any] {
@@ -79,91 +329,25 @@ final class IslandModel: ObservableObject {
             }
         }.resume()
     }
-    func closePro() { pinned = false; proReply = ""; proHistory = []; expanded = false }
-
-    func start() {
-        refresh(); readMusic()
-        timers.append(Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.now = Date() })
-        timers.append(Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.refresh() })
-        timers.append(Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.readMusic() })
-    }
-
-    func refresh() {
-        guard !key.isEmpty, let url = URL(string: kServer + "/island.php") else { error = "Set your key from the menu bar icon."; return }
-        var req = URLRequest(url: url); req.setValue(key, forHTTPHeaderField: "X-SF-Session"); req.timeoutInterval = 15
-        URLSession.shared.dataTask(with: req) { [weak self] body, resp, err in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                if let err = err { self.error = err.localizedDescription; return }
-                if (resp as? HTTPURLResponse)?.statusCode == 401 { self.error = "Key expired — copy a new one from SocialFlow → My account."; return }
-                guard let body = body, let d = try? JSONDecoder().decode(IslandData.self, from: body) else { self.error = "Could not read SocialFlow data."; return }
-                self.data = d; self.error = nil; self.fetchedAt = Date()
-            }
-        }.resume()
-    }
-
-    // Timer seconds keep ticking locally between refreshes.
-    var timerSeconds: Int? { guard let t = data?.timer else { return nil }; return t.seconds + Int(now.timeIntervalSince(fetchedAt)) }
-
-    // MARK: Music (AppleScript; macOS asks once for permission per player)
-    private func run(_ src: String) -> String? {
-        var err: NSDictionary?
-        return NSAppleScript(source: src)?.executeAndReturnError(&err).stringValue
-    }
-    private func isRunning(_ bundle: String) -> Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty }
-    func readMusic() {
-        DispatchQueue.global(qos: .utility).async {
-            var m = NowPlaying()
-            for (app, bundle) in [("Spotify", "com.spotify.client"), ("Music", "com.apple.Music")] where self.isRunning(bundle) {
-                let s = "tell application \"\(app)\" to if player state is playing then return \"1|\" & name of current track & \"|\" & artist of current track else if player state is paused then return \"0|\" & name of current track & \"|\" & artist of current track else return \"\""
-                if let r = self.run(s), !r.isEmpty {
-                    let p = r.components(separatedBy: "|")
-                    m = NowPlaying(app: app, title: p.count > 1 ? p[1] : "", artist: p.count > 2 ? p[2] : "", playing: p.first == "1")
-                    if m.playing { break }
-                }
-            }
-            DispatchQueue.main.async { if self.music != m { self.music = m } }
-        }
-    }
-    func musicCommand(_ cmd: String) {
-        guard !music.app.isEmpty else { return }
-        let app = music.app
-        DispatchQueue.global().async { _ = self.run("tell application \"\(app)\" to \(cmd)"); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.readMusic() } }
-    }
-
-    // MARK: Prayers
-    func prayerDate(_ hhmm: String) -> Date? {
-        let p = hhmm.split(separator: ":"); guard p.count == 2, let h = Int(p[0]), let m = Int(p[1]) else { return nil }
-        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "Africa/Cairo")!
-        return cal.date(bySettingHour: h, minute: m, second: 0, of: now)
-    }
-    var nextPrayer: (IslandPrayer, TimeInterval)? {
-        guard let ps = data?.prayers else { return nil }
-        for p in ps { if let d = prayerDate(p.time), d > now { return (p, d.timeIntervalSince(now)) } }
-        if let f = ps.first, let d = prayerDate(f.time) { return (f, d.addingTimeInterval(86400).timeIntervalSince(now)) }
-        return nil
-    }
+    func closePro() { pinned = false; proReply = ""; proHistory = [] }
 }
 
 func hms(_ s: Int) -> String { let h = s / 3600, m = (s % 3600) / 60, x = s % 60; return h > 0 ? String(format: "%d:%02d:%02d", h, m, x) : String(format: "%02d:%02d", m, x) }
+func hm(_ s: Int) -> String { let h = s / 3600, m = (s % 3600) / 60; return h > 0 ? "\(h)h \(m)m" : "\(m)m" }
 func left(_ t: TimeInterval) -> String { let m = Int(t) / 60; return m >= 60 ? "\(m / 60)h \(m % 60)m" : "\(m)m" }
 func ampm(_ hhmm: String) -> String {
     let p = hhmm.split(separator: ":"); guard p.count == 2, var h = Int(p[0]) else { return hhmm }
     let suf = h >= 12 ? "PM" : "AM"; h = h % 12 == 0 ? 12 : h % 12; return "\(h):\(p[1]) \(suf)"
 }
 
-// MARK: - Views
+// MARK: - Shapes & building blocks
 
-let accent = Color(red: 0.85, green: 0.04, blue: 0.17)
-
-// Square top (flush with the screen edge), rounded bottom corners — works on macOS 13.
 struct NotchShape: Shape {
     var radius: CGFloat
     var animatableData: CGFloat { get { radius } set { radius = newValue } }
     func path(in r: CGRect) -> Path {
         var p = Path(); let c = min(radius, r.height / 2, r.width / 2)
-        p.move(to: CGPoint(x: r.minX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        p.move(to: CGPoint(x: r.minX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
         p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - c))
         p.addQuadCurve(to: CGPoint(x: r.maxX - c, y: r.maxY), control: CGPoint(x: r.maxX, y: r.maxY))
         p.addLine(to: CGPoint(x: r.minX + c, y: r.maxY))
@@ -172,142 +356,547 @@ struct NotchShape: Shape {
     }
 }
 
+struct Card<Content: View>: View {
+    let kind: WidgetKind
+    let accent: Color
+    var trailing: String = ""
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: kind.icon).font(.system(size: 10, weight: .bold)).foregroundColor(accent)
+                Text(kind.title.uppercased()).font(.system(size: 9, weight: .heavy)).kerning(0.8).foregroundColor(.white.opacity(0.5))
+                Spacer()
+                if !trailing.isEmpty { Text(trailing).font(.system(size: 9, weight: .bold)).foregroundColor(.white.opacity(0.5)) }
+            }
+            content()
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.07)))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.06), lineWidth: 1))
+    }
+}
+
+struct SizeKey: PreferenceKey {
+    static var defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
+}
+
+// MARK: - Island view
+
 struct IslandView: View {
     @ObservedObject var m: IslandModel
     var body: some View {
         VStack(spacing: 0) {
-            if m.expanded { expanded } else { collapsed }
+            ZStack(alignment: .top) {
+                if m.glass && m.expanded {
+                    NotchShape(radius: 32).fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
+                        .overlay(NotchShape(radius: 32).fill(Color.black.opacity(0.35)))
+                        .shadow(color: .black.opacity(0.4), radius: 24, y: 10)
+                } else {
+                    NotchShape(radius: m.expanded ? 32 : 16)
+                        .fill(Color.black)
+                        .shadow(color: .black.opacity(m.expanded ? 0.45 : 0), radius: 24, y: 10)
+                }
+                if m.expanded {
+                    expandedView
+                        .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .top)), removal: .opacity))
+                } else {
+                    collapsedView.transition(.opacity)
+                }
+            }
+            .frame(width: m.expanded ? m.contentSize.width : (m.alert != nil ? 460 : kCollapsed.width), height: m.expanded ? m.contentSize.height : kCollapsed.height)
+            .clipped()
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(
-            NotchShape(radius: m.expanded ? 28 : 14).fill(Color.black)
-        )
+        .frame(width: kPanelSize.width, height: kPanelSize.height, alignment: .top)
         .foregroundColor(.white)
-        .onHover { h in if h || !m.pinned { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { m.expanded = h } } }
+        .animation(.spring(response: 0.42, dampingFraction: 0.82), value: m.expanded)
+        .animation(.spring(response: 0.42, dampingFraction: 0.82), value: m.contentSize)
+        .animation(.spring(response: 0.42, dampingFraction: 0.82), value: m.alert)
     }
 
     var clock: String { let f = DateFormatter(); f.dateFormat = "h:mm"; return f.string(from: m.now) }
+    var dateLine: String { let f = DateFormatter(); f.dateFormat = "EEEE, d MMMM"; return f.string(from: m.now) }
 
-    // Collapsed: left wing = timer or clock, right wing = next prayer / music
-    var collapsed: some View {
-        HStack(spacing: 8) {
-            if let s = m.timerSeconds {
-                Circle().fill(Color.green).frame(width: 7, height: 7)
-                Text(hms(s)).font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
-            } else {
-                Text(clock).font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
+    // MARK: Collapsed (a live activity on both sides of the notch)
+    @ViewBuilder var peekLeft: some View {
+        if (m.peek == .auto || m.peek == .timer), let s = m.timerSeconds {
+            HStack(spacing: 6) {
+                Circle().fill(Color.green).frame(width: 7, height: 7).shadow(color: .green, radius: 4)
+                Text(hms(s)).font(.system(size: 12, weight: .bold, design: .rounded)).monospacedDigit()
             }
-            Spacer(minLength: 140) // the notch
-            if m.music.playing {
+        } else if (m.peek == .auto || m.peek == .music) && m.music.playing {
+            HStack(spacing: 6) {
                 Image(systemName: "waveform").font(.system(size: 11, weight: .bold)).foregroundColor(.green)
-            } else if let np = m.nextPrayer {
-                Image(systemName: "moon.stars").font(.system(size: 10))
-                Text("\(np.0.name) \(left(np.1))").font(.system(size: 11, weight: .semibold))
+                Text(m.music.title).font(.system(size: 11, weight: .semibold)).lineLimit(1).frame(maxWidth: 90, alignment: .leading)
             }
+        } else {
+            Text(clock).font(.system(size: 12, weight: .bold, design: .rounded)).monospacedDigit()
         }
-        .padding(.horizontal, 14).frame(height: 32)
+    }
+    @ViewBuilder var peekRight: some View {
+        if m.peek != .music, let np = m.nextPrayer {
+            HStack(spacing: 5) {
+                Image(systemName: "moon.stars.fill").font(.system(size: 9)).foregroundColor(m.accent)
+                Text("\(np.0.name) \(left(np.1))").font(.system(size: 11, weight: .semibold)).monospacedDigit()
+            }
+        } else if let u = m.data?.unread, u > 0 {
+            HStack(spacing: 4) {
+                Image(systemName: "bell.fill").font(.system(size: 9))
+                Text("\(u)").font(.system(size: 11, weight: .bold))
+            }.foregroundColor(m.accent)
+        }
+    }
+    @ViewBuilder var collapsedView: some View {
+        if let a = m.alert {
+            HStack(spacing: 8) {
+                Image(systemName: a.icon).font(.system(size: 11, weight: .bold)).foregroundColor(a.tint)
+                Text(a.text).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16).frame(width: 460, height: kCollapsed.height)
+        } else {
+            HStack(spacing: 0) {
+                peekLeft
+                Spacer(minLength: 150)
+                peekRight
+            }
+            .padding(.horizontal, 16).frame(width: kCollapsed.width, height: kCollapsed.height)
+        }
     }
 
-    var expanded: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Row 1: clock + timer + music
-            HStack(alignment: .top, spacing: 14) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(clock).font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
-                    Text(m.data.map { "Hi \($0.name.split(separator: " ").first.map(String.init) ?? "")" } ?? "SocialFlow").font(.system(size: 11)).foregroundColor(.gray)
+    // MARK: Expanded
+    var cardKinds: [WidgetKind] { m.widgets.filter { $0.on && $0.kind != .pro && hasContent($0.kind) }.map { $0.kind } }
+
+    var tabs: [IslandTab] {
+        IslandTab.allCases.filter { t in
+            switch t {
+            case .music: return m.isOn(.music)
+            case .prayer: return m.isOn(.prayers)
+            case .pro: return m.isOn(.pro)
+            case .tasks: return m.isOn(.tasks)
+            default: return true
+            }
+        }
+    }
+    var tabBar: some View {
+        HStack(spacing: 4) {
+            ForEach(tabs) { t in
+                Button { withAnimation(.easeInOut(duration: 0.2)) { m.tab = t } } label: {
+                    Image(systemName: t.icon).font(.system(size: 12, weight: .semibold))
+                        .frame(width: 34, height: 26)
+                        .background(Capsule().fill(m.tab == t ? Color.white.opacity(0.16) : Color.clear))
+                        .foregroundColor(m.tab == t ? .white : .white.opacity(0.5))
+                }.buttonStyle(.plain)
+            }
+        }
+        .padding(4).background(Capsule().fill(Color.white.opacity(0.06)))
+        .frame(maxWidth: .infinity)
+    }
+    @ViewBuilder var page: some View {
+        switch m.tab {
+        case .home:
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(layoutRows(cardKinds).enumerated()), id: \.offset) { item in
+                    HStack(alignment: .top, spacing: 10) {
+                        ForEach(item.element) { k in widget(k) }
+                    }
                 }
-                if let t = m.data?.timer, let s = m.timerSeconds {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 5) { Circle().fill(Color.green).frame(width: 7, height: 7); Text("Working on").font(.system(size: 10)).foregroundColor(.gray) }
-                        Text(t.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                        Text(hms(s)).font(.system(size: 16, weight: .bold, design: .rounded)).monospacedDigit().foregroundColor(.green)
-                    }.frame(maxWidth: 170, alignment: .leading)
+            }
+        case .tasks:
+            HStack(alignment: .top, spacing: 10) {
+                tasksCard
+                VStack(spacing: 10) {
+                    if hasContent(.goingLive) { goingLiveCard }
+                    if hasContent(.leads) { leadsCard }
+                    if hasContent(.notifications) { notificationsCard }
+                }.frame(width: 230)
+            }
+        case .prayer:
+            VStack(spacing: 10) { prayersCard; dhikrCard }
+        case .music:
+            musicCard
+        case .focus:
+            focusCard
+        case .pro:
+            proBar
+        }
+    }
+
+    var dhikrCard: some View {
+        let d = dhikrList[m.dhikrIndex]
+        return Card(kind: .prayers, accent: m.accent, trailing: "tap to count") {
+            HStack(spacing: 16) {
+                ZStack {
+                    Circle().stroke(Color.white.opacity(0.1), lineWidth: 5)
+                    Circle().trim(from: 0, to: CGFloat(m.dhikrCount) / CGFloat(d.1)).stroke(Color.green, style: StrokeStyle(lineWidth: 5, lineCap: .round)).rotationEffect(.degrees(-90))
+                    Text("\(m.dhikrCount)").font(.system(size: 18, weight: .bold, design: .rounded)).monospacedDigit()
+                }.frame(width: 58, height: 58)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(d.0).font(.system(size: 20, weight: .bold))
+                    Text("\(d.1) times").font(.system(size: 10)).foregroundColor(.white.opacity(0.5))
                 }
                 Spacer()
-                musicCard
+                Button { m.dhikrTap() } label: {
+                    Text("+1").font(.system(size: 16, weight: .heavy)).frame(width: 64, height: 44)
+                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(m.accent))
+                }.buttonStyle(.plain)
             }
-            // Row 2: prayers
-            HStack(spacing: 6) {
-                ForEach(m.data?.prayers ?? []) { p in
-                    let isNext = m.nextPrayer?.0.key == p.key
-                    VStack(spacing: 2) {
-                        Text(p.name).font(.system(size: 9, weight: .bold)).foregroundColor(p.done ? .green : (isNext ? .white : .gray))
-                        Text(ampm(p.time)).font(.system(size: 11, weight: .semibold)).monospacedDigit()
+        }
+    }
+    var focusCard: some View {
+        let total = (m.focusIsBreak ? 5 : 25) * 60
+        return Card(kind: .timer, accent: m.accent, trailing: "\(m.focusDone) sessions today") {
+            HStack(spacing: 22) {
+                ZStack {
+                    Circle().stroke(Color.white.opacity(0.1), lineWidth: 7)
+                    Circle().trim(from: 0, to: 1 - CGFloat(m.focusLeft) / CGFloat(total))
+                        .stroke(m.focusIsBreak ? Color.green : m.accent, style: StrokeStyle(lineWidth: 7, lineCap: .round)).rotationEffect(.degrees(-90))
+                    VStack(spacing: 0) {
+                        Text(hms(m.focusLeft)).font(.system(size: 22, weight: .bold, design: .rounded)).monospacedDigit()
+                        Text(m.focusIsBreak ? "BREAK" : "FOCUS").font(.system(size: 9, weight: .heavy)).foregroundColor(.white.opacity(0.5))
                     }
-                    .frame(maxWidth: .infinity).padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 9).fill(isNext ? accent : Color.white.opacity(0.08)))
-                }
-                if let np = m.nextPrayer {
-                    Text("\(np.0.name) in \(left(np.1))").font(.system(size: 10, weight: .bold)).foregroundColor(accent).frame(width: 92)
-                }
-            }
-            // Row 3: tasks / timeline
-            VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    Text("Today's tasks").font(.system(size: 11, weight: .bold)).foregroundColor(.gray)
-                    Spacer()
-                    if let d = m.data { Text("Tracked \(hms(d.tracked_today))").font(.system(size: 10)).foregroundColor(.gray) }
-                }
-                if let e = m.error { Text(e).font(.system(size: 11)).foregroundColor(.orange) }
-                let list = (m.data?.tasks ?? []).filter { $0.today || $0.overdue }
-                let shown = list.isEmpty ? Array((m.data?.tasks ?? []).prefix(4)) : Array(list.prefix(5))
-                if shown.isEmpty && m.error == nil { Text("Nothing due today 🎉").font(.system(size: 11)).foregroundColor(.gray) }
-                ForEach(shown) { t in
+                }.frame(width: 110, height: 110)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(m.data?.timer?.title ?? "Pick a task and focus for 25 minutes").font(.system(size: 13, weight: .semibold)).lineLimit(2)
                     HStack(spacing: 8) {
-                        Text(t.due_time.isEmpty ? (t.today ? "Today" : String(t.due_date.suffix(5))) : ampm(t.due_time))
-                            .font(.system(size: 10, weight: .semibold)).monospacedDigit().frame(width: 58, alignment: .leading)
-                            .foregroundColor(t.overdue ? .red : .gray)
-                        Text(t.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                        Spacer(minLength: 4)
-                        Text(t.client).font(.system(size: 10)).foregroundColor(.gray).lineLimit(1)
+                        Button { m.toggleFocus() } label: {
+                            Label(m.focusRunning ? "Pause" : "Start", systemImage: m.focusRunning ? "pause.fill" : "play.fill")
+                                .font(.system(size: 12, weight: .bold)).padding(.horizontal, 14).padding(.vertical, 8)
+                                .background(Capsule().fill(m.accent))
+                        }.buttonStyle(.plain)
+                        Button { m.resetFocus() } label: {
+                            Label("Reset", systemImage: "arrow.counterclockwise").font(.system(size: 12, weight: .bold))
+                                .padding(.horizontal, 12).padding(.vertical, 8).background(Capsule().fill(Color.white.opacity(0.1)))
+                        }.buttonStyle(.plain)
                     }
                 }
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { NSWorkspace.shared.open(URL(string: kServer + "/?page=my_timeline")!) }
-            proBox
-        }
-        .padding(.horizontal, 20).padding(.top, 38).padding(.bottom, 16)
-    }
-
-    var proBox: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if m.proBusy || !m.proReply.isEmpty {
-                ScrollView { Text(m.proBusy ? "Pro is thinking…" : m.proReply).font(.system(size: 12)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                    .frame(maxHeight: 90)
-            }
-            HStack(spacing: 8) {
-                Circle().fill(accent).frame(width: 22, height: 22).overlay(Text("P").font(.system(size: 11, weight: .black)))
-                TextField("Ask Pro anything…", text: $m.proInput, onCommit: { m.askPro() })
-                    .textFieldStyle(.plain).font(.system(size: 12))
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.1)))
-                    .onTapGesture { m.pinned = true }
-                if m.pinned { Button { m.closePro() } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.gray) }.buttonStyle(.plain) }
+                Spacer()
             }
         }
     }
 
-    var musicCard: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.1)).frame(width: 38, height: 38)
-                Image(systemName: m.music.app == "Spotify" ? "music.note" : "music.note.list").foregroundColor(m.music.playing ? .green : .gray)
+    var expandedView: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            header
+            page
+            tabBar
+        }
+        .padding(.horizontal, 18).padding(.top, 40).padding(.bottom, 16)
+        .frame(width: 700, alignment: .topLeading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(GeometryReader { g in Color.clear.preference(key: SizeKey.self, value: g.size) })
+        .onPreferenceChange(SizeKey.self) { s in
+            if s.height > 0 { m.contentSize = CGSize(width: 700, height: min(s.height, kPanelSize.height)) }
+        }
+    }
+
+    // Wide widgets take a full row; small ones share a row (up to 3) in the order you chose.
+    func layoutRows(_ kinds: [WidgetKind]) -> [[WidgetKind]] {
+        var rows: [[WidgetKind]] = []
+        var pending: [WidgetKind] = []
+        for k in kinds {
+            if k.wide {
+                if !pending.isEmpty { rows.append(pending); pending = [] }
+                rows.append([k])
+            } else {
+                pending.append(k)
+                if pending.count == 3 { rows.append(pending); pending = [] }
+            }
+        }
+        if !pending.isEmpty { rows.append(pending) }
+        return rows
+    }
+    func hasContent(_ k: WidgetKind) -> Bool {
+        switch k {
+        case .timer: return m.data?.timer != nil
+        case .leads: return m.data?.leads != nil
+        case .attendance: return m.data?.attendance != nil
+        case .goingLive: return !(m.data?.going_live ?? []).isEmpty
+        case .notifications: return (m.data?.unread ?? 0) > 0
+        default: return true
+        }
+    }
+
+    var greeting: String {
+        guard let d = m.data else { return "SocialFlow" }
+        return "Hi " + (d.name.split(separator: " ").first.map(String.init) ?? "")
+    }
+
+    var header: some View {
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(clock).font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                Text(dateLine).font(.system(size: 11, weight: .medium)).foregroundColor(.white.opacity(0.5))
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(m.music.title.isEmpty ? "Nothing playing" : m.music.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                Text(m.music.artist.isEmpty ? "Spotify / Music" : m.music.artist).font(.system(size: 10)).foregroundColor(.gray).lineLimit(1)
-                HStack(spacing: 14) {
-                    Button { m.musicCommand("previous track") } label: { Image(systemName: "backward.fill") }
-                    Button { m.musicCommand("playpause") } label: { Image(systemName: m.music.playing ? "pause.fill" : "play.fill") }
-                    Button { m.musicCommand("next track") } label: { Image(systemName: "forward.fill") }
-                }.buttonStyle(.plain).font(.system(size: 11)).padding(.top, 2)
-            }.frame(width: 150, alignment: .leading)
+                Text(greeting).font(.system(size: 15, weight: .bold))
+                if let e = m.error {
+                    Text(e).font(.system(size: 11)).foregroundColor(.orange).lineLimit(2)
+                } else if let d = m.data {
+                    Text("Tracked today \(hm(d.tracked_today)) · \(d.tasks.filter { $0.today || $0.overdue }.count) tasks due")
+                        .font(.system(size: 11)).foregroundColor(.white.opacity(0.5))
+                }
+            }
+            Spacer()
+            HStack(spacing: 6) {
+                if let u = m.data?.unread, u > 0 { chip("bell.fill", "\(u)") }
+                if let l = m.data?.leads, l.new > 0 { chip("person.fill.badge.plus", "\(l.new)") }
+                iconButton("arrow.up.right.square") { NSWorkspace.shared.open(URL(string: kServer)!) }
+                iconButton("gearshape.fill") { NotificationCenter.default.post(name: .openIslandSettings, object: nil) }
+            }
+        }
+    }
+    func chip(_ icon: String, _ text: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon).font(.system(size: 9, weight: .bold))
+            Text(text).font(.system(size: 11, weight: .bold))
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5).background(Capsule().fill(m.accent.opacity(0.9)))
+    }
+    func iconButton(_ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 28).background(Circle().fill(Color.white.opacity(0.1)))
+        }.buttonStyle(.plain)
+    }
+
+    @ViewBuilder func widget(_ k: WidgetKind) -> some View {
+        switch k {
+        case .timer: timerCard
+        case .music: musicCard
+        case .prayers: prayersCard
+        case .tasks: tasksCard
+        case .goingLive: goingLiveCard
+        case .notifications: notificationsCard
+        case .leads: leadsCard
+        case .attendance: attendanceCard
+        case .pro: EmptyView()
+        }
+    }
+
+    var timerCard: some View {
+        Card(kind: .timer, accent: m.accent) {
+            if let t = m.data?.timer, let s = m.timerSeconds {
+                Text(hms(s)).font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit().foregroundColor(.green)
+                Text(t.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Text(t.client).font(.system(size: 10)).foregroundColor(.white.opacity(0.5)).lineLimit(1)
+            }
+        }
+    }
+    var musicCard: some View {
+        Card(kind: .music, accent: m.accent, trailing: m.music.app) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(LinearGradient(colors: [m.accent, m.accent.opacity(0.4)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 42, height: 42)
+                    Image(systemName: m.music.playing ? "waveform" : "music.note").font(.system(size: 16, weight: .bold))
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(m.music.title.isEmpty ? "Nothing playing" : m.music.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Text(m.music.artist.isEmpty ? "Spotify · Apple Music" : m.music.artist).font(.system(size: 10)).foregroundColor(.white.opacity(0.5)).lineLimit(1)
+                }
+            }
+            HStack(spacing: 18) {
+                Button { m.musicCommand("previous track") } label: { Image(systemName: "backward.fill") }
+                Button { m.musicCommand("playpause") } label: { Image(systemName: m.music.playing ? "pause.fill" : "play.fill").font(.system(size: 15)) }
+                Button { m.musicCommand("next track") } label: { Image(systemName: "forward.fill") }
+            }
+            .buttonStyle(.plain).font(.system(size: 12)).frame(maxWidth: .infinity)
+        }
+    }
+
+    func prayerTile(_ p: IslandPrayer, isNext: Bool) -> some View {
+        let past = (m.prayerDate(p.time) ?? Date.distantFuture) <= m.now
+        let bg: Color = isNext ? m.accent : (p.done ? Color.green.opacity(0.15) : Color.white.opacity(0.06))
+        let fg: Color = p.done ? .green : (isNext ? .white : .white.opacity(0.55))
+        return Button { if past { m.tickPrayer(p.key) } } label: {
+            VStack(spacing: 2) {
+                HStack(spacing: 3) {
+                    if p.done { Image(systemName: "checkmark").font(.system(size: 8, weight: .black)) }
+                    Text(p.name).font(.system(size: 10, weight: .bold))
+                }.foregroundColor(fg)
+                Text(ampm(p.time)).font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                Text(!p.done && past ? "tap ✓" : "+1 pt").font(.system(size: 8, weight: .bold)).foregroundColor(.white.opacity(0.4))
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(bg))
+        }
+        .buttonStyle(.plain)
+    }
+    var prayersCard: some View {
+        let np = m.nextPrayer
+        let list = m.data?.prayers ?? []
+        let done = list.filter { $0.done }.count
+        return Card(kind: .prayers, accent: m.accent, trailing: "\(done)/5 today · \(m.data?.prayers_month ?? 0) this month") {
+            HStack(spacing: 6) {
+                ForEach(list) { p in prayerTile(p, isNext: np?.0.key == p.key) }
+                if let n = np {
+                    VStack(spacing: 2) {
+                        Text("NEXT").font(.system(size: 8, weight: .heavy)).foregroundColor(.white.opacity(0.5))
+                        Text(left(n.1)).font(.system(size: 15, weight: .bold, design: .rounded)).foregroundColor(m.accent)
+                    }.frame(width: 70)
+                }
+            }
+        }
+    }
+
+    func taskRow(_ t: IslandTask) -> some View {
+        let when = t.overdue ? "Overdue" : (t.due_time.isEmpty ? (t.today ? "Today" : String(t.due_date.suffix(5))) : ampm(t.due_time))
+        let sub = [t.client, t.stage].filter { !$0.isEmpty }.joined(separator: " · ")
+        return HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 2).fill(t.overdue ? Color.red : m.accent).frame(width: 3, height: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(t.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Text(sub).font(.system(size: 10)).foregroundColor(.white.opacity(0.5)).lineLimit(1)
+            }
+            Spacer()
+            Text(when).font(.system(size: 10, weight: .bold)).monospacedDigit().foregroundColor(t.overdue ? .red : .white.opacity(0.6))
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { NSWorkspace.shared.open(URL(string: kServer + "/?page=my_timeline")!) }
+    }
+    var tasksCard: some View {
+        let all = m.data?.tasks ?? []
+        let due = all.filter { $0.today || $0.overdue }
+        let shown = due.isEmpty ? Array(all.prefix(4)) : Array(due.prefix(6))
+        return Card(kind: .tasks, accent: m.accent, trailing: due.isEmpty ? "next up" : "\(due.count) due") {
+            if shown.isEmpty { Text("Nothing due — nice work").font(.system(size: 12)).foregroundColor(.white.opacity(0.6)) }
+            ForEach(shown) { t in taskRow(t) }
+        }
+    }
+    var goingLiveCard: some View {
+        Card(kind: .goingLive, accent: m.accent, trailing: "\(m.data?.going_live?.count ?? 0)") {
+            ForEach(m.data?.going_live ?? []) { p in
+                HStack {
+                    Text(p.time.isEmpty ? "—" : ampm(p.time)).font(.system(size: 10, weight: .bold)).foregroundColor(m.accent).frame(width: 52, alignment: .leading)
+                    Text(p.client.isEmpty ? p.title : p.client).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                }
+            }
+        }
+    }
+    var notificationsCard: some View {
+        Card(kind: .notifications, accent: m.accent, trailing: "\(m.data?.unread ?? 0) unread") {
+            ForEach(Array((m.data?.notifications ?? []).prefix(3))) { n in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(n.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                    Text(n.message).font(.system(size: 10)).foregroundColor(.white.opacity(0.5)).lineLimit(1)
+                }
+            }
+        }
+        .onTapGesture { NSWorkspace.shared.open(URL(string: kServer + "/?page=notifications")!) }
+    }
+    var leadsCard: some View {
+        Card(kind: .leads, accent: m.accent, trailing: m.data?.leads?.scope == "team" ? "team" : "mine") {
+            HStack(spacing: 18) {
+                VStack(alignment: .leading) {
+                    Text("\(m.data?.leads?.new ?? 0)").font(.system(size: 24, weight: .bold, design: .rounded))
+                    Text("new").font(.system(size: 10)).foregroundColor(.white.opacity(0.5))
+                }
+                VStack(alignment: .leading) {
+                    Text("\(m.data?.leads?.today ?? 0)").font(.system(size: 24, weight: .bold, design: .rounded)).foregroundColor(m.accent)
+                    Text("came today").font(.system(size: 10)).foregroundColor(.white.opacity(0.5))
+                }
+            }
+        }
+        .onTapGesture { NSWorkspace.shared.open(URL(string: kServer + "/?page=leads")!) }
+    }
+    var attendanceCard: some View {
+        let a = m.data?.attendance
+        let inT = a?.check_in ?? ""
+        let outT = a?.check_out ?? ""
+        let st = (a?.status ?? "").replacingOccurrences(of: "_", with: " ")
+        return Card(kind: .attendance, accent: m.accent) {
+            if inT.isEmpty {
+                Text("Not checked in").font(.system(size: 14, weight: .bold)).foregroundColor(.orange)
+                Button("Check in on SocialFlow") { NSWorkspace.shared.open(URL(string: kServer)!) }
+                    .buttonStyle(.plain).font(.system(size: 10, weight: .bold)).foregroundColor(m.accent)
+            } else {
+                Text("In \(ampm(inT))").font(.system(size: 18, weight: .bold, design: .rounded))
+                Text(outT.isEmpty ? "Working · \(st)" : "Out \(ampm(outT))").font(.system(size: 10)).foregroundColor(.white.opacity(0.5))
+            }
+        }
+    }
+
+    var proBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if m.proBusy || !m.proReply.isEmpty {
+                ScrollView {
+                    Text(m.proBusy ? "Pro is thinking…" : m.proReply).font(.system(size: 12)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 110)
+                .padding(10).background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.06)))
+            }
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle().fill(LinearGradient(colors: [m.accent, m.accent.opacity(0.5)], startPoint: .top, endPoint: .bottom))
+                    Image(systemName: "sparkles").font(.system(size: 11, weight: .bold))
+                }.frame(width: 28, height: 28)
+                TextField("Ask Pro anything…", text: $m.proInput, onCommit: { m.askPro() })
+                    .textFieldStyle(.plain).font(.system(size: 13))
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(Capsule().fill(Color.white.opacity(0.09)))
+                    .onTapGesture { m.pinned = true }
+                if m.pinned {
+                    Button { m.closePro() } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 16)).foregroundColor(.white.opacity(0.5)) }
+                        .buttonStyle(.plain)
+                }
+            }
         }
     }
 }
 
-// MARK: - Window in the notch
+// MARK: - Settings window
+
+extension Notification.Name { static let openIslandSettings = Notification.Name("openIslandSettings") }
+
+struct SettingsView: View {
+    @ObservedObject var m: IslandModel
+    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    var body: some View {
+        Form {
+            Section("Widgets — turn on/off and reorder") {
+                ForEach(m.widgets.indices, id: \.self) { i in
+                    HStack {
+                        Image(systemName: m.widgets[i].kind.icon).frame(width: 20)
+                        Toggle(m.widgets[i].kind.title, isOn: Binding(get: { m.widgets[i].on }, set: { v in m.widgets[i].on = v; m.saveSettings() }))
+                        Spacer()
+                        Button { move(i, -1) } label: { Image(systemName: "chevron.up") }.disabled(i == 0)
+                        Button { move(i, 1) } label: { Image(systemName: "chevron.down") }.disabled(i == m.widgets.count - 1)
+                    }
+                }
+            }
+            Section("Island") {
+                Picker("Next to the notch show", selection: Binding(get: { m.peek }, set: { v in m.peek = v; m.saveSettings() })) {
+                    ForEach(Peek.allCases) { p in Text(p.title).tag(p) }
+                }
+                Picker("Accent colour", selection: Binding(get: { m.accentIndex }, set: { v in m.accentIndex = v; m.saveSettings() })) {
+                    ForEach(accents.indices, id: \.self) { i in Text(accents[i].0).tag(i) }
+                }
+                Toggle("Glass look (instead of black)", isOn: Binding(get: { m.glass }, set: { v in m.glass = v; m.saveSettings() }))
+                Toggle("Open at login", isOn: Binding(get: { launchAtLogin }, set: { on in
+                    launchAtLogin = on
+                    do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch {}
+                }))
+            }
+            Section("Account") {
+                Text(m.data.map { "Connected as \($0.name)" } ?? "Not connected").foregroundColor(.secondary)
+                Button("Reconnect (opens SocialFlow)") { NSWorkspace.shared.open(URL(string: kServer + "/?page=account")!) }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 440, height: 560)
+    }
+    func move(_ i: Int, _ d: Int) {
+        let j = i + d
+        guard j >= 0, j < m.widgets.count else { return }
+        m.widgets.swapAt(i, j); m.saveSettings()
+    }
+}
+
+// MARK: - Panel + app
 
 final class IslandPanel: NSPanel {
     override var canBecomeKey: Bool { true }   // so you can type to Pro
@@ -318,39 +907,83 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = IslandModel()
     var panel: IslandPanel!
     var status: NSStatusItem!
-    let small = NSSize(width: 330, height: 32)
-    let big = NSSize(width: 640, height: 400)
+    var settingsWindow: NSWindow?
+    var monitors: [Any] = []
+    var collapseWork: DispatchWorkItem?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        panel = IslandPanel(contentRect: frame(for: small), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        // Links like socialflow-island://connect?key=… come from the "Connect this Mac" button in SocialFlow.
+        NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
+                                                     forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
+
+        panel = IslandPanel(contentRect: panelFrame(), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false
         panel.level = .statusBar + 1
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         panel.isMovable = false
-        let host = NSHostingView(rootView: IslandView(m: model))
-        host.wantsLayer = true
-        panel.contentView = host
+        panel.ignoresMouseEvents = true
+        panel.contentView = NSHostingView(rootView: IslandView(m: model))
         panel.orderFrontRegardless()
-        model.onExpand = { [weak self] open in self?.resize(open) }
+
         model.start()
-        setupMenu()
-        setupEditMenu()
+        setupMenu(); setupEditMenu()
+        // Track the mouse ourselves: the window never resizes, so nothing shakes.
+        if let g = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: { [weak self] _ in self?.track() }) { monitors.append(g) }
+        if let l = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: { [weak self] e in self?.track(); return e }) { monitors.append(l) }
+        Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.track() }
+
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-            guard let self = self else { return }; self.panel.setFrame(self.frame(for: self.model.expanded ? self.big : self.small), display: true)
+            guard let self = self else { return }
+            self.panel.setFrame(self.panelFrame(), display: true)
         }
-        if model.key.isEmpty { askKey() }
+        NotificationCenter.default.addObserver(forName: .openIslandSettings, object: nil, queue: .main) { [weak self] _ in self?.openSettings() }
+        if UserDefaults.standard.object(forKey: "sf_island_login_set") == nil {
+            try? SMAppService.mainApp.register()
+            UserDefaults.standard.set(true, forKey: "sf_island_login_set")
+        }
     }
 
-    func frame(for size: NSSize) -> NSRect {
-        let s = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens[0]
-        let f = s.frame
+    func screen() -> NSScreen { NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens[0] }
+    func panelFrame() -> NSRect {
+        let f = screen().frame
+        return NSRect(x: f.midX - kPanelSize.width / 2, y: f.maxY - kPanelSize.height, width: kPanelSize.width, height: kPanelSize.height)
+    }
+
+    // Visible island rect in screen coordinates
+    func islandRect() -> NSRect {
+        let f = panelFrame()
+        let size = model.expanded ? model.contentSize : kCollapsed
         return NSRect(x: f.midX - size.width / 2, y: f.maxY - size.height, width: size.width, height: size.height)
     }
-    func resize(_ open: Bool) {
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.25
-            panel.animator().setFrame(frame(for: open ? big : small), display: true)
+    func track() {
+        let p = NSEvent.mouseLocation
+        let r = islandRect()
+        let hot = model.expanded ? r.insetBy(dx: -12, dy: -12) : r.insetBy(dx: -6, dy: -4)
+        let inside = hot.contains(p)
+        panel.ignoresMouseEvents = !(inside || model.pinned)
+        if inside {
+            collapseWork?.cancel(); collapseWork = nil
+            if !model.expanded { model.expanded = true }
+        } else if model.expanded && !model.pinned && collapseWork == nil {
+            let w = DispatchWorkItem { [weak self] in
+                self?.model.expanded = false
+                self?.collapseWork = nil
+            }
+            collapseWork = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: w)
+        }
+    }
+
+    @objc func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        guard let s = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
+              let u = URLComponents(string: s),
+              let key = u.queryItems?.first(where: { $0.name == "key" })?.value, !key.isEmpty else { return }
+        UserDefaults.standard.set(key, forKey: kKeyDefault)
+        model.refresh()
+        model.expanded = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            if self?.model.pinned == false { self?.model.expanded = false }
         }
     }
 
@@ -360,44 +993,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "Open SocialFlow", action: #selector(openApp), keyEquivalent: "o").target = self
         menu.addItem(withTitle: "Ask Pro…", action: #selector(openPro), keyEquivalent: "p").target = self
+        menu.addItem(withTitle: "Customize widgets…", action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(withTitle: "Refresh now", action: #selector(refresh), keyEquivalent: "r").target = self
-        menu.addItem(withTitle: "Set SocialFlow key…", action: #selector(askKey), keyEquivalent: "k").target = self
         menu.addItem(withTitle: "Paste key from clipboard", action: #selector(pasteKey), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit SocialFlow Island", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         status.menu = menu
     }
-    @objc func openPro() { model.pinned = true; model.expanded = true; panel.makeKey() }
-    @objc func openApp() { NSWorkspace.shared.open(URL(string: kServer)!) }
-    @objc func refresh() { model.refresh(); model.readMusic() }
-    @objc func pasteKey() {
-        let k = (NSPasteboard.general.string(forType: .string) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !k.isEmpty else { return }
-        UserDefaults.standard.set(k, forKey: kKeyDefault); model.refresh()
-    }
-    // Accessory apps have no Edit menu, so ⌘V/⌘C/⌘A need one to work in text fields.
     func setupEditMenu() {
-        let main = NSMenu(); let editItem = NSMenuItem(); main.addItem(editItem)
-        let edit = NSMenu(title: "Edit"); editItem.submenu = edit
+        let main = NSMenu()
+        let editItem = NSMenuItem()
+        main.addItem(editItem)
+        let edit = NSMenu(title: "Edit")
+        editItem.submenu = edit
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         NSApp.mainMenu = main
     }
-    @objc func askKey() {
-        NSApp.activate(ignoringOtherApps: true)
-        let a = NSAlert()
-        a.messageText = "SocialFlow key"
-        a.informativeText = "In SocialFlow open My account → Mac notch island → Copy key, then paste it here."
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        field.stringValue = model.key
-        a.accessoryView = field
-        a.addButton(withTitle: "Save"); a.addButton(withTitle: "Cancel")
-        if a.runModal() == .alertFirstButtonReturn {
-            UserDefaults.standard.set(field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: kKeyDefault)
-            model.refresh()
+    @objc func openApp() { NSWorkspace.shared.open(URL(string: kServer)!) }
+    @objc func refresh() { model.refresh(); model.readMusic() }
+    @objc func openPro() { model.pinned = true; model.expanded = true; panel.ignoresMouseEvents = false; panel.makeKey() }
+    @objc func pasteKey() {
+        let k = (NSPasteboard.general.string(forType: .string) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !k.isEmpty else { return }
+        UserDefaults.standard.set(k, forKey: kKeyDefault)
+        model.refresh()
+    }
+    @objc func openSettings() {
+        if settingsWindow == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 560), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            w.title = "SocialFlow Island"
+            w.isReleasedWhenClosed = false
+            w.contentView = NSHostingView(rootView: SettingsView(m: model))
+            w.center()
+            settingsWindow = w
         }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
     }
 }
 

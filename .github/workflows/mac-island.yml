@@ -1,0 +1,29 @@
+# Builds the SocialFlow Island Mac app whenever its code changes and publishes the zip to
+# downloads/SocialFlowIsland.zip (the VPS pulls main, so the team installs it from socialflow.admepro.com).
+name: Build Mac island
+on:
+  push:
+    branches: [main]
+    paths: ['mac-island/Sources/**', 'mac-island/Package.swift', 'mac-island/build.sh']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build app
+        run: cd mac-island && ./build.sh
+      - name: Zip
+        run: |
+          mkdir -p downloads
+          ditto -c -k --sequesterRsrc --keepParent "mac-island/SocialFlow Island.app" downloads/SocialFlowIsland.zip
+          date -u +%Y%m%d%H%M > downloads/island-version.txt
+      - name: Publish
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898729+github-actions[bot]@users.noreply.github.com"
+          git add downloads/SocialFlowIsland.zip downloads/island-version.txt
+          git commit -m "Mac island: new build [skip ci]" || exit 0
+          git pull --rebase origin main && git push origin HEAD:main

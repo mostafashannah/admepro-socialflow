@@ -3,11 +3,12 @@
 #   cd mac-island && ./build.sh && open "SocialFlow Island.app"
 set -e
 cd "$(dirname "$0")"
-swift build -c release
+swift build -c release --arch arm64 --arch x86_64 2>/dev/null || swift build -c release
+BIN=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path 2>/dev/null || swift build -c release --show-bin-path)
 APP="SocialFlow Island.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/SocialFlowIsland "$APP/Contents/MacOS/SocialFlowIsland"
+cp "$BIN/SocialFlowIsland" "$APP/Contents/MacOS/SocialFlowIsland"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -21,6 +22,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
+  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>SocialFlow Island</string><key>CFBundleURLSchemes</key><array><string>socialflow-island</string></array></dict></array>
   <key>NSAppleEventsUsageDescription</key><string>SocialFlow Island shows and controls the song playing in Spotify or Music.</string>
 </dict></plist>
 PLIST
