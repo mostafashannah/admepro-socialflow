@@ -40107,6 +40107,25 @@ function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange
 
       {/* ─── ATTENDANCE & LEAVE TAB ─── */}
       {tab==="work"&&teamMember&&<MyWorkTab member={teamMember} attendanceRecords={attendanceRecords} leaveRequests={leaveRequests} onSubmit={onSubmitLeaveRequest}/>}
+      {currentUser?.role!=="client"&&<MacIslandKeyCard/>}
+    </div>
+  );
+}
+// Key for the SocialFlow Mac notch island app (mac-island/): this browser's sign-in key, pasted once into the Mac app.
+function MacIslandKeyCard(){
+  const [show,setShow]=useState(false); const [copied,setCopied]=useState(false);
+  const key=sfSession.get();
+  return (
+    <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:16,padding:16,display:"flex",flexDirection:"column",gap:10}}>
+      <div style={{display:"flex",alignItems:"center",gap:10}}>
+        <div style={{width:32,height:32,borderRadius:9,background:"var(--surface2)",border:"1px solid var(--border)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Ico d="M4 5h16a1 1 0 0 1 1 1v10H3V6a1 1 0 0 1 1-1zM1 19h22M9 5h6v1.5a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1z" size={16} stroke="var(--text)"/></div>
+        <div><p style={{fontSize:15,fontWeight:800}}>Mac notch island</p><p style={{fontSize:11,color:"var(--text3)"}}>Paste this key into the SocialFlow Island app on your Mac. Keep it private — it signs in as you.</p></div>
+      </div>
+      {key?<div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+        <code style={{flex:1,minWidth:0,padding:"8px 10px",borderRadius:8,background:"var(--surface2)",border:"1px solid var(--border)",fontSize:11,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{show?key:"••••••••••••••••••••••••"}</code>
+        <Btn size="sm" variant="secondary" onClick={()=>setShow(v=>!v)}>{show?"Hide":"Show"}</Btn>
+        <Btn size="sm" onClick={()=>{ try{ navigator.clipboard.writeText(key); setCopied(true); setTimeout(()=>setCopied(false),1500); }catch(e){} }}>{copied?"Copied":"Copy key"}</Btn>
+      </div>:<p style={{fontSize:12,color:"var(--text3)"}}>Sign out and sign in again to get a key.</p>}
     </div>
   );
 }
