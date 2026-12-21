@@ -1,10 +1,8 @@
 # Builds the SocialFlow Island Mac app whenever its code changes and publishes the zip to
 # downloads/SocialFlowIsland.zip (the VPS pulls main, so the team installs it from socialflow.admepro.com).
 name: Build Mac island
+# Manual only for now: GitHub's Mac runners are not available on this account (the run stops at start).
 on:
-  push:
-    branches: [main]
-    paths: ['mac-island/Sources/**', 'mac-island/Package.swift', 'mac-island/build.sh']
   workflow_dispatch:
 permissions:
   contents: write

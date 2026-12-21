@@ -406,7 +406,7 @@ struct IslandView: View {
                     collapsedView.transition(.opacity)
                 }
             }
-            .frame(width: m.expanded ? m.contentSize.width : (m.alert != nil ? 460 : kCollapsed.width), height: m.expanded ? m.contentSize.height : kCollapsed.height)
+            .frame(width: m.expanded ? m.contentSize.width : (m.alert != nil ? 460 : kCollapsed.width), height: m.expanded ? m.contentSize.height : kCollapsed.height, alignment: .top)
             .clipped()
             Spacer(minLength: 0)
         }
@@ -498,13 +498,10 @@ struct IslandView: View {
     @ViewBuilder var page: some View {
         switch m.tab {
         case .home:
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(Array(layoutRows(cardKinds).enumerated()), id: \.offset) { item in
-                    HStack(alignment: .top, spacing: 10) {
-                        ForEach(item.element) { k in widget(k) }
-                    }
-                }
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(Array(cardKinds.prefix(4))) { k in mini(k) }
             }
+            .frame(height: 128)
         case .tasks:
             HStack(alignment: .top, spacing: 10) {
                 tasksCard
@@ -522,6 +519,101 @@ struct IslandView: View {
             focusCard
         case .pro:
             proBar
+        }
+    }
+
+    // Compact cards for the Home row (fixed height, side by side)
+    func miniBox<C: View>(_ k: WidgetKind, _ tab: IslandTab, @ViewBuilder _ c: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: k.icon).font(.system(size: 9, weight: .bold)).foregroundColor(m.accent)
+                Text(k.title.uppercased()).font(.system(size: 8, weight: .heavy)).kerning(0.6).foregroundColor(.white.opacity(0.5)).lineLimit(1)
+            }
+            c()
+            Spacer(minLength: 0)
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.07)))
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { m.tab = tab } }
+    }
+    @ViewBuilder func mini(_ k: WidgetKind) -> some View {
+        switch k {
+        case .prayers:
+            let list = m.data?.prayers ?? []
+            let done = list.filter { $0.done }.count
+            miniBox(k, .prayer) {
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle().stroke(Color.white.opacity(0.1), lineWidth: 5)
+                        Circle().trim(from: 0, to: CGFloat(done) / 5).stroke(Color.green, style: StrokeStyle(lineWidth: 5, lineCap: .round)).rotationEffect(.degrees(-90))
+                        Text("\(done)/5").font(.system(size: 11, weight: .bold, design: .rounded))
+                    }.frame(width: 46, height: 46)
+                    if let np = m.nextPrayer {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(np.0.name).font(.system(size: 14, weight: .bold))
+                            Text(ampm(np.0.time)).font(.system(size: 11)).foregroundColor(.white.opacity(0.6))
+                            Text("in \(left(np.1))").font(.system(size: 11, weight: .bold)).foregroundColor(m.accent)
+                        }
+                    }
+                }
+                HStack(spacing: 4) {
+                    ForEach(list) { p in Circle().fill(p.done ? Color.green : Color.white.opacity(0.15)).frame(width: 7, height: 7) }
+                }
+            }
+        case .tasks:
+            let all = m.data?.tasks ?? []
+            let due = all.filter { $0.today || $0.overdue }
+            miniBox(k, .tasks) {
+                ForEach(Array((due.isEmpty ? all : due).prefix(3))) { t in
+                    HStack(spacing: 6) {
+                        RoundedRectangle(cornerRadius: 1).fill(t.overdue ? Color.red : m.accent).frame(width: 2, height: 14)
+                        Text(t.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                    }
+                }
+                if all.isEmpty { Text("Nothing due").font(.system(size: 11)).foregroundColor(.white.opacity(0.6)) }
+                if due.count > 3 { Text("+\(due.count - 3) more").font(.system(size: 9, weight: .bold)).foregroundColor(.white.opacity(0.5)) }
+            }
+        case .music:
+            miniBox(k, .music) {
+                Text(m.music.title.isEmpty ? "Nothing playing" : m.music.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Text(m.music.artist.isEmpty ? "Spotify · Music" : m.music.artist).font(.system(size: 10)).foregroundColor(.white.opacity(0.5)).lineLimit(1)
+                HStack(spacing: 14) {
+                    Button { m.musicCommand("previous track") } label: { Image(systemName: "backward.fill") }
+                    Button { m.musicCommand("playpause") } label: { Image(systemName: m.music.playing ? "pause.fill" : "play.fill").font(.system(size: 14)) }
+                    Button { m.musicCommand("next track") } label: { Image(systemName: "forward.fill") }
+                }.buttonStyle(.plain).font(.system(size: 11)).padding(.top, 4)
+            }
+        case .timer:
+            miniBox(k, .focus) {
+                Text(hms(m.timerSeconds ?? 0)).font(.system(size: 22, weight: .bold, design: .rounded)).monospacedDigit().foregroundColor(.green)
+                Text(m.data?.timer?.title ?? "").font(.system(size: 11, weight: .semibold)).lineLimit(2)
+            }
+        case .leads:
+            miniBox(k, .tasks) {
+                Text("\(m.data?.leads?.new ?? 0)").font(.system(size: 26, weight: .bold, design: .rounded))
+                Text("new · \(m.data?.leads?.today ?? 0) today").font(.system(size: 10)).foregroundColor(.white.opacity(0.5))
+            }
+        case .notifications:
+            miniBox(k, .tasks) {
+                Text("\(m.data?.unread ?? 0) unread").font(.system(size: 13, weight: .bold)).foregroundColor(m.accent)
+                ForEach(Array((m.data?.notifications ?? []).prefix(2))) { n in Text(n.title).font(.system(size: 10)).lineLimit(1) }
+            }
+        case .attendance:
+            let inT = m.data?.attendance?.check_in ?? ""
+            miniBox(k, .home) {
+                Text(inT.isEmpty ? "Not in" : ampm(inT)).font(.system(size: 18, weight: .bold, design: .rounded)).foregroundColor(inT.isEmpty ? .orange : .white)
+                Text(inT.isEmpty ? "Check in on SocialFlow" : "checked in").font(.system(size: 10)).foregroundColor(.white.opacity(0.5))
+            }
+        case .goingLive:
+            miniBox(k, .tasks) {
+                ForEach(Array((m.data?.going_live ?? []).prefix(3))) { p in
+                    Text("\(p.time.isEmpty ? "" : ampm(p.time) + " ")\(p.client.isEmpty ? p.title : p.client)").font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                }
+            }
+        case .pro:
+            EmptyView()
         }
     }
 
