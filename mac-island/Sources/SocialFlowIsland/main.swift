@@ -320,6 +320,12 @@ final class IslandModel: ObservableObject {
     // Tasbeeh
     @Published var dhikrIndex = 0
     @Published var dhikrCount = 0
+    @Published var dhikrTarget = max(33, UserDefaults.standard.integer(forKey: "sf_dhikr_target") == 0 ? 300 : UserDefaults.standard.integer(forKey: "sf_dhikr_target"))
+    @Published var dhikrToday = 0
+    @Published var dhikrStreak = UserDefaults.standard.integer(forKey: "sf_dhikr_streak")
+    var dhikrDayKey: String { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return "sf_dhikr_" + f.string(from: Date()) }
+    func loadDhikr() { dhikrToday = UserDefaults.standard.integer(forKey: dhikrDayKey) }
+    func setDhikrTarget(_ v: Int) { dhikrTarget = max(33, v); UserDefaults.standard.set(dhikrTarget, forKey: "sf_dhikr_target") }
     // Live alert shown in the notch for a few seconds
     @Published var alert: IslandAlert?
     private var lastUnread = -1
@@ -361,6 +367,7 @@ final class IslandModel: ObservableObject {
 
     func start() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        loadDhikr()
         refresh(); readMusic()
         timers.append(Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() })
         timers.append(Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.refresh() })
@@ -400,6 +407,7 @@ final class IslandModel: ObservableObject {
     // Every second: clock, focus timer, and live alerts
     func tick() {
         now = Date()
+        if Calendar.current.component(.hour, from: now) == 0 && Calendar.current.component(.minute, from: now) == 0 && Calendar.current.component(.second, from: now) == 1 { loadDhikr() }
         if focusRunning {
             focusLeft -= 1
             if focusLeft <= 0 {
@@ -434,7 +442,22 @@ final class IslandModel: ObservableObject {
     func toggleFocus() { focusRunning.toggle() }
     func resetFocus() { focusRunning = false; focusIsBreak = false; focusLeft = 25 * 60 }
     func dhikrTap() {
+        if UserDefaults.standard.object(forKey: dhikrDayKey) == nil { loadDhikr() }
         dhikrCount += 1
+        dhikrToday += 1
+        UserDefaults.standard.set(dhikrToday, forKey: dhikrDayKey)
+        if dhikrToday == dhikrTarget {
+            // streak: consecutive days the target was reached
+            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+            let yesterday = f.string(from: Date().addingTimeInterval(-86400))
+            let last = UserDefaults.standard.string(forKey: "sf_dhikr_last_goal") ?? ""
+            dhikrStreak = last == yesterday ? dhikrStreak + 1 : 1
+            UserDefaults.standard.set(dhikrStreak, forKey: "sf_dhikr_streak")
+            UserDefaults.standard.set(f.string(from: Date()), forKey: "sf_dhikr_last_goal")
+            show(IslandAlert(icon: "sparkles", text: "ما شاء الله — you reached today's \(dhikrTarget) tasbeeh 🌙", tint: .green))
+            notify("Daily tasbeeh done", "You reached \(dhikrTarget) today · streak \(dhikrStreak) day\(dhikrStreak == 1 ? "" : "s")")
+            NSSound(named: "Glass")?.play()
+        }
         if dhikrCount >= dhikrList[dhikrIndex].1 { dhikrCount = 0; dhikrIndex = (dhikrIndex + 1) % dhikrList.count; NSSound(named: "Tink")?.play() }
     }
 
@@ -1154,6 +1177,7 @@ struct IslandView: View {
             let done = list.filter { $0.done }.count
             let soon = (m.nextPrayer?.1 ?? 9999) < 900
             miniBox(k, .prayer) {
+                Text("Tasbeeh \(m.dhikrToday)/\(m.dhikrTarget)").font(.system(size: 8, weight: .bold)).foregroundColor(m.dhikrToday >= m.dhikrTarget ? .green : .white.opacity(0.45))
                 HStack(spacing: 10) {
                     Spacer().frame(width: 0)
                     ZStack {
@@ -1458,7 +1482,20 @@ struct IslandView: View {
 
     var dhikrCard: some View {
         let d = dhikrList[m.dhikrIndex]
-        return Card(kind: .prayers, accent: m.accent, trailing: "tap to count") {
+        let p = min(1, Double(m.dhikrToday) / Double(max(1, m.dhikrTarget)))
+        return Card(kind: .prayers, accent: m.accent, trailing: "streak \(m.dhikrStreak) day\(m.dhikrStreak == 1 ? "" : "s")") {
+            HStack(spacing: 10) {
+                Text("Today").font(.system(size: 10, weight: .bold)).foregroundColor(.white.opacity(0.6))
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.08))
+                        Capsule().fill(LinearGradient(colors: [WidgetKind.prayers.color, .green], startPoint: .leading, endPoint: .trailing)).frame(width: g.size.width * p * m.grow)
+                    }
+                }.frame(height: 8)
+                Text("\(m.dhikrToday) / \(m.dhikrTarget)").font(.system(size: 11, weight: .bold, design: .rounded)).monospacedDigit()
+                    .foregroundColor(m.dhikrToday >= m.dhikrTarget ? .green : .white)
+                Stepper("", value: Binding(get: { m.dhikrTarget }, set: { m.setDhikrTarget($0) }), in: 33...10000, step: 33).labelsHidden().help("Daily target")
+            }
             HStack(spacing: 16) {
                 ZStack {
                     Circle().stroke(Color.white.opacity(0.1), lineWidth: 5)
@@ -1972,6 +2009,7 @@ struct SettingsView: View {
                 Picker("Next to the notch show", selection: Binding(get: { m.peek }, set: { v in m.peek = v; m.saveSettings() })) {
                     ForEach(Peek.allCases) { p in Text(p.title).tag(p) }
                 }
+                Stepper("Daily tasbeeh target: \(m.dhikrTarget)", value: Binding(get: { m.dhikrTarget }, set: { m.setDhikrTarget($0) }), in: 33...10000, step: 33)
                 Picker("Clock style", selection: Binding(get: { m.clockStyle }, set: { v in m.clockStyle = v; m.saveSettings() })) {
                     ForEach(ClockStyle.allCases) { c in Text(c.title).tag(c) }
                 }
