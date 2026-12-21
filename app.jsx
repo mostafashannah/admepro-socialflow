@@ -1345,12 +1345,21 @@ function sfMemberOff(m, date){
     if(wd.length && !wd.map(Number).includes(new Date(day+"T00:00:00").getDay())) return "off (part-time day off)"; }
   return null;
 }
+// Hourly personal leave (start_time/end_time) blocks only that window, not the whole day. Returns [startMins,endMins] or null.
+function sfLeaveWindow(m, date){
+  if(!m||!date) return null; const day=String(date).slice(0,10);
+  const lr=(window.__sfData?.leaveRequests||[]).find(r=>r.status==="approved" && r.type==="personal_leave" && r.start_time && r.end_time && (r.is_company_wide || r.team_member_id===m.id) && String(r.start_date||"").slice(0,10)<=day && String(r.end_date||r.start_date||"").slice(0,10)>=day);
+  if(!lr) return null; const t=x=>{const [h,mi]=String(x).split(":").map(Number); return (h||0)*60+(mi||0);};
+  return [t(lr.start_time), t(lr.end_time)];
+}
 function sfOverlapBlocked(email, date, hhmm, dur, excludeId){
   try{
     const D=window.__sfData||{}; if(!email||!date) return false;
     // Day off (part-time day off or approved vacation/leave): nothing can be booked on that day.
     { const m=(D.team||[]).find(t=>t.email===email); const off=sfMemberOff(m, date);
-      if(off){ alert(`${m.name} is ${off} on ${String(date).slice(0,10)}. Pick another day or person.`); return true; } }
+      const lw=off&&sfLeaveWindow(m, date); const hm=hhmm?String(hhmm).split(":").map(Number):null; const st=hm?hm[0]*60+(hm[1]||0):null;
+      if(off && lw && st!=null && !(st<lw[1] && st+(Number(dur)||60)>lw[0])) { /* outside the hourly leave window: allowed */ }
+      else if(off){ alert(`${m.name} is ${off} on ${String(date).slice(0,10)}. Pick another day or person.`); return true; } }
     if(!hhmm) return false;
     const posts=(D.posts||[]).filter(p=>p.id!==excludeId);
     const clash=sfFindClash(posts, D.team, email, String(date).slice(0,10), hhmm, dur);
@@ -47136,8 +47145,9 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
           </div>
           {[...timelineMembers.filter(m=>!(collapsedRows||{})[m.email]), ...timelineMembers.filter(m=>!!(collapsedRows||{})[m.email])].map(member=>{ // stacked (collapsed) people sink to the bottom, above the AI agents
             const _dayOff = sfMemberOff(member, dateStr);
+            const _lw = _dayOff ? sfLeaveWindow(member, dateStr) : null; // hourly personal leave: only hide tasks inside the leave hours
             const memberSlots = generateDailySchedule(posts, member.email, dateStr, member.role, true)
-              .filter(sl=>!_dayOff || sl.completed_today || sl.snapshot) // day off: no open/late tasks on the lane (only work actually done that day)
+              .filter(sl=>!_dayOff || sl.completed_today || sl.snapshot || (_lw && !(sl.start_mins<_lw[1] && sl.end_mins>_lw[0]))) // day off: no open/late tasks on the lane (only work actually done that day)
               .map(slot=>{
               const ov = (scheduleOverrides||[]).find(o=>o.post_id===slot.post_id && o.user_email===member.email && o.date===dateStr);
               if(!ov) return slot;
