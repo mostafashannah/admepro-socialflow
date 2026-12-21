@@ -335,22 +335,33 @@ try {
 $finance = null;
 if (in_array($role, ['admin', 'accountant'], true)) {
     try {
-        $one = function ($sql, $args = []) use ($pdo) { $st = $pdo->prepare($sql); $st->execute($args); return (float)$st->fetchColumn(); };
+        $one = function ($sql, $args = []) use ($pdo) { try { $st = $pdo->prepare($sql); $st->execute($args); return (float)$st->fetchColumn(); } catch (Throwable $e) { return 0.0; } };
+        // Same rules as the web Finance page / dashboard: money IN = invoice payments + subscription payments
+        // + manual income (expenses type 'in', not instalment items) + paid instalments of 'in' items; OUT likewise.
+        $inBetween = function ($f, $t) use ($one) {
+            return $one("SELECT COALESCE(SUM(amount),0) FROM payments WHERE LEFT(payment_date,10) BETWEEN ? AND ?", [$f, $t])
+                 + $one("SELECT COALESCE(SUM(amount),0) FROM subscription_payments WHERE LEFT(payment_date,10) BETWEEN ? AND ?", [$f, $t])
+                 + $one("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE COALESCE(type,'out') = 'in' AND (outstanding_kind IS NULL OR outstanding_kind = '') AND LEFT(date,10) BETWEEN ? AND ?", [$f, $t])
+                 + $one("SELECT COALESCE(SUM(op.amount),0) FROM outstanding_payments op JOIN expenses e ON e.id = op.expense_id WHERE e.outstanding_kind IS NOT NULL AND e.outstanding_kind <> '' AND COALESCE(e.type,'out') = 'in' AND LEFT(op.date,10) BETWEEN ? AND ?", [$f, $t]);
+        };
+        $outBetween = function ($f, $t) use ($one) {
+            return $one("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE COALESCE(type,'out') = 'out' AND (outstanding_kind IS NULL OR outstanding_kind = '') AND LEFT(date,10) BETWEEN ? AND ?", [$f, $t])
+                 + $one("SELECT COALESCE(SUM(op.amount),0) FROM outstanding_payments op JOIN expenses e ON e.id = op.expense_id WHERE e.outstanding_kind IS NOT NULL AND e.outstanding_kind <> '' AND COALESCE(e.type,'out') = 'out' AND LEFT(op.date,10) BETWEEN ? AND ?", [$f, $t]);
+        };
         $mFrom = substr($today, 0, 7) . '-01';
         $pmFrom = date('Y-m-01', strtotime($mFrom . ' -1 month')); $pmTo = date('Y-m-t', strtotime($pmFrom));
+        $unpaidSql = "FROM invoices WHERE COALESCE(status,'') NOT IN ('paid','cancelled','draft')";
+        $balance = "GREATEST(0, COALESCE(balance_due, COALESCE(total,0) - COALESCE(amount_paid,0)))";
         $finance = [
-            'received_month' => $one("SELECT COALESCE(SUM(amount),0) FROM payments WHERE LEFT(payment_date,10) BETWEEN ? AND ?", [$mFrom, $today]),
-            'received_last_month' => $one("SELECT COALESCE(SUM(amount),0) FROM payments WHERE LEFT(payment_date,10) BETWEEN ? AND ?", [$pmFrom, $pmTo]),
-            'unpaid' => $one("SELECT COALESCE(SUM(balance_due),0) FROM invoices WHERE status NOT IN ('paid','cancelled','draft')"),
-            'overdue_count' => (int)$one("SELECT COUNT(*) FROM invoices WHERE status NOT IN ('paid','cancelled','draft') AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < ?", [$today]),
-            'overdue_amount' => $one("SELECT COALESCE(SUM(balance_due),0) FROM invoices WHERE status NOT IN ('paid','cancelled','draft') AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < ?", [$today]),
-            'expenses_month' => $one("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE LEFT(date,10) BETWEEN ? AND ?", [$mFrom, $today]),
+            'received_month' => $inBetween($mFrom, $today),
+            'received_last_month' => $inBetween($pmFrom, $pmTo),
+            'unpaid' => $one("SELECT COALESCE(SUM($balance),0) $unpaidSql"),
+            'overdue_count' => (int)$one("SELECT COUNT(*) $unpaidSql AND $balance > 0 AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < ?", [$today]),
+            'overdue_amount' => $one("SELECT COALESCE(SUM($balance),0) $unpaidSql AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < ?", [$today]),
+            'expenses_month' => $outBetween($mFrom, $today),
             'days' => [],
         ];
-        $st = $pdo->prepare("SELECT LEFT(payment_date,10) d, SUM(amount) a FROM payments WHERE LEFT(payment_date,10) >= ? GROUP BY LEFT(payment_date,10)");
-        $st->execute([date('Y-m-d', strtotime($today . ' -13 days'))]); $byDay = [];
-        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $byDay[$r['d']] = (float)$r['a'];
-        for ($i = 13; $i >= 0; $i--) { $d = date('Y-m-d', strtotime($today . " -$i days")); $finance['days'][] = ['date' => $d, 'amount' => $byDay[$d] ?? 0]; }
+        for ($i = 13; $i >= 0; $i--) { $d = date('Y-m-d', strtotime($today . " -$i days")); $finance['days'][] = ['date' => $d, 'amount' => $inBetween($d, $d)]; }
     } catch (Throwable $e) { $finance = null; }
 }
 
