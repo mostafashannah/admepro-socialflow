@@ -2032,7 +2032,7 @@ struct IslandView: View {
             Spacer()
             HStack(spacing: 6) {
                 if let d = m.data { Text("Tracked \(hm(d.tracked_today))").font(.system(size: 10, weight: .semibold)).foregroundColor(.white.opacity(0.5)).padding(.trailing, 4) }
-                if let u = m.data?.unread, u > 0 { chip("bell.fill", "\(u)") }
+                if let u = m.data?.unread, u > 0 { chip("bell.fill", u > 99 ? "99+" : "\(u)") }
                 if let l = m.data?.leads, l.new > 0 { chip("person.fill.badge.plus", "\(l.new)") }
                 if m.updateAvailable {
                     Button { m.installUpdate() } label: {
@@ -2376,10 +2376,11 @@ struct IslandView: View {
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(Capsule().fill(Color.white.opacity(0.09)))
                     .onTapGesture { m.pinned = true }
-                if m.pinned {
-                    Button { m.closePro() } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 16)).foregroundColor(.white.opacity(0.5)) }
-                        .buttonStyle(.plain)
-                }
+                Button { NotificationCenter.default.post(name: .islandProTalk, object: nil) } label: {
+                    Image(systemName: m.voiceState == "listening" ? "waveform" : "mic.fill").font(.system(size: 13, weight: .bold))
+                        .frame(width: 34, height: 34)
+                        .background(Circle().fill(m.voiceState == "listening" ? Color.green : WidgetKind.pro.color.opacity(0.85)))
+                }.buttonStyle(.plain).help("Talk to Pro (⌥⌘P)")
             }
         }
     }
