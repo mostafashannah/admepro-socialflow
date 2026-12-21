@@ -20,7 +20,8 @@ let kThemeDefault = "sf_island_theme"
 var kPanelSize = NSSize(width: 1000, height: 600)
 var kWide: CGFloat = 920
 let kTabBarSpace: CGFloat = 46
-let kCollapsed = CGSize(width: 340, height: 34)
+// Matched to this Mac's real notch at launch (height = notch height, width = notch + two small wings).
+var kCollapsed = CGSize(width: 340, height: 34)
 
 // MARK: - Data from island.php
 
@@ -627,7 +628,7 @@ struct IslandView: View {
         } else {
             HStack(spacing: 0) {
                 peekLeft
-                Spacer(minLength: 150)
+                Spacer(minLength: kCollapsed.width - 2 * 92 + 8)
                 peekRight
             }
             .padding(.horizontal, 16).frame(width: kCollapsed.width, height: kCollapsed.height)
@@ -1507,7 +1508,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
                                                      forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
 
-        let sw = screen().frame.width
+        let scr = screen()
+        let notchH = scr.safeAreaInsets.top > 0 ? scr.safeAreaInsets.top : NSStatusBar.system.thickness
+        var notchW: CGFloat = 200
+        if let l = scr.auxiliaryTopLeftArea, let r = scr.auxiliaryTopRightArea { notchW = scr.frame.width - l.width - r.width }
+        kCollapsed = CGSize(width: notchW + 2 * 92, height: notchH)
+        let sw = scr.frame.width
         kWide = min(max(sw - 90, 760), 1380)
         kPanelSize = NSSize(width: kWide + 60, height: 600)
         panel = IslandPanel(contentRect: panelFrame(), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
