@@ -366,13 +366,16 @@ final class SFEngine: NSObject, WKUIDelegate {
 
 // MARK: - ⌥Space command bar hotkey (Carbon; no extra permission needed)
 var sfHotKeyRef: EventHotKeyRef?
+var sfProHotKeyRef: EventHotKeyRef?
 func registerCommandHotKey() {
     var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-    InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-        NotificationCenter.default.post(name: .islandCommandBar, object: nil); return noErr
+    InstallEventHandler(GetApplicationEventTarget(), { _, ev, _ in
+        var hk = EventHotKeyID()
+        GetEventParameter(ev, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
+        NotificationCenter.default.post(name: hk.id == 2 ? .islandProTalk : .islandCommandBar, object: nil); return noErr
     }, 1, &spec, nil, nil)
-    let hid = EventHotKeyID(signature: OSType(0x53464953), id: 1)
-    RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), hid, GetApplicationEventTarget(), 0, &sfHotKeyRef)
+    RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), EventHotKeyID(signature: OSType(0x53464953), id: 1), GetApplicationEventTarget(), 0, &sfHotKeyRef)
+    RegisterEventHotKey(UInt32(kVK_ANSI_P), UInt32(cmdKey | optionKey), EventHotKeyID(signature: OSType(0x53464953), id: 2), GetApplicationEventTarget(), 0, &sfProHotKeyRef)
 }
 
 // MARK: - Model
@@ -1031,7 +1034,7 @@ final class IslandModel: ObservableObject {
     var onProReply: ((String) -> Void)?
     var lastQuestion = ""
     var onCloseVoice: (() -> Void)?
-    @Published var voiceOn = UserDefaults.standard.object(forKey: "sf_island_voice") as? Bool ?? true
+    @Published var voiceOn = UserDefaults.standard.object(forKey: "sf_island_voice") as? Bool ?? false
     @Published var voiceArabic = UserDefaults.standard.bool(forKey: "sf_island_voice_ar")
     @Published var voiceState = ""   // "", "listening", "thinking", "speaking"
 }
@@ -2366,6 +2369,7 @@ final class ProVoice: NSObject, AVSpeechSynthesizerDelegate {
     private var silence: Timer?
     private var restartTimer: Timer?
     private var running = false
+    private var oneShot = false
     private let synth = AVSpeechSynthesizer()
     var speakReplies = false
 
@@ -2375,6 +2379,28 @@ final class ProVoice: NSObject, AVSpeechSynthesizerDelegate {
         model.onCloseVoice = { [weak self] in self?.synth.stopSpeaking(at: .immediate) }
     }
 
+    /// ⌥⌘P: listen for one question right away (no wake word), send it to Pro, then stop the mic.
+    func listenOnce() {
+        if oneShot && awake { finishQuestion(); return }      // pressed again → send now
+        SFSpeechRecognizer.requestAuthorization { st in
+            DispatchQueue.main.async {
+                guard st == .authorized else { self.m?.voiceState = "Allow Speech Recognition in System Settings"; return }
+                AVCaptureDevice.requestAccess(for: .audio) { ok in
+                    DispatchQueue.main.async {
+                        guard ok else { return }
+                        self.synth.stopSpeaking(at: .immediate)
+                        self.oneShot = true
+                        self.begin()
+                        self.awake = true; self.wakeEnd = nil
+                        NSSound(named: "Pop")?.play()
+                        self.m?.voiceState = "listening"; self.m?.expanded = true; self.m?.pinned = true; self.m?.tab = .pro
+                        self.silence?.invalidate()
+                        self.silence = Timer.scheduledTimer(withTimeInterval: 8, repeats: false) { [weak self] _ in self?.finishQuestion() }
+                    }
+                }
+            }
+        }
+    }
     func start() {
         guard m?.voiceOn == true else { return }
         SFSpeechRecognizer.requestAuthorization { st in
@@ -2392,7 +2418,7 @@ final class ProVoice: NSObject, AVSpeechSynthesizerDelegate {
         m?.voiceState = ""
     }
     private func begin() {
-        guard running else { return }
+        guard running || oneShot else { return }
         task?.cancel(); task = nil; req?.endAudio()
         recognizer = SFSpeechRecognizer(locale: Locale(identifier: (m?.voiceArabic ?? false) ? "ar-EG" : "en-US"))
         let r = SFSpeechAudioBufferRecognitionRequest()
@@ -2408,7 +2434,7 @@ final class ProVoice: NSObject, AVSpeechSynthesizerDelegate {
             guard let self = self else { return }
             if let res = res { DispatchQueue.main.async { self.heard(res.bestTranscription.formattedString) } }
             if err != nil || (res?.isFinal ?? false) {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if self.running && !self.awake && !self.synth.isSpeaking { self.begin() } }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if self.running && !self.oneShot && !self.awake && !self.synth.isSpeaking { self.begin() } }
             }
         }
         // Recognition sessions last about a minute: refresh before that.
@@ -2434,7 +2460,7 @@ final class ProVoice: NSObject, AVSpeechSynthesizerDelegate {
             }
             if !awake { return }
         }
-        let q = wakeEnd.map { String(text[$0...]) } ?? ""
+        let q = wakeEnd.map { String(text[$0...]) } ?? (oneShot ? text : "")
         m?.proInput = q.trimmingCharacters(in: CharacterSet(charactersIn: " ,.!?،"))
         silence?.invalidate()
         silence = Timer.scheduledTimer(withTimeInterval: (m?.proInput.isEmpty ?? true) ? 6 : 1.6, repeats: false) { [weak self] _ in self?.finishQuestion() }
@@ -2446,7 +2472,13 @@ final class ProVoice: NSObject, AVSpeechSynthesizerDelegate {
     }
     private func finishQuestion() {
         awake = false
+        let wasOneShot = oneShot
+        if oneShot {
+            oneShot = false
+            if !running { task?.cancel(); req?.endAudio(); if engine.isRunning { engine.stop() }; engine.inputNode.removeTap(onBus: 0) }
+        }
         guard let m = m else { return }
+        if wasOneShot && m.proInput.isEmpty { m.voiceState = ""; return }
         if m.proInput.isEmpty { m.voiceState = ""; begin(); return }
         m.voiceState = "thinking"
         speakReplies = true
@@ -2467,13 +2499,13 @@ final class ProVoice: NSObject, AVSpeechSynthesizerDelegate {
     }
     func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
         DispatchQueue.main.async {
-            self.m?.voiceState = ""; self.begin()
+            self.m?.voiceState = ""; if self.running { self.begin() }
             // let the island fold again a little after Pro finishes talking
             DispatchQueue.main.asyncAfter(deadline: .now() + 12) { if self.m?.voiceState == "" && self.m?.pendingFile == nil { self.m?.pinned = false } }
         }
     }
     func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) {
-        DispatchQueue.main.async { self.m?.voiceState = ""; self.begin() }
+        DispatchQueue.main.async { self.m?.voiceState = ""; if self.running { self.begin() } }
     }
 }
 
@@ -2483,6 +2515,7 @@ extension Notification.Name {
     static let openIslandSettings = Notification.Name("openIslandSettings")
     static let islandVoiceChanged = Notification.Name("islandVoiceChanged")
     static let islandCommandBar = Notification.Name("islandCommandBar")
+    static let islandProTalk = Notification.Name("islandProTalk")
 }
 
 struct SettingsView: View {
@@ -2512,7 +2545,7 @@ struct SettingsView: View {
                 Picker("Accent colour", selection: Binding(get: { m.accentIndex }, set: { v in m.accentIndex = v; m.saveSettings() })) {
                     ForEach(accents.indices, id: \.self) { i in Text(accents[i].0).tag(i) }
                 }
-                Toggle("“Hi Pro” voice (wake word)", isOn: Binding(get: { m.voiceOn }, set: { v in m.voiceOn = v; UserDefaults.standard.set(v, forKey: "sf_island_voice"); NotificationCenter.default.post(name: .islandVoiceChanged, object: nil) }))
+                Toggle("Always listen for “Hi Pro” (off = use ⌥⌘P to talk)", isOn: Binding(get: { m.voiceOn }, set: { v in m.voiceOn = v; UserDefaults.standard.set(v, forKey: "sf_island_voice"); NotificationCenter.default.post(name: .islandVoiceChanged, object: nil) }))
                 Picker("Voice language", selection: Binding(get: { m.voiceArabic }, set: { v in m.voiceArabic = v; UserDefaults.standard.set(v, forKey: "sf_island_voice_ar"); NotificationCenter.default.post(name: .islandVoiceChanged, object: nil) })) {
                     Text("English (say “Hi Pro”)").tag(false); Text("Arabic (قول “هاي برو”)").tag(true)
                 }
@@ -2597,6 +2630,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
             self.panel.ignoresMouseEvents = false
             self.panel.makeKeyAndOrderFront(nil)
+        }
+        NotificationCenter.default.addObserver(forName: .islandProTalk, object: nil, queue: .main) { [weak self] _ in
+            guard let self = self else { return }
+            self.lastActivity = Date()
+            NSApp.activate(ignoringOtherApps: true)
+            self.panel.makeKeyAndOrderFront(nil)
+            self.voice.listenOnce()      // speak your question — or just type it in the Pro box
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in if let k = self?.model.key { SFEngine.shared.warmUp(key: k) } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.model.checkForUpdate() }
@@ -2684,7 +2724,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Close island", action: #selector(closeIsland), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Open SocialFlow", action: #selector(openApp), keyEquivalent: "o").target = self
-        menu.addItem(withTitle: "Ask Pro…", action: #selector(openPro), keyEquivalent: "p").target = self
+        menu.addItem(withTitle: "Ask Pro…  (⌥⌘P to talk)", action: #selector(openPro), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Customize widgets…", action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(withTitle: "Refresh now", action: #selector(refresh), keyEquivalent: "r").target = self
         menu.addItem(withTitle: "Search…  (⌥Space)", action: #selector(openSearch), keyEquivalent: "").target = self
