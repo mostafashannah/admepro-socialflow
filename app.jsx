@@ -36563,7 +36563,7 @@ function WebsiteDashSummary({setPage}) {
   return (
     <div style={{...wCard,display:"flex",flexDirection:"column",gap:12}}>
       <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
-        <div style={{display:"flex",alignItems:"center",gap:10,flex:1,minWidth:0}}><div style={{width:32,height:32,borderRadius:9,background:"var(--surface2)",border:"1px solid var(--border)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Ico d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20" size={16} stroke="var(--text)"/></div><p style={{fontWeight:800,fontSize:15}}>Website · last 7 days</p></div>
+        <div style={{display:"flex",alignItems:"center",gap:10,flex:"1 1 100%",minWidth:0}}><div style={{width:32,height:32,borderRadius:9,background:"var(--surface2)",border:"1px solid var(--border)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}><Ico d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20" size={16} stroke="var(--text)"/></div><p style={{fontWeight:800,fontSize:15,whiteSpace:"nowrap"}}>Website <span style={{fontWeight:600,fontSize:12,color:"var(--text3)"}}>· last 7 days</span></p></div>
         <span style={{display:"flex",alignItems:"center",gap:6,fontSize:12,fontWeight:700,color:lv.length?"#10b981":"var(--text3)"}}><span style={{width:8,height:8,borderRadius:"50%",background:lv.length?"#10b981":"var(--text3)",boxShadow:lv.length?"0 0 0 4px #10b98133":"none"}}/>{lv.length} on the site now</span>
         <button onClick={go} style={wBtn(false)}>Open Website →</button>
       </div>
