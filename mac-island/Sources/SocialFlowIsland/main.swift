@@ -419,7 +419,7 @@ struct IslandView: View {
                     collapsedView.transition(.opacity)
                 }
             }
-            .frame(width: m.expanded ? m.contentSize.width : (m.alert != nil ? 460 : kCollapsed.width), height: m.expanded ? m.contentSize.height : kCollapsed.height, alignment: .top)
+            .frame(width: m.expanded ? kWide : (m.alert != nil ? 460 : kCollapsed.width), height: m.expanded ? m.contentSize.height : kCollapsed.height, alignment: .top)
             .clipped()
             if m.expanded {
                 tabBar.padding(.top, 8).transition(.opacity.combined(with: .move(edge: .top)))
@@ -1100,7 +1100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Visible island rect in screen coordinates
     func islandRect() -> NSRect {
         let f = panelFrame()
-        let size = model.expanded ? CGSize(width: model.contentSize.width, height: model.contentSize.height + kTabBarSpace) : kCollapsed
+        let size = model.expanded ? CGSize(width: kWide, height: model.contentSize.height + kTabBarSpace) : kCollapsed
         return NSRect(x: f.midX - size.width / 2, y: f.maxY - size.height, width: size.width, height: size.height)
     }
     func track() {
