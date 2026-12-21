@@ -315,7 +315,9 @@ final class SFEngine: NSObject, WKUIDelegate {
         if web != nil { return }
         let cfg = WKWebViewConfiguration()
         let keyJS = (try? String(data: JSONSerialization.data(withJSONObject: [key]), encoding: .utf8)) ?? "[\"\"]"
-        cfg.userContentController.addUserScript(WKUserScript(source: "try{localStorage.setItem('sf_session', \(keyJS)[0]);}catch(e){}", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // Sign the hidden copy in: the key, plus the user profile the website keeps next to it.
+        let boot = "try{var k=\(keyJS)[0];localStorage.setItem('sf_session',k);var x=new XMLHttpRequest();x.open('GET','/island.php?me=1',false);x.setRequestHeader('X-SF-Session',k);x.send();if(x.status===200&&x.responseText.length>2)localStorage.setItem('sf_user',x.responseText);}catch(e){}"
+        cfg.userContentController.addUserScript(WKUserScript(source: boot, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let w = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820), configuration: cfg)
         w.uiDelegate = self
         // kept in an invisible off-screen window so the page runs normally

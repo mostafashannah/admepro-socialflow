@@ -21,6 +21,12 @@ $today = $now->format('Y-m-d');
 
 $name = $email; $memberId = ''; $role = (string)($AUTH['session']['role'] ?? '');
 try { $st = $pdo->prepare("SELECT id, name FROM team_members WHERE email = ? LIMIT 1"); $st->execute([$email]); if ($r = $st->fetch(PDO::FETCH_ASSOC)) { $name = (string)($r['name'] ?: $email); $memberId = (string)$r['id']; } } catch (Throwable $e) {}
+// ?me=1 — the signed-in profile only (the island's hidden SocialFlow copy needs it to open signed in)
+if (isset($_GET['me'])) {
+    try { $st = $pdo->prepare("SELECT * FROM team_members WHERE email = ? LIMIT 1"); $st->execute([$email]); $u = $st->fetch(PDO::FETCH_ASSOC) ?: []; } catch (Throwable $e) { $u = []; }
+    foreach (array_keys($u) as $k) if (preg_match('/pass|token|secret|hash|pin/i', $k)) unset($u[$k]);
+    echo json_encode($u, JSON_UNESCAPED_UNICODE); exit;
+}
 
 // ───────────── Actions from the island (POST JSON). Every action checks the person's role, like the web app. ─────────────
 $CAN_FINANCE = in_array($role, ['admin', 'accountant'], true);
