@@ -190,7 +190,7 @@ function gha_detect(string $repo, string $token, string $branch): array {
 
 /** Never read: places where a key could be written, and files with no words about the client. */
 function gha_read_skip(string $p): bool {
-    return (bool)preg_match('#(^|/)(node_modules|vendor|\.[^/]+|coverage|tests?|__tests__|migrations|fonts?)/|(^|/)\.[^/]*$|(env|secret|credential|password|passwd|private[-_]?key|id_rsa|serviceaccount|service-account)[^/]*$|\.min\.|(^|/)([^/]*lock[^/]*\.(json|yaml)|composer\.json|tsconfig[^/]*|jsconfig[^/]*|components\.json|config\.php|wp-config[^/]*|vercel\.json|netlify\.toml|CLAUDE\.md|AGENTS\.md|LICENSE[^/]*|CHANGELOG[^/]*)$|(^|/)[^/]*\.config\.[a-z]+$|(^|/)components/ui/#i', $p);
+    return (bool)preg_match('#(^|/)(node_modules|vendor|\.[^/]+|coverage|tests?|__tests__|migrations|fonts?)/|(^|/)\.[^/]*$|((^|[/._-])env([._-][^/]*)?|(secret|credential|password|passwd|private[-_]?key|id_rsa|serviceaccount|service-account)[^/]*)$|\.min\.|(^|/)(([^/]*[-._])?lock\.(json|yaml)|composer\.json|tsconfig[^/]*|jsconfig[^/]*|components\.json|config\.php|wp-config[^/]*|vercel\.json|netlify\.toml|CLAUDE\.md|AGENTS\.md|LICENSE[^/]*|CHANGELOG[^/]*)$|(^|/)[^/]*\.config\.[a-z]+$|(^|/)components/ui/#i', $p);
 }
 /** How likely a file is to say who the client is and what they do; 0 = don't read. */
 function gha_read_score(string $p): int {
@@ -209,30 +209,84 @@ function gha_read_score(string $p): int {
 }
 /** Leaves the words of a page and drops code noise. Anything that looks like a key is removed. */
 function gha_read_clean(string $t, string $path): string {
-    if (preg_match('#\.(html?|php|astro|vue|svelte|liquid)$#i', $path)) $t = preg_replace(['#<style\b.*?</style>#is', '#<script\b(?![^>]*ld\+json)[^>]*>.*?</script>#is'], '', $t) ?? $t;
+    $t = preg_replace('#[A-Za-z0-9+/=]{300,}+#', '', $t) ?? $t; // pictures and fonts saved inside the file
+    if (preg_match('#\.(html?|php|astro|vue|svelte|liquid)$#i', $path)) {
+        $t = preg_replace('#<style\b.*?</style>#is', '', $t) ?? $t;
+        $noJs = preg_replace('#<script\b(?![^>]*ld\+json)[^>]*>.*?</script>#is', '', $t) ?? $t;
+        // A page that is built by its own script keeps its words inside the script.
+        if (mb_strlen(trim(preg_replace('/\s+/', ' ', strip_tags($noJs)) ?? '')) < 400 && strlen($t) > strlen($noJs) + 500) $noJs .= "\n" . gha_read_strings($t);
+        $t = $noJs;
+    }
     $t = preg_replace(['#<svg\b.*?</svg>#is', '#data:[a-z/+.-]+;base64,[A-Za-z0-9+/=]+#i', '#\s(?:class|className|style|d|viewBox)=(?:"[^"]*"|\'[^\']*\'|\{`[^`]*`\})#', '#^\s*import\s[^\n]*$#m', '#<!--.*?-->#s'], '', $t) ?? $t;
     $t = preg_replace(['/\b(sk|pk|rk)[-_][A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}|\bAIza[\w-]{30,}|\bEAA[A-Za-z0-9]{30,}|\bAKIA[A-Z0-9]{16}|\beyJ[\w-]{20,}\.[\w.-]+/', '/((?:api[-_]?key|secret|token|password|passwd)["\']?\s*[:=]\s*)(["\'])[^"\']{6,}\2/i'], ['[removed]', '$1"[removed]"'], $t) ?? $t;
     return trim(preg_replace(['/[ \t]+/', '/\s*\n\s*/'], [' ', "\n"], $t) ?? $t);
 }
-/** The words of a website, read from its repo: the most telling files first, up to ~140,000 characters. */
+/** The sentences inside JavaScript (a built site has no other text): quoted strings that read like words, not code or class names. */
+function gha_read_strings(string $js): string {
+    if (!preg_match_all('/"((?:[^"\\\\\n]|\\\\.)++)"|\'((?:[^\'\\\\\n]|\\\\.)++)\'|`([^`$\\\\]++)`|>([^<>{}\n]++)</u', $js, $m, PREG_SET_ORDER)) return '';
+    $out = []; $len = 0;
+    foreach ($m as $x) {
+        if (($l = strlen(end($x))) < 6 || $l > 6000) continue;
+        $v = trim(preg_replace('/\s+/u', ' ', stripcslashes_u(end($x))) ?? '');
+        $contact = preg_match('/^(mailto:|tel:|https?:\/\/(www\.)?(instagram|facebook|linkedin|tiktok|wa)\.)|^[^\s@]+@[^\s@]+\.[a-z]{2,}$|^\+?\d[\d\s()-]{7,}$/i', $v);
+        if (!$contact) {
+            if (!preg_match('/\p{L}{2,}/u', $v) || (!preg_match('/\s/u', $v) && !preg_match('/\p{Arabic}/u', $v)) || preg_match('/[{};]|=>|\bfunction\b|\breturn\b|https?:\/\/(react|github|www\.w3)|Minified|use strict|typeof|[=!]==|&&|\|\|/', $v)) continue;
+            $w = explode(' ', $v); $code = count(array_filter($w, fn($y) => preg_match('/^[a-z0-9.!\[\]#%()\/_]*[-:_\[][^\s]*$|^\d|^(flex|grid|block|hidden|relative|absolute|fixed|border|rounded|transition|uppercase|truncate|italic|underline)$/', $y)));
+            if ($code * 2 >= count($w)) continue; // CSS class names
+        }
+        if (isset($out[$v])) continue;
+        $out[$v] = true; if (($len += mb_strlen($v)) > 60000) break;
+    }
+    return implode("\n", array_keys($out));
+}
+/** \n, \" and \u0645 as real characters. */
+function stripcslashes_u(string $v): string {
+    $j = json_decode('"' . preg_replace('/(?<!\\\\)"/', '\"', str_replace("\\'", "'", $v)) . '"');
+    return is_string($j) ? $j : $v;
+}
+/** The words of a website, read from its repo. When the main branch has almost none, the other branches are tried too. */
 function gha_read_site(string $repo, string $token, string $branch): array {
+    $best = gha_read_branch($repo, $token, $branch);
+    if (isset($best['error']) || $best['chars'] >= 600) return $best;
+    [$c, $l] = gha_api('GET', "/repos/$repo/branches?per_page=30", $token);
+    $n = 0; foreach ($c === 200 ? ($l ?? []) : [] as $b) {
+        if (($b['name'] ?? $branch) === $branch || ++$n > 4) continue;
+        $x = gha_read_branch($repo, $token, $b['name']);
+        if (!isset($x['error']) && $x['chars'] > $best['chars'] + 300) { $best = $x; $best['branch'] = $b['name']; }
+    }
+    return $best;
+}
+/** One branch: the most telling files first, up to ~140,000 characters. 'found' says what is in the repo, for when there is little to read. */
+function gha_read_branch(string $repo, string $token, string $branch): array {
     [$c, $r] = gha_api('GET', "/repos/$repo/git/trees/" . rawurlencode($branch) . '?recursive=1', $token);
     if ($c === 409 || $c === 404) return ['error' => 'This repo is empty.'];
     if ($c !== 200) return ['error' => "GitHub HTTP $c"];
-    $score = [];
-    foreach ($r['tree'] ?? [] as $t) if (($t['type'] ?? '') === 'blob' && ($t['size'] ?? 0) > 40 && ($t['size'] ?? 0) < 400000 && ($s = gha_read_score($t['path'])) > 0) $score[$t['path']] = $s;
+    $score = []; $big = []; $js = []; $ext = []; $count = 0;
+    foreach ($r['tree'] ?? [] as $t) {
+        if (($t['type'] ?? '') !== 'blob') continue;
+        $p = $t['path']; $size = (int)($t['size'] ?? 0); $count++;
+        $e = strtolower(pathinfo($p, PATHINFO_EXTENSION)) ?: 'other'; $ext[$e] = ($ext[$e] ?? 0) + 1;
+        $s = gha_read_score($p);
+        if ($s > 0 && $size > 40 && $size < 400000) $score[$p] = $s;
+        elseif ($s > 0 && $size >= 400000 && $size < 8000000 && preg_match('/\.(html?|json|md)$/i', $p)) $big[$p] = [$t['sha'], $s];
+        if (preg_match('/\.m?js$/i', $p) && $size > 2000 && $size < 8000000 && !preg_match('#(^|/)(node_modules|vendor|\.[^/]+)/|(secret|credential|password)|(jquery|bootstrap|swiper|gsap|polyfill|react|vendor|framework|webpack|workbox|service-worker|sw)[^/]*$#i', $p)) $js[$p] = [$t['sha'], $size];
+    }
     arsort($score); $paths = array_slice(array_keys($score), 0, 60);
     [$o, $n] = explode('/', $repo, 2); $files = []; $total = 0;
+    $add = function (string $p, string $t) use (&$files, &$total) {
+        if (mb_strlen($t) < 40 || $total >= 140000) return;
+        $t = mb_substr($t, 0, min(20000, 140000 - $total)); $total += mb_strlen($t); $files[] = ['path' => $p, 'text' => $t];
+    };
     foreach (array_chunk($paths, 20) as $chunk) {
         if ($total >= 140000) break;
         $q = ''; foreach ($chunk as $i => $p) $q .= " f$i: object(expression: " . json_encode("$branch:$p", JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . ') { ... on Blob { text } }';
         [$c, $g] = gha_api('POST', '/graphql', $token, ['query' => 'query { repository(owner: ' . json_encode($o) . ', name: ' . json_encode($n) . ") {{$q} } }"]);
         if ($c !== 200 || empty($g['data']['repository'])) { if (!$files) return ['error' => "GitHub could not open the files (HTTP $c)"]; break; }
-        foreach ($chunk as $i => $p) {
-            $t = gha_read_clean((string)($g['data']['repository']["f$i"]['text'] ?? ''), $p);
-            if (mb_strlen($t) < 40 || $total >= 140000) continue;
-            $t = mb_substr($t, 0, min(20000, 140000 - $total)); $total += mb_strlen($t); $files[] = ['path' => $p, 'text' => $t];
-        }
+        foreach ($chunk as $i => $p) $add($p, gha_read_clean((string)($g['data']['repository']["f$i"]['text'] ?? ''), $p));
     }
-    return ['files' => $files, 'chars' => $total];
+    $blob = function (string $sha) use ($repo, $token) { [$c, $b] = gha_api('GET', "/repos/$repo/git/blobs/$sha", $token); return $c === 200 ? (string)base64_decode((string)($b['content'] ?? '')) : ''; };
+    if ($total < 20000 && $big) { uasort($big, fn($a, $b) => $b[1] <=> $a[1]); foreach (array_slice($big, 0, 4, true) as $p => $x) $add($p, gha_read_clean($blob($x[0]), $p)); }
+    if ($total < 3000 && $js) { uasort($js, fn($a, $b) => $b[1] <=> $a[1]); foreach (array_slice($js, 0, 6, true) as $p => $x) $add($p, gha_read_clean(gha_read_strings($blob($x[0])), 'x.txt')); }
+    arsort($ext); $top = array_slice($ext, 0, 5, true);
+    return ['files' => $files, 'chars' => $total, 'found' => $count . ' file' . ($count === 1 ? '' : 's') . ($top ? ': ' . implode(', ', array_map(fn($k, $v) => "$v $k", array_keys($top), $top)) : '')];
 }

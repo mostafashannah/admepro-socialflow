@@ -29,6 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 // Accepts a real login session (X-SF-Session, see auth.php) or — for now —
 // the legacy shared key. $AUTH says which; stage 1 grants both the same access.
 require_once __DIR__ . '/auth-lib.php';
+require_once __DIR__ . '/inline-photo-lib.php';
 $AUTH = authResolve();
 // Not signed in: only the look of the app (colours/logo/name) may be read, with anything secret removed.
 $ANON = !$AUTH && $_SERVER['REQUEST_METHOD'] === 'GET' && in_array($_GET['table'] ?? '', ['app_settings', 'branding_assets'], true);
@@ -239,7 +240,14 @@ try {
         if ($TEAM) $rawRows = rpTeamFilterRows($pdo, $TEAM, $table, $rawRows);
         if ($CLIENT) $rawRows = rpClientFilterRows($rawRows, $table);
         $rows = array_map(fn($r) => castRow($r, $table), $rawRows);
-        echo json_encode($rows);
+        $json = json_encode($rows);
+        // The app reloads every minute: when nothing changed since the copy it already has, answer "same" instead of sending it all again.
+        // The copy is compared AFTER the role checks above, so it only ever matches what this person is allowed to see now.
+        if ($json !== false) {
+            $hash = md5($json); header('X-SF-Hash: ' . $hash);
+            if (hash_equals($hash, (string)($_SERVER['HTTP_X_SF_HAVE'] ?? ''))) { echo '{"same":true}'; exit; }
+        }
+        echo $json;
         exit;
     }
 
@@ -256,6 +264,7 @@ try {
             if ($TEAM) $record = rpTeamCheckWrite($pdo, $TEAM, $table, 'POST', null, $record);
             if ($CLIENT) $record = rpClientCheckWrite($pdo, $CLIENT, $table, 'POST', null, $record);
             if (!$record) continue;
+            $record = sfPhotoField($table, $record);
             if (empty($record['id'])) $record['id'] = generateUuid();
             $cols = array_keys($record);
             $colSql = implode(',', array_map('ident', $cols));
@@ -332,6 +341,7 @@ try {
             } catch (Throwable $e) {}
         }
         if (!$body) { echo json_encode([]); exit; }
+        $body = sfPhotoField($table, $body);
         $sets = [];
         $bind = [':id' => $id];
         foreach ($body as $k => $v) {
