@@ -12690,6 +12690,14 @@ function AdminControlCenter({data, setPage, onDecideLeaveRequest, onOpenPost, on
   // New job applications nobody has looked at yet (admin / Account Director).
   const [newApps, setNewApps] = useState([]);
   useEffect(()=>{ qe("JobApplication",{status:"new"},"-created_date",500).then(r=>setNewApps(r.entities||[])).catch(()=>{}); },[]);
+  const appeals = usePendingAppeals(viewer?.role==="admin");   // only an admin decides on appeals
+  const [apBusy, setApBusy] = useState("");
+  const decideAppeal = async (a,decision) => {
+    if(apBusy) return; setApBusy(a.id);
+    const x = await sfAppealCall("",{action:"decide",id:a.id,decision}); setApBusy(""); sfAppealsChanged();
+    sfAiPopup(x.error?`⚠️ ${x.error}`:x.warning?`⚠️ ${x.warning}`:`${a.member_name}: appeal ${decision==="approve"?"approved. "+(x.result||""):"rejected."}`);
+  };
+  const openAppeals = () => { try{ sessionStorage.setItem("sf_open_appeals","1"); localStorage.setItem("sf_tab_users",JSON.stringify("leave")); }catch(e){} setPage("users"); };
   const [openAct, setOpenAct] = useState(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const daysAgo = v => { const t = tms(v); return isNaN(t) ? null : Math.max(0, Math.floor((Date.now()-t)/864e5)); };
@@ -12706,6 +12714,9 @@ function AdminControlCenter({data, setPage, onDecideLeaveRequest, onOpenPost, on
     leaves.length && {k:"leaves", n:leaves.length, l:"leave / WFH request"+(leaves.length>1?"s":""), c:"#3b82f6", ico:Icons.calendar,
       tip:"Decide these first — the team is waiting to plan around them.",
       buttons:[{l:bulkBusy?"Approving…":"Approve all", primary:true, fn:approveAllLeaves}, {l:"Open team", fn:()=>setPage("users")}]},
+    appeals.length && {k:"appeals", n:appeals.length, l:"attendance appeal"+(appeals.length>1?"s":""), c:"#d97706", ico:Icons.calendar,
+      tip:"Approving changes the day and its deduction by itself. Open the appeals to add a note to the employee.",
+      buttons:[{l:"Open appeals", primary:true, fn:openAppeals}]},
     newApps.length && {k:"apps", n:newApps.length, l:"new job application"+(newApps.length>1?"s":"")+" to review", c:"#0ea5e9", ico:Icons.briefcase,
       tip:`Oldest has waited ${daysAgo(newApps[newApps.length-1]?.created_date)??0} day(s). Shortlist or reject so candidates aren't left hanging.`,
       list:newApps.slice(0,5).map(a=>({id:a.id, t:a.candidate_name||a.full_name||a.candidate_email||"Candidate", s:[a.job_title||a.position, a.created_date&&`${daysAgo(a.created_date)}d ago`].filter(Boolean).join(" · "),
@@ -12861,6 +12872,15 @@ function AdminControlCenter({data, setPage, onDecideLeaveRequest, onOpenPost, on
                 <button onClick={()=>onDecideLeaveRequest&&onDecideLeaveRequest(r,"approve")} style={{background:"#10b981",color:"#fff",border:"none",borderRadius:8,padding:"6px 12px",fontWeight:700,fontSize:12,cursor:"pointer"}}>Approve</button>
                 <button onClick={()=>onDecideLeaveRequest&&onDecideLeaveRequest(r,"reject")} style={{background:"#ef444418",color:"#ef4444",border:"none",borderRadius:8,padding:"6px 12px",fontWeight:700,fontSize:12,cursor:"pointer"}}>Reject</button>
               </div>))}
+          </div>}
+          {appeals.length>0&&<div style={{display:"flex",flexDirection:"column",gap:6,marginTop:leaves.length?6:12}}>
+            {appeals.slice(0,4).map(a=>(
+              <div key={a.id} style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",padding:"8px 12px",borderRadius:10,background:"var(--surface2)"}}>
+                <span style={{flex:1,minWidth:180,fontSize:13,overflowWrap:"anywhere"}}><b>{a.member_name}</b> — attendance appeal · {String(a.work_date||"").slice(0,10)} · {sfAppealAsks(a)}<br/><span dir="auto" style={{fontSize:12,color:"var(--text3)"}}>“{a.reason}”</span></span>
+                <button disabled={!!apBusy} onClick={()=>decideAppeal(a,"approve")} style={{background:"#10b981",color:"#fff",border:"none",borderRadius:8,padding:"6px 12px",fontWeight:700,fontSize:12,cursor:"pointer"}}>{apBusy===a.id?"Saving…":"Approve"}</button>
+                <button disabled={!!apBusy} onClick={()=>decideAppeal(a,"reject")} style={{background:"#ef444418",color:"#ef4444",border:"none",borderRadius:8,padding:"6px 12px",fontWeight:700,fontSize:12,cursor:"pointer"}}>Reject</button>
+              </div>))}
+            {appeals.length>4&&<button onClick={openAppeals} style={{alignSelf:"flex-start",background:"none",border:"none",color:"var(--accent)",fontWeight:700,fontSize:12,cursor:"pointer"}}>See all {appeals.length} appeals →</button>}
           </div>}
         </div>
         </FoldCard>
@@ -23129,6 +23149,7 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
   rolePerms, onUpdateTeamMember, onRemoveMember, onToggleRolePermission, onAddExpense, leaveRequests, onDecideLeaveRequest, attendanceRecords, onUpdateAttendance, onBackfillApprovedVacation, onRefundStaleAbsencePenalty,
   posts, onImpersonate, appSettings, brandingAssets, onSaveSettings, expenses, onDeclareCompanyDayOff, invoices, payments, subscriptionPayments, activityLogs=[], perfLogs=[], maiReportSessions=[], leaveCreditEvents=[], payrollRuns=[], onDecidePayrollRun, onAttendanceRecord}) {
   const [tab, setTab] = usePersistentState("sf_tab_users","team");
+  const waitingAppeals = usePendingAppeals(currentUser?.role==="admin");
   const {isMobile:umMobile} = useResponsive();   // phone-only layout tweaks below; desktop is unchanged
   const [memberStatusFilter, setMemberStatusFilter] = useState("active");
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -23240,7 +23261,7 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
   const canManageRoles = hasPerm(currentUser, rolePerms, "hr.manage_roles");
   const canApproveLeave = hasPerm(currentUser, rolePerms, "hr.approve_leave");
   const canUploadAttendance = hasPerm(currentUser, rolePerms, "hr.upload_attendance");
-  const pendingLeaveCount = (leaveRequests||[]).filter(r=>r.status==="pending").length;
+  const pendingLeaveCount = (leaveRequests||[]).filter(r=>r.status==="pending").length + waitingAppeals.length;
   const myClientIds = isScopedAccountManager ? new Set((clients||[]).filter(c=>getAccountManagerIds(c).includes(currentUser?.id)).map(c=>c.id)) : null;
   const visibleAccessRequests = isScopedAccountManager
     ? (accessRequests||[]).filter(r=>r.user_type==="client"&&myClientIds.has(r.client_id))
@@ -26321,6 +26342,17 @@ function AppealModal({record, day, onClose, onSent}) {
     </Modal>
   );
 }
+// Appeals waiting for the admin: on the dashboard, and as a count on the Leave & WFH tabs. Checked again every minute and after each decision.
+function usePendingAppeals(on){
+  const [list,setList] = useState([]);
+  useEffect(()=>{ if(!on) return; let live=true;
+    const load=async()=>{ if(document.visibilityState==="hidden") return; const r=await sfAppealCall("?list=1&pending=1"); if(live&&!r.error) setList((r.appeals||[]).filter(a=>a.status==="pending")); };
+    load(); const t=setInterval(load,60000); window.addEventListener("sf-appeals",load); document.addEventListener("visibilitychange",load);
+    return ()=>{ live=false; clearInterval(t); window.removeEventListener("sf-appeals",load); document.removeEventListener("visibilitychange",load); }; },[on]);
+  return list;
+}
+const sfAppealsChanged = () => { try{ window.dispatchEvent(new Event("sf-appeals")); }catch(e){} };
+const sfAppealAsks = a => { const o=a.old_values||{}, t=v=>v?String(v).slice(0,5):"none"; return a.kind==="time"?`change in ${t(o.check_in)}, out ${t(o.check_out)} to in ${t(a.check_in)}, out ${t(a.check_out)}`:`remove the deduction (${o.deduction||"none"})`; };
 // Admin: decide on appeals.
 function AppealsList({onRecord}) {
   const [d,setD] = useState(null), [busy,setBusy] = useState(""), [note,setNote] = useState({}), [msg,setMsg] = useState("");
@@ -26328,7 +26360,7 @@ function AppealsList({onRecord}) {
   useEffect(()=>{ load(); },[]);
   if(!d) return <div style={{padding:30,textAlign:"center"}}><Spinner size={18}/></div>;
   if(d.error||!d.ready) return <div style={{padding:30,textAlign:"center",color:"var(--text2)",fontSize:13}}>{d.error||"Appeals need one setup command on the server first."}</div>;
-  const decide = async (a,decision) => { setBusy(a.id); setMsg(""); const r = await sfAppealCall("",{action:"decide",id:a.id,decision,note:note[a.id]||""}); setBusy(""); setMsg(r.error||r.warning||`${a.member_name}: ${decision==="approve"?"approved. "+(r.result||""):"rejected."}`); if(r.record) onRecord&&onRecord(r.record); load(); };
+  const decide = async (a,decision) => { setBusy(a.id); setMsg(""); const r = await sfAppealCall("",{action:"decide",id:a.id,decision,note:note[a.id]||""}); setBusy(""); setMsg(r.error||r.warning||`${a.member_name}: ${decision==="approve"?"approved. "+(r.result||""):"rejected."}`); if(r.record) onRecord&&onRecord(r.record); load(); sfAppealsChanged(); };
   const t5 = t => t?String(t).slice(0,5):"—";
   return (
     <div style={{display:"flex",flexDirection:"column",gap:10}}>
@@ -26376,12 +26408,13 @@ function RequestMonths({items, render}) {
       {open&&<div style={{padding:"0 12px 12px",display:"flex",flexDirection:"column",gap:8}}>{rows.map(render)}</div>}
     </div>; })}</div>;
 }
-function LeaveTabs({requests, value, onChange, extra=[]}) {
-  return <div role="tablist" style={{display:"flex",gap:6,flexWrap:"wrap"}}>{[...LEAVE_TABS,...extra].map(([k,l])=>{ const n=k==="appeals"?0:requests.filter(r=>sfLeaveTab(r)===k&&r.status==="pending").length, on=value===k; return (
+function LeaveTabs({requests, value, onChange, extra=[], appeals=0}) {
+  return <div role="tablist" style={{display:"flex",gap:6,flexWrap:"wrap"}}>{[...LEAVE_TABS,...extra].map(([k,l])=>{ const n=k==="appeals"?appeals:requests.filter(r=>sfLeaveTab(r)===k&&r.status==="pending").length, on=value===k; return (
     <button key={k} role="tab" aria-selected={on} onClick={()=>onChange(k)} style={{padding:"7px 16px",borderRadius:99,fontSize:13,fontWeight:700,cursor:"pointer",background:on?"var(--accent)":"var(--surface2)",color:on?"#fff":"var(--text2)",border:`1px solid ${on?"var(--accent)":"var(--border2)"}`}}>{l}{n?` (${n})`:""}</button>); })}</div>;
 }
 function LeaveRequestsTab({requests: allRequests, canDecide, onDecide, isAdmin=false, onRecord}) {
-  const [kind, setKind] = useState(()=>(LEAVE_TABS.find(([k])=>allRequests.some(r=>r.status==="pending"&&sfLeaveTab(r)===k))||LEAVE_TABS[0])[0]);   // opens on a type that is waiting
+  const [kind, setKind] = useState(()=>{ try{ if(isAdmin&&sessionStorage.getItem("sf_open_appeals")){ sessionStorage.removeItem("sf_open_appeals"); return "appeals"; } }catch(e){} return (LEAVE_TABS.find(([k])=>allRequests.some(r=>r.status==="pending"&&sfLeaveTab(r)===k))||LEAVE_TABS[0])[0]; });   // opens on a type that is waiting
+  const appeals = usePendingAppeals(isAdmin);
   const requests = allRequests.filter(r=>sfLeaveTab(r)===kind);
   const pending = requests.filter(r=>r.status==="pending").sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
   const decided = requests.filter(r=>r.status!=="pending");   // grouped by month below
@@ -26419,7 +26452,7 @@ function LeaveRequestsTab({requests: allRequests, canDecide, onDecide, isAdmin=f
 
   return (
     <div style={{display:"flex",flexDirection:"column",gap:10}}>
-      <LeaveTabs requests={allRequests} value={kind} onChange={setKind} extra={isAdmin?[["appeals","Attendance appeals"]]:[]}/>
+      <LeaveTabs requests={allRequests} value={kind} onChange={setKind} extra={isAdmin?[["appeals","Attendance appeals"]]:[]} appeals={appeals.length}/>
       {kind==="appeals"&&<AppealsList onRecord={onRecord}/>}
       {kind!=="appeals"&&pending.length===0&&decided.length===0&&<div style={{textAlign:"center",padding:40,color:"var(--text2)"}}>No {LEAVE_TABS.find(t=>t[0]===kind)?.[1]} requests yet.</div>}
       {pending.map(r=><Row key={r.id} r={r}/>)}

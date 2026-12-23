@@ -67,7 +67,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
     if (isset($_GET['list'])) {
         if (!$isAdmin) aaOut(403, ['error' => 'Admin only']);
         if (!$ready) aaOut(200, ['ready' => false, 'appeals' => []]);
-        $rows = $pdo->query("SELECT * FROM sf_attendance_appeals ORDER BY (status = 'pending') DESC, created_at DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC); $cache = [];
+        $rows = $pdo->query("SELECT * FROM sf_attendance_appeals " . (!empty($_GET['pending']) ? "WHERE status = 'pending' " : '') . "ORDER BY (status = 'pending') DESC, created_at DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC); $cache = [];
         foreach ($rows as &$r) { $r['old_values'] = json_decode((string)$r['old_values'], true) ?: []; $k = $r['team_member_id']; $cache[$k] = $cache[$k] ?? aaDays($pdo, $k); $r['now'] = aaText($cache[$k][$r['work_date']] ?? ['pl' => 0, 'vac' => 0, 'sal' => 0]); } unset($r);
         aaOut(200, ['ready' => true, 'appeals' => $rows]);
     }
