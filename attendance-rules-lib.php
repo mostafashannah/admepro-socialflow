@@ -42,7 +42,7 @@ function ar_log(PDO $pdo, array $m, string $type, float $amount, string $reason,
     try {
         $pdo->prepare("INSERT INTO leave_credit_events (id, team_member_id, credit_type, amount, month_key, work_date, reason) VALUES (UUID(), ?, ?, ?, ?, ?, ?)")
             ->execute([$m['id'], $type, $amount, substr($date, 0, 7), $date, $reason]);
-    } catch (Throwable $e) {}
+    } catch (Throwable $e) { error_log('[leave-record] ' . $type . '/' . $reason . ': ' . $e->getMessage()); }
 }
 
 function ar_hm(float $hours): string { $min = max(0, (int)round($hours * 60)); $h = intdiv($min, 60); $mm = $min % 60;

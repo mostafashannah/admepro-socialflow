@@ -23610,7 +23610,12 @@ function sfVacationYear(member) {
 const VAC_DEDUCT = {late_arrival:"Late arrival", late_arrival_spillover:"Late arrival", late_arrival_past_month:"Late arrival", left_early:"Left early", absent_left_early:"Absence", unapproved_absence:"Absence", stale_absence_refund:"Absence", absence_corrected:"Absence", wfh_over_quota:"WFH over the limit", wfh_checkin_rejected:"WFH not approved", appeal_refund:"Returned after an appeal"};
 function sfVacationParts(events, used, year) {
   const p = {taken:0, deduct:0, extra:0, prize:0, by:{}};
-  (events||[]).forEach(e=>{
+  // An approved appeal gives a charge back: take both out of the list, so only what was really deducted is named.
+  const list = (events||[]).map(e=>({...e, amount:Number(e.amount)||0})).sort((a,b)=>String(a.created_at||"").localeCompare(String(b.created_at||"")));
+  list.filter(e=>e.reason==="appeal_refund"&&e.credit_type==="vacation_days"&&e.amount<0).forEach(f=>list.forEach(e=>{
+    if(f.amount>-0.001 || e===f || e.credit_type!=="vacation_days" || e.work_date!==f.work_date || !(e.amount>0) || e.reason==="leave_request_approved" || e.reason==="appeal_extra") return;
+    const x=Math.min(e.amount,-f.amount); e.amount=+(e.amount-x).toFixed(4); f.amount=+(f.amount+x).toFixed(4); }));
+  list.forEach(e=>{
     if(e.credit_type!=="vacation_days" || String(e.work_date||e.created_at||"").slice(0,4)!==String(year)) return;
     const a = Number(e.amount)||0;
     if(e.reason==="leave_request_approved") p.taken += a;
@@ -23619,6 +23624,7 @@ function sfVacationParts(events, used, year) {
     else if(e.reason!=="points_prize") { p.deduct += a; const k = VAC_DEDUCT[e.reason]||"Other"; p.by[k] = (p.by[k]||0)+a; }   // points_prize: older prizes raised the total, not this number
   });
   p.other = Number(used||0) - (p.taken+p.deduct-p.extra-p.prize);
+  if(Math.abs(p.other)<0.06) p.other = 0;   // rounding of the 2 saved decimals
   return p;
 }
 function VacationCounters({member}) {
@@ -23640,7 +23646,7 @@ function VacationCounters({member}) {
       {p&&box("Deductions",sg(p.deduct),by||"late, early leave, absence",p.deduct>=0.005?"#ef4444":null)}
       {p&&box("Extra time",sg(-p.extra),"added back",p.extra>=0.005?"#10b981":null)}
       {p&&has(p.prize)&&box("Points prizes",sg(-p.prize),"added back","#10b981")}
-      {p&&has(p.other)&&box("Other",sg(p.other),"set by hand or before the records")}
+      {p&&has(p.other)&&box("Other",sg(p.other),"changed by hand, no record of why")}
       {box("Total used",`${+used.toFixed(2)} / ${total}`,`${left<0?`${n(left)} over`:`${left} remaining`}`,left<0?"#ef4444":null,true)}
     </div>
     <p style={{fontSize:11.5,color:"var(--text3)",marginTop:6}}>{note?note+" · ":""}renews 1 Jan {y+1} ({days} day{days===1?"":"s"} left)</p>
@@ -25674,7 +25680,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
                       <div key={a.id} style={{padding:"10px 18px",borderBottom:i<g.rows.length-1?"1px solid var(--border)":"none",display:"flex",alignItems:"center",gap:12,opacity:isDayOff?0.6:1}}>
                         <span style={{fontSize:13,flex:1}}>{a.work_date?new Date(a.work_date).toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"}):""}</span>
                         {a.check_in&&<span style={{fontSize:12,color:"var(--text3)"}}>{a.check_in}{a.check_out?` – ${a.check_out}`:""}{worked!=null?` (${worked.toFixed(1)}h)`:""}</span>}
-                        {(()=>{ const day=dayInfo.days?.[String(a.work_date).slice(0,10)], cost=sfDayCost(day), ex=day?.extra||0, sx=ex||a._synthetic?0:sfSheetExtra(a); return <>
+                        {(()=>{ const day=dayInfo.days?.[String(a.work_date).slice(0,10)], cost=sfDayCost(day), ex=sfDayExtra(day,a), sx=ex||a._synthetic?0:sfSheetExtra(a); return <>
                           {ex>0?<span style={{fontSize:11,fontWeight:700,color:"#10b981"}}>Extra + {sfHm(ex)}</span>:sx>0&&<span title="Worked over 8 hours, but not added to the vacation credit" style={{fontSize:11,color:"var(--text3)"}}>Extra {sfHm(sx)} (not credited)</span>}
                           {cost&&<span style={{fontSize:11,fontWeight:700,color:"#ef4444"}}>Deducted − {cost}</span>}
                         </>; })()}
@@ -26066,6 +26072,7 @@ function EditMemberModal({member, team, canEditSalary, onSave, onClose}) {
     attendance_device_id: member.attendance_device_id||"",
     password: "",
   });
+  const opened = useRef(f);   // the values this form started with
   const [showPass, setShowPass] = useState(false);
   const s = (k,v) => setF(p=>({...p,[k]:v}));
   const toggleWorkDay = (day) => setF(p=>({...p,work_days: p.work_days.includes(day) ? p.work_days.filter(d=>d!==day) : [...p.work_days,day].sort()}));
@@ -26130,6 +26137,8 @@ function EditMemberModal({member, team, canEditSalary, onSave, onClose}) {
       return;
     }
     const updates = {...f};
+    // Leave numbers nobody changed here are not sent: late charges, extra time and appeals may have moved them since this form was opened.
+    ["vacation_days_total","wfh_days_total","personal_leave_hours_total","vacation_days_used","wfh_days_used","personal_leave_hours_used","extra_hours_banked"].forEach(k=>{ if(String(f[k])===String(opened.current[k])) delete updates[k]; });
     if(!canEditSalary) { delete updates.salary; delete updates.probation_salary; delete updates.probation_months; } // don't send a stale/blanked salary if the field wasn't editable
     if(updates.salary==="") updates.salary = null;
     if(updates.probation_salary==="") updates.probation_salary = null;
@@ -26314,6 +26323,8 @@ function useAttendanceDays(memberId){
 }
 const sfHm = h => { const m=Math.round(Number(h||0)*60), H=Math.floor(m/60), M=m%60; return H?`${H}h${M?` ${String(M).padStart(2,"0")}m`:""}`:`${M}m`; };
 const sfDayCost = x => !x ? "" : [x.pl>0&&`${sfHm(x.pl)} Personal Leave`, x.vac>0&&`${+Number(x.vac).toFixed(2)} vacation day${x.vac>1?"s":""}`, x.sal>0&&`${sfHm(x.sal)} salary`].filter(Boolean).join(" + ");
+// Saved extra time is kept as days with 2 decimals (up to 2 minutes off): show the exact minutes of the day when they match it.
+const sfDayExtra = (day,a) => { const ex=day?.extra||0, w=sfSheetExtra(a); return ex&&w&&Math.abs(ex-w)<=0.05 ? w : ex; };
 // Extra time over the 8 hours, counted from 15 minutes. Used only for days the system did not credit itself (attendance sheet).
 const sfSheetExtra = a => { const w=workedHoursFor(a.check_in,a.check_out); return w!=null&&w-8>=0.25&&w<20 ? w-8 : 0; };
 const APPEAL_COLORS = {pending:"#B7791F",approved:"#05944F",rejected:"#E11900"};
@@ -40828,7 +40839,7 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
         <p style={{fontSize:11,fontWeight:800,color:"var(--accent)",letterSpacing:"0.08em",textTransform:"uppercase"}}>My Data</p>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(200px,100%),1fr))",gap:14}}>
           <div><p style={{fontSize:11,color:"var(--text3)"}}>Title</p><p style={{fontSize:14,fontWeight:700}}>{member.title||"—"}</p></div>
-          <div><p style={{fontSize:11,color:"var(--text3)"}}>Joined</p><p style={{fontSize:14,fontWeight:700}}>{(member.created_date||member.created_at)?fmtDate(member.created_date||member.created_at):"—"}</p></div>
+          <div><p style={{fontSize:11,color:"var(--text3)"}}>Joined</p><p style={{fontSize:14,fontWeight:700}}>{(member.start_date||member.created_date||member.created_at)?fmtDate(member.start_date||member.created_date||member.created_at):"—"}</p></div>
           <VacationCounters member={member}/>
           <div>
             <p style={{fontSize:11,color:"var(--text3)"}}>WFH Days (this month)</p>
@@ -40892,8 +40903,12 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
               <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
                 {stat("Present",c("present")+c("late"),"#05944F")}{stat("Absent",c("absent"),c("absent")?"#E11900":undefined)}{stat("WFH",c("wfh"))}{stat("Leave",c("leave"))}
                 {stat("Avg check-in",hhmm(avgIn))}{stat("Avg hours/day",avgH==null?"—":avgH.toFixed(1))}{missingOut?stat("No check-out",missingOut,"#B7791F"):null}
-                {(()=>{ const got=a=>dayInfo.days?.[String(a.work_date).slice(0,10)]?.extra||0; const credited=rows.reduce((x,a)=>x+got(a),0), total=rows.reduce((x,a)=>x+(got(a)||sfSheetExtra(a)),0);
-                  return <>{stat("Total extra time",total>0?sfHm(total):"0h",total>0?"#05944F":undefined)}{total>0&&stat("Credited to vacation",credited>0?sfHm(credited):"0h")}</>; })()}
+                {(()=>{ const day=a=>dayInfo.days?.[String(a.work_date).slice(0,10)], sum=f=>rows.reduce((x,a)=>x+f(a),0);
+                  const credited=sum(a=>sfDayExtra(day(a),a)), total=sum(a=>sfDayExtra(day(a),a)||sfSheetExtra(a)), same=Math.abs(total-credited)<0.01;
+                  const cost=sfDayCost({pl:sum(a=>day(a)?.pl||0), vac:sum(a=>day(a)?.vac||0), sal:sum(a=>day(a)?.sal||0)});
+                  return <>{stat("Deductions",cost?`− ${cost}`:"0",cost?"#E11900":undefined)}
+                    {stat(total>0&&same?"Extra time (added to vacation)":"Extra time",total>0?`+ ${sfHm(total)}`:"0",total>0?"#05944F":undefined)}
+                    {!same&&stat("Added to vacation",credited>0?`+ ${sfHm(credited)}`:"0")}</>; })()}
               </div>
               <div style={{overflowX:"auto"}}>
                 <table style={{width:"100%",borderCollapse:"collapse",minWidth:720}}>
@@ -40906,7 +40921,7 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
                       <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}}>{a.check_out?String(a.check_out).slice(0,5):"—"}</td>
                       <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}}>{i!=null&&o!=null&&o>i?((o-i)/60).toFixed(1):"—"}</td>
                       <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)",fontWeight:600,color:col,textTransform:s2==="wfh"?"uppercase":"capitalize"}}>{s2||"—"}</td>
-                      {(()=>{ const day=dayInfo.days?.[String(a.work_date).slice(0,10)], cost=sfDayCost(day), ex=day?.extra||0, sx=ex?0:sfSheetExtra(a), ap=(dayInfo.appeals||[]).find(x=>x.record_id===a.id); const td={padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}; return <>
+                      {(()=>{ const day=dayInfo.days?.[String(a.work_date).slice(0,10)], cost=sfDayCost(day), ex=sfDayExtra(day,a), sx=ex?0:sfSheetExtra(a), ap=(dayInfo.appeals||[]).find(x=>x.record_id===a.id); const td={padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}; return <>
                         <td style={{...td,color:cost?"#E11900":"var(--text3)",fontWeight:cost?600:400}}>{cost?`− ${cost}`:"—"}</td>
                         <td style={{...td,color:ex?"#05944F":"var(--text3)",fontWeight:ex?600:400}} title={sx?"Worked over 8 hours, but not added to the vacation credit":undefined}>{ex?`+ ${sfHm(ex)}`:sx?`${sfHm(sx)} (not credited)`:"—"}</td>
                         {dayInfo.ready&&<td style={td}>
@@ -59585,6 +59600,8 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
     } catch(e){}
   };
 
+  // The server also changes these numbers (late, extra time, appeals): read the saved ones before adding to them, or an older copy would undo that.
+  const freshLeave = async (member) => { const r = await qe("TeamMember",{id:member.id},null,1).catch(()=>null); const m = r?.ok&&r.entities?.[0]; return m?{...member, vacation_days_used:m.vacation_days_used, vacation_days_total:m.vacation_days_total, wfh_days_used:m.wfh_days_used, wfh_days_total:m.wfh_days_total, personal_leave_hours_used:m.personal_leave_hours_used}:member; };
   const updateTeamMember = async (id, updates) => {
     const m = data.team.find(t=>t.id===id);
     setData(d=>({...d, team:d.team.map(m=>m.id===id?{...m,...updates}:m)}));
@@ -59722,7 +59739,7 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
   // penalty, charge the normal 1-day vacation cost instead, and clear
   // absence_deducted so a future re-import doesn't re-penalize it.
   const backfillApprovedVacation = async (memberArg, workDate) => {
-    const member = data.team.find(t=>t.id===memberArg.id) || memberArg;
+    const member = await freshLeave(data.team.find(t=>t.id===memberArg.id) || memberArg);
     const reqPayload = {
       team_member_id: member.id, member_name: member.name, type: "vacation",
       start_date: workDate, end_date: workDate, days: 1,
@@ -59757,7 +59774,7 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
   // 1-day vacation charge backfillApprovedVacation does, since this isn't
   // a real vacation day.
   const refundStaleAbsencePenalty = async (memberArg, workDate) => {
-    const member = data.team.find(t=>t.id===memberArg.id) || memberArg;
+    const member = await freshLeave(data.team.find(t=>t.id===memberArg.id) || memberArg);
     const staleAbsences = (data.attendanceRecords||[]).filter(a=>
       a.team_member_id===member.id && a.status==="absent" && a.absence_deducted && a.work_date===workDate
     );
@@ -59783,7 +59800,7 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
       // Hourly, not daily — just adds the requested hours onto the running
       // monthly total (same bucket attendance lateness auto-deducts from);
       // no stale-absence refund logic applies since it's not a full day off.
-      const member = data.team.find(t=>t.id===req.team_member_id);
+      const found = data.team.find(t=>t.id===req.team_member_id), member = found && await freshLeave(found);
       if(member) {
         const newUsed = Math.max(0, Number(member.personal_leave_hours_used||0) + Number(req.hours||0));
         await updateTeamMember(member.id, {personal_leave_hours_used: newUsed});
@@ -59792,7 +59809,7 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
       }
     } else if(status==="approved") {
       const col = req.type==="vacation" ? "vacation_days_used" : "wfh_days_used";
-      const member = data.team.find(t=>t.id===req.team_member_id);
+      const found = data.team.find(t=>t.id===req.team_member_id), member = found && await freshLeave(found);
       if(member) {
         // A day already got hit with the unapproved-absence penalty (2 days,
         // see attendance-import.php) before this request existed or before
@@ -60290,8 +60307,8 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
   // A time-off prize goes straight into leave credit: hours -> this month's personal-leave allowance (the monthly reset clears
   // anything unused on the 1st), days -> the vacation allowance. A leave_credit_events row (negative amount) records it.
   pointsBridge.grantTimeOff = async (r) => {
-    const m = (data.team||[]).find(t=>t.email===r.email); if (!m) return;
-    const v = Number(r.value)||0; if (v <= 0) return;
+    const m0 = (data.team||[]).find(t=>t.email===r.email); if (!m0) return;
+    const m = await freshLeave(m0), v = Number(r.value)||0; if (v <= 0) return;
     const monthKey = new Date().toISOString().slice(0,7), today = new Date().toISOString().slice(0,10);
     if ((r.unit||"days") === "hours") {
       await updateTeamMember(m.id, {personal_leave_hours_used: Number(m.personal_leave_hours_used||0) - v});

@@ -1,0 +1,22 @@
+<?php
+if (PHP_SAPI !== 'cli') { http_response_code(404); exit; } // server-only script. Read only: changes nothing.
+//   php vacation-check.php                  everybody: the used vacation number against its records
+//   php vacation-check.php "Suha Mahmoud"   every record of one person, and when the number was edited by hand
+require_once __DIR__ . '/config.php';
+$pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$year = date('Y'); $who = trim($argv[1] ?? '');
+$type = (string)$pdo->query("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'leave_credit_events' AND COLUMN_NAME = 'credit_type'")->fetchColumn();
+echo "Record types: $type" . (stripos($type, 'enum') === 0 ? "   <-- run migration-leave-record-types.sql before 1 January" : '   (OK)') . "\n\n";
+$ev = $pdo->prepare("SELECT COALESCE(work_date, DATE(created_at)) AS d, amount, reason, created_at FROM leave_credit_events WHERE team_member_id = ? AND credit_type = 'vacation_days' AND reason <> 'points_prize' AND YEAR(COALESCE(work_date, created_at)) = ? ORDER BY created_at");
+printf("%-20s %8s %8s %10s\n", 'Name', 'Used', 'Records', 'Difference');
+foreach ($pdo->query("SELECT id, name, vacation_days_used AS u FROM team_members WHERE status IS NULL OR status <> 'inactive' ORDER BY name")->fetchAll(PDO::FETCH_ASSOC) as $m) {
+    if ($who !== '' && mb_strtolower($who) !== mb_strtolower(trim($m['name']))) continue;
+    $ev->execute([$m['id'], $year]); $rows = $ev->fetchAll(PDO::FETCH_ASSOC); $sum = array_sum(array_column($rows, 'amount')); $diff = round((float)$m['u'] - $sum, 2);
+    printf("%-20s %8.2f %8.2f %10.2f%s\n", $m['name'], $m['u'], $sum, $diff, abs($diff) >= 0.06 ? '  <--' : '');
+    if ($who === '') continue;
+    echo "\nRecords\n"; foreach ($rows as $r) printf("  %s  %+6.2f  %-26s saved %s\n", $r['d'], $r['amount'], $r['reason'], $r['created_at']);
+    $q = $pdo->prepare("SELECT start_date, end_date, days, created_at, decided_at FROM leave_requests WHERE team_member_id = ? AND type = 'vacation' AND status = 'approved' AND YEAR(start_date) = ? ORDER BY start_date"); $q->execute([$m['id'], $year]);
+    echo "\nApproved vacations\n"; foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) echo "  {$r['start_date']} to {$r['end_date']}  {$r['days']} day(s)  decided {$r['decided_at']}\n";
+    $q = $pdo->prepare("SELECT created_at, performed_by FROM activity_logs WHERE action = 'Team Member Updated' AND details LIKE ? AND details LIKE '%vacation_days_used%' ORDER BY created_at DESC LIMIT 40"); $q->execute([$m['name'] . ' —%']);
+    echo "\nTimes the number was saved from the app\n"; foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) echo "  {$r['created_at']}  {$r['performed_by']}\n";
+}
