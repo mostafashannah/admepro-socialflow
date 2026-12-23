@@ -5,7 +5,8 @@
  *   POST ?action=start             the form GitHub needs to create the app (name, permissions, where to come back)
  *   GET  ?code=…&state=…           GitHub comes back here after the app is created: the key is saved on the server, then on to "Install"
  *   GET  ?action=repos             all repos + which client each one is linked to + a suggested client for the rest
- *   POST ?action=link  {links:[{repo, client_id}]}   links repos to clients (makes or updates each client's Website integration)
+ *   GET  ?action=read&repo=…       the words of one website, read from its repo (to fill in a new client)
+ *   POST ?action=link  {links:[{repo, client_id, site?}]}   links repos to clients (makes or updates each client's Website integration)
  */
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/auth-lib.php';
@@ -74,6 +75,16 @@ if ($action === 'repos') {
     gaOut(200, ['repos' => $res['repos'], 'clients' => array_map(fn($c) => ['id' => $c['id'], 'name' => $c['name'], 'has_site' => isset($busy[$c['id']])], $clients)]);
 }
 
+if ($action === 'read') {
+    @set_time_limit(120);
+    $all = gha_repos($cfg); if (isset($all['error'])) gaOut(502, $all);
+    $r = null; foreach ($all['repos'] as $x) if (strcasecmp($x['repo'], (string)($_GET['repo'] ?? '')) === 0) $r = $x;
+    if (!$r || $r['reserved']) gaOut(404, ['error' => 'The app cannot read this repo for a client.']);
+    $tok = gha_token($cfg, $r['repo']); if (!$tok) gaOut(502, ['error' => 'GitHub did not give access to this repo.']);
+    $d = gha_read_site($r['repo'], $tok, $r['branch']);
+    gaOut(isset($d['error']) ? 502 : 200, $d + ['site' => $r['site']]);
+}
+
 if ($action === 'link' && $post) {
     @set_time_limit(180);
     $all = gha_repos($cfg); if (isset($all['error'])) gaOut(502, $all);
@@ -83,6 +94,7 @@ if ($action === 'link' && $post) {
         $r = $byRepo[strtolower((string)($l['repo'] ?? ''))] ?? null; $cid = (string)($l['client_id'] ?? '');
         $fail = function (string $m) use (&$out, $l) { $out[] = ['repo' => (string)($l['repo'] ?? ''), 'ok' => false, 'error' => $m]; };
         if (!$r) { $fail('The app cannot see this repo.'); continue; }
+        if ($r['site'] === '' && preg_match('#^https?://[^\s"\'<>]+\.[^\s"\'<>]+$#i', (string)($l['site'] ?? ''))) $r['site'] = rtrim((string)$l['site'], '/'); // typed by the admin when the repo doesn't say it
         if ($r['reserved']) { $fail('This is the agency\'s own repo and cannot be given to a client.'); continue; }
         $st = $pdo->prepare("SELECT id, name FROM clients WHERE id = ?"); $st->execute([$cid]); $client = $st->fetch(PDO::FETCH_ASSOC);
         if (!$client) { $fail('Client not found.'); continue; }
