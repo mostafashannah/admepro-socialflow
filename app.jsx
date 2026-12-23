@@ -10715,6 +10715,91 @@ function AddClientModal({open,onClose,onAdd,team=[]}) {
 }
 
 // ════════════════════════════════════════════════════════════════
+// LEAD WON — a closed lead becomes a client: filled in from the lead, checked by a person, then handed to the account manager
+// ════════════════════════════════════════════════════════════════
+function leadClientMatch(lead, clients) {
+  const n=x=>String(x||"").toLowerCase().replace(/[^\p{L}\p{N}]/gu,""), d=x=>String(x||"").replace(/\D/g,"").slice(-9);
+  const names=[lead.business_name,lead.company,lead.name].map(n).filter(x=>x.length>2), em=String(lead.email||"").trim().toLowerCase(), ph=d(lead.phone);
+  const list=(clients||[]).filter(c=>!/^admepro$/i.test(String(c.name||"").trim()));
+  return list.find(c=>names.includes(n(c.name))) || list.find(c=>em&&String(c.email||"").trim().toLowerCase()===em) || list.find(c=>ph.length===9&&d(c.phone)===ph) || null;
+}
+function LeadWonModal({lead, clients, team, onClose, onConfirm, onOpenClient, onInvoice}) {
+  const managers = (team||[]).filter(t=>["account_manager","account_director","account_executive"].includes(t.role) && t.status!=="inactive");
+  const [match] = useState(()=>leadClientMatch(lead, clients));
+  const [useExisting, setUseExisting] = useState(!!match);
+  const [f, setF] = useState(()=>{
+    const social={instagram:"",facebook:"",tiktok:"",linkedin:""};
+    const acc=parseJ(lead.social_accounts,[]);
+    (Array.isArray(acc)?acc:[]).forEach(a=>{ const p=String(a?.platform||"").toLowerCase(), h=String(a?.handle||a?.url||"").trim(); if(!h||!(p in social)||social[p]) return;
+      const u=h.replace(/^@/,""); social[p]=/^https?:/i.test(h)?h:p==="tiktok"?`https://www.tiktok.com/@${u}`:p==="linkedin"?h:`https://www.${p}.com/${u}`; });
+    const plats=parseJ(lead.platforms,[]).map(x=>String(x).toLowerCase()).filter(x=>PLATFORMS.includes(x) && x!=="website");
+    const owner=managers.find(m=>m.email===lead.assigned_to);
+    return {name:lead.business_name||lead.company||lead.name||"", contact_person:lead.name||"", username:lead.name||"", contact_title:"", email:lead.email||"", phone:lead.phone||"", website:lead.website||"", industry:lead.industry||"",
+      platforms:[...new Set([...plats,...Object.keys(social).filter(k=>social[k])])], social, ams:owner?[owner.id]:[], notes:""};
+  });
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [done, setDone] = useState(null);
+  const s=(k,v)=>setF(p=>({...p,[k]:v})), flip=(k,v)=>s(k,f[k].includes(v)?f[k].filter(x=>x!==v):[...f[k],v]);
+  const existing = useExisting ? match : null;
+  const badMail = !!f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim());
+  const ready = existing || (f.name.trim() && f.ams.length && !badMail);
+  const go = async () => {
+    setBusy(true); setErr("");
+    try { setDone(await onConfirm({...f,name:f.name.trim(),email:f.email.trim()}, existing)); } catch(e) { setErr(e.message||"Something went wrong. Please try again."); }
+    setBusy(false);
+  };
+  const services=parseJ(lead.interested_services,[]);
+  const chip=on=>({padding:"6px 12px",borderRadius:99,fontSize:12,fontWeight:600,cursor:"pointer",border:"1px solid "+(on?"var(--accent)":"var(--border2)"),background:on?"var(--accent)":"var(--surface2)",color:on?"#fff":"var(--text2)"});
+  if(done) return (
+    <Modal open onClose={onClose} title={`${done.client.name} is now a client`}
+      footer={<div style={{display:"flex",gap:10}}>
+        <Btn variant="secondary" onClick={onClose} style={{flex:1}}>Done</Btn>
+        {onInvoice&&<Btn variant="secondary" onClick={()=>onInvoice(done.client)} style={{flex:1}}>Make invoice</Btn>}
+        <Btn onClick={()=>onOpenClient(done.client)} style={{flex:1}}>Open client</Btn>
+      </div>}>
+      <div style={{display:"flex",flexDirection:"column",gap:8,fontSize:13,color:"var(--text2)",lineHeight:1.6}}>
+        <p>Any quotes or invoices made for this lead now belong to the client. The sales history stays on the lead, where the client can't see it.</p>
+        <p>The account manager, the account directors and the accountant were notified.</p>
+        {!done.leadSaved&&<p style={{color:"#ef4444"}}>The client was saved, but the lead could not be marked as converted. Refresh the page and open the lead to check it.</p>}
+      </div>
+    </Modal>);
+  return (
+    <Modal open onClose={busy?()=>{}:onClose} title="Deal won: add the client" subtitle={`From lead ${lead.name||lead.company||""}`} width={600}
+      footer={<div style={{display:"flex",gap:10}}>
+        <Btn variant="secondary" onClick={onClose} disabled={busy} style={{flex:"0 0 auto",minWidth:90}}>Later</Btn>
+        <Btn onClick={go} disabled={busy||!ready} style={{flex:1}}>{busy?<><Spinner size={14}/>&nbsp;Saving…</>:existing?`Link to ${match.name}`:"Create client"}</Btn>
+      </div>}>
+      <div style={{display:"flex",flexDirection:"column",gap:16}}>
+        {match&&<div style={{padding:12,borderRadius:12,border:"1px solid #f59e0b",fontSize:13,display:"flex",flexDirection:"column",gap:10}}>
+          <span>You already have a client that looks the same: <b>{match.name}</b>.</span>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+            <button onClick={()=>setUseExisting(true)} style={chip(useExisting)}>Same client, link the lead</button>
+            <button onClick={()=>setUseExisting(false)} style={chip(!useExisting)}>Different, create a new one</button>
+          </div></div>}
+        {(services.length>0||Number(lead.value)>0)&&<p style={{fontSize:13,color:"var(--text2)"}}>{services.length?<>Wants <b style={{color:"var(--text)"}}>{services.join(", ")}</b>. </>:null}{Number(lead.value)>0?<>Deal value <b style={{color:"var(--text)"}}>{Number(lead.value).toLocaleString()} {lead.currency||""}</b>.</>:null}</p>}
+        {!existing&&<>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:12}}>
+            <Field label="Company / Brand name" required><input value={f.name} onChange={e=>s("name",e.target.value)} style={inputSt} autoComplete="off"/></Field>
+            <Field label="Contact person"><input value={f.contact_person} onChange={e=>setF(p=>({...p,contact_person:e.target.value,username:e.target.value}))} style={inputSt} autoComplete="off"/></Field>
+            <Field label="Email" hint={badMail?"This email is not complete":f.email?"Also creates their portal login":"Without an email there is no portal login"}><input type="email" value={f.email} onChange={e=>s("email",e.target.value)} placeholder="client@company.com" style={inputSt} autoComplete="off"/></Field>
+            <Field label="Phone"><input value={f.phone} onChange={e=>s("phone",e.target.value)} style={inputSt}/></Field>
+            <Field label="Contact title"><input value={f.contact_title} onChange={e=>s("contact_title",e.target.value)} placeholder="e.g. CEO" style={inputSt}/></Field>
+            <Field label="Industry"><input value={f.industry} onChange={e=>s("industry",e.target.value)} style={inputSt}/></Field>
+            <Field label="Website" hint="Mai researches it automatically"><input value={f.website} onChange={e=>s("website",e.target.value)} placeholder="https://…" style={inputSt}/></Field>
+          </div>
+          <Field label="Account manager" required hint="Gets the hand-over"><div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:4}}>
+            {managers.map(m=><button key={m.id} onClick={()=>flip("ams",m.id)} style={chip(f.ams.includes(m.id))}>{m.name}</button>)}
+            {managers.length===0&&<span style={{fontSize:12,color:"var(--text3)"}}>No account managers on the team yet.</span>}</div></Field>
+          <Field label="Platforms"><div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:4}}>{PLATFORMS.map(p=><button key={p} onClick={()=>flip("platforms",p)} style={{...chip(f.platforms.includes(p)),textTransform:"capitalize"}}>{p}</button>)}</div></Field>
+          <Field label="Social links"><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:10}}>{Object.keys(f.social).map(k=><input key={k} value={f.social[k]} onChange={e=>{ const v=e.target.value; setF(p=>({...p,social:{...p.social,[k]:v}})); }} placeholder={k.charAt(0).toUpperCase()+k.slice(1)+" URL"} aria-label={k+" URL"} style={inputSt}/>)}</div></Field>
+          <Field label="Notes for the team" hint="Sent to the account manager. The client never sees it."><textarea value={f.notes} onChange={e=>s("notes",e.target.value)} rows={2} placeholder="Anything agreed with the client: start date, promises, special requests…" style={{...inputSt,resize:"vertical"}}/></Field>
+        </>}
+        {err&&<p style={{fontSize:13,color:"#ef4444"}}>{err}</p>}
+      </div>
+    </Modal>
+  );
+}
+
+// ════════════════════════════════════════════════════════════════
 // INVITE USER MODAL
 // ════════════════════════════════════════════════════════════════
 function InviteModal({open,onClose,onInvite}) {
@@ -32607,7 +32692,10 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
     const {_lostReason, ...clean} = l;
     // Old data is never handed to anyone: it stays unassigned, for the admin only.
     if(clean.source==="old_data" && clean.assigned_to && (!prev || prev.assigned_to!==clean.assigned_to)) { alert("Old data leads are not assigned to anyone."); clean.assigned_to = prev?.assigned_to||null; if(!clean.assigned_to) clean.assigned_at = null; if(prev && prev.assigned_to===clean.assigned_to && Object.keys(clean).every(k=>k==="assigned_to"||k==="assigned_at"||clean[k]===prev[k])) return false; }
-    return onUpdateLeadRaw(clean);
+    const r = await onUpdateLeadRaw(clean);
+    // Just closed as won (menu, drag or anywhere on this page) → continue straight to adding the client.
+    if(clean.status==="closed_won" && prev && prev.status!=="closed_won" && !Number(prev.converted)) onConvertLead({...prev,...clean});
+    return r;
   };
 
   // One-tap follow-up from the card: sends the WhatsApp message (server side), moves the card, sets tomorrow's follow-up and logs it.
@@ -32654,7 +32742,8 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
   const ownClientIds = new Set((clients||[]).filter(c=>/^admepro$/i.test(String(c.name||"").trim())).map(c=>c.id));
   const isOwnLead = l => {
     if(l.client_name) return /^admepro$/i.test(String(l.client_name).trim());
-    if(l.client_id) return ownClientIds.has(l.client_id);
+    // "local_…" ids were written by the old Convert button by mistake: those are our own won leads, not a client's.
+    if(l.client_id && !String(l.client_id).startsWith("local_")) return ownClientIds.has(l.client_id);
     const m = String(l.notes||"").match(/ on (.{1,60}?)['’]s account/i);
     if(m) return /^admepro$/i.test(m[1].trim());
     return true;
@@ -32811,7 +32900,7 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
         }}
         onUpdateLead={async l=>{await onUpdateLead(l);setSelectedLead_(l);}}
         onAddActivity={onAddActivity}
-        onConvert={async l=>{await onConvertLead(l);setSelectedLead_(null);}}
+        onConvert={l=>onConvertLead(l)}
         onDeleteLead={currentUser?.role==="admin"?async id=>{await onDeleteLead(id);setSelectedLead_(null);}:null}
       />
     );
@@ -58207,6 +58296,7 @@ function App() {
   // Invoice conversion flow
   const [convertQuote, setConvertQuote] = useState(null);
   const [leadQuote, setLeadQuote] = useState(null);   // prefill for a quote started from the Leads center
+  const [wonLead, setWonLead] = useState(null);       // lead just closed as won: the "New client from this lead" window
 
   useEffect(()=>{
     const h=(e)=>{ const {kind,lead,quote}=e.detail||{}; if(!lead) return;
@@ -60298,20 +60388,62 @@ Return ONLY the JSON array, no markdown.`;
     }).catch(()=>{});
   };
 
+  // Lead closed as won → opens the "New client from this lead" window (LeadWonModal). Someone who may not manage clients can still
+  // close the deal: the account directors are told to add the client instead.
+  const canMakeClient = currentUser?.role==="admin" || hasPerm(currentUser, rolePermsMap, "clients.manage");
+  const notifyPeople = (emails, title, message, link) => {
+    const to=[...new Set((emails||[]).filter(e=>e&&e!==currentUser?.email))]; if(!to.length) return;
+    const rows=to.map(e=>({recipient_email:e,title,message,type:"system",is_read:false,...link}));
+    setData(d=>({...d,notifications:[...rows.map(n=>({...n,id:uid(),created_date:new Date().toISOString()})),...(d.notifications||[])]}));
+    ce("Notification",rows).catch(()=>{});
+    to.forEach(e=>{ sendPushNotification(e,title,message,window.location.origin+"/").catch(()=>{}); });
+  };
+  const emailsOfRoles = (roles) => (data.team||[]).filter(m=>roles.includes(m.role)&&m.status!=="inactive").map(m=>m.email);
   const convertLeadToClient = async (lead) => {
-    const clientPayload = {name:lead.company||lead.name,email:lead.email||"",phone:lead.phone,status:"active",platforms:lead.platforms||[],portal_password:(lead.company||lead.name).toLowerCase().replace(/\s+/g,"")+Math.floor(1000+Math.random()*9000)};
-    const localClient = {...clientPayload,id:uid(),created_date:new Date().toISOString()};
-    setData(d=>({...d,clients:[localClient,...d.clients],leads:d.leads.map(l=>l.id===lead.id?{...l,status:"closed_won",converted:true,client_id:localClient.id}:l)}));
-    await addLeadActivity({lead_id:lead.id,type:"converted",content:`Converted to client: ${localClient.name}`,author_name:currentUser?.name||"User"});
-    ue("Lead", lead.id, {status:"closed_won",converted:true,client_id:localClient.id}).catch(()=>{});
-    ce("Client",[clientPayload]).then(res=>{
-      const real=res.entities?.[0]; if(real?.id) setData(d=>({...d,clients:d.clients.map(c=>c.id===localClient.id?{...c,...real}:c)}));
-    }).catch(()=>{});
-    autoLearn(localClient.id, localClient.name, "conversion_source", `Converted from lead "${lead.name||lead.company}" (source: ${lead.source||"manual"}) on ${new Date().toLocaleDateString()}`);
-    if(lead.notes) autoLearn(localClient.id, localClient.name, "lead_notes", lead.notes);
-    logActivity("Lead Converted to Client","leads",`${localClient.name} converted from lead`,"success","",currentUser?.email||"admin");
-    setToast(` ${localClient.name} added as a client!`);
-    setPage("clients");
+    if(!lead || Number(lead.converted)) return;
+    if(canMakeClient) { setWonLead(lead); return; }
+    notifyPeople(emailsOfRoles(["account_director","admin"]), `Deal won: ${lead.company||lead.name}`, `${currentUser?.name||"A teammate"} closed this lead as won. Open it in Leads and press "Convert to client".`, {link_type:"page",link_id:"leads"});
+    setToast("Deal won. The account director was asked to add the client.");
+  };
+  // Runs when the window is confirmed. Nothing is marked as converted unless the client was really saved.
+  const finishLeadConversion = async (lead, form, existing) => {
+    const {ams, social, notes:teamNotes, ...f} = form;
+    let client = existing || null;
+    if(!client) {
+      client = await addClient({...f, status:"active", social_links:JSON.stringify(social||{}), account_manager_id:ams.length?JSON.stringify(ams):"",
+        portal_password:String(f.name).toLowerCase().replace(/\s/g,"")+Math.floor(1000+Math.random()*9000)});
+      if(!client?.id || String(client.id).startsWith("local_")) throw new Error("The client was not saved. The lead was not changed. Check your connection and try again.");
+    }
+    // lead.client_id is NOT set: on a lead it means "this contact belongs to that client's own customers". The link is kept as a tag.
+    const patch = {status:"closed_won", converted:1, tags:JSON.stringify([...parseJ(lead.tags,[]).filter(x=>!String(x).startsWith("became_client:")), "became_client:"+client.id])};
+    setData(d=>({...d,leads:d.leads.map(l=>l.id===lead.id?{...l,...patch}:l)}));
+    const saved = await ue("Lead", lead.id, patch).catch(()=>null);
+    await addLeadActivity({lead_id:lead.id,type:"converted",content:existing?`Linked to existing client: ${client.name}`:`Converted to client: ${client.name}`,author_name:currentUser?.name||"User",author_email:currentUser?.email});
+    // Quotes and invoices made for the lead now belong to the client.
+    [["quotes","Quote"],["invoices","Invoice"]].forEach(([key,ent])=>{
+      const mine=(data[key]||[]).filter(x=>sfDocMeta(x).lead_id===lead.id && !x.client_id);
+      if(!mine.length) return;
+      const p={client_id:client.id, client_name:client.name};
+      setData(d=>({...d,[key]:(d[key]||[]).map(x=>mine.some(y=>y.id===x.id)?{...x,...p}:x)}));
+      mine.forEach(x=>{ ue(ent,x.id,p).catch(()=>{}); });
+    });
+    // The client's own portal login can read clients.notes and client_memory, so only harmless facts go there. Sales notes, the deal value and
+    // the history stay on the lead and in the hand-over notification.
+    if(String(teamNotes||"").trim()) await addLeadActivity({lead_id:lead.id,type:"note",content:`Hand-over note: ${teamNotes.trim()}`,author_name:currentUser?.name||"User",author_email:currentUser?.email});
+    const acts=(data.leadActivities||[]).filter(a=>a.lead_id===lead.id && !["status_change","converted"].includes(a.type) && String(a.content||"").trim())
+      .sort((a,b)=>new Date(a.created_date||a.created_at||0)-new Date(b.created_date||b.created_at||0)).slice(-3);
+    const services=parseJ(lead.interested_services,[]);
+    autoLearn(client.id, client.name, "conversion_source", `Came from lead "${lead.name||lead.company}" (source: ${lead.source||"manual"}), won on ${new Date().toLocaleDateString("en-GB")}`);
+    if(services.length) autoLearn(client.id, client.name, "services_wanted", services.join(", "));
+    const history=[String(teamNotes||"").trim()&&`Note: ${teamNotes.trim().slice(0,600)}`, acts.length&&`Last sales notes: ${acts.map(a=>String(a.content).replace(/\s+/g," ").slice(0,160)).join(" | ")}`].filter(Boolean).join(" ");
+    // Hand-over: the account manager starts, the accountant prepares billing.
+    const amIds=existing?getAccountManagerIds(client):ams;
+    const amMails=(data.team||[]).filter(m=>amIds.includes(m.id)).map(m=>m.email), amNames=(data.team||[]).filter(m=>amIds.includes(m.id)).map(m=>m.name).join(", ");
+    const link={link_type:"client",link_id:client.id}, about=`${services.length?` Services: ${services.join(", ")}.`:""}${amNames?` Account manager: ${amNames}.`:""}`;
+    notifyPeople([...amMails,...emailsOfRoles(["account_director"])], `New client: ${client.name}`, `${currentUser?.name||"Sales"} closed the deal.${about}${history?" "+history:""} Full history: Leads → ${lead.name||lead.company||"the lead"}.`, link);
+    notifyPeople(emailsOfRoles(["accountant"]), `New client to bill: ${client.name}`, `The deal is closed.${about} Please set up the first invoice or subscription.`, {link_type:"page",link_id:"invoices"});
+    logActivity("Lead Converted to Client","leads",`${client.name} ${existing?"linked to":"converted from"} lead ${lead.name||""}`,"success","",currentUser?.email||"admin");
+    return {client, leadSaved:saved!=null};
   };
 
   const saveAppSettings = async (settings) => {
@@ -63454,6 +63586,14 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
       presetClient={showAddProject?addProjectForClient:null}
       clientIntelligence={data.clientIntelligence||[]}
     />}
+
+    {wonLead&&<LeadWonModal key={wonLead.id} lead={wonLead} clients={data.clients||[]} team={data.team||[]} onClose={()=>setWonLead(null)}
+      onConfirm={(form,existing)=>finishLeadConversion(wonLead,form,existing)}
+      onOpenClient={c=>{ setWonLead(null); setPage("clients"); setSelectedClientId(c.id); }}
+      onInvoice={(currentUser?.role==="admin"||hasPerm(currentUser,rolePermsMap,"finance.full"))?(c=>{
+        const q=(data.quotes||[]).filter(x=>sfDocMeta(x).lead_id===wonLead.id).sort((a,b)=>new Date(b.created_at||b.created_date||0)-new Date(a.created_at||a.created_date||0))[0];
+        const who={client_id:c.id,client_name:c.name,client_phone:c.phone||wonLead.phone||"",client_email:c.email||""};
+        setConvertQuote(q?{...q,...who}:{...who,items:"[]",doc_meta:JSON.stringify({lead_id:wonLead.id})}); setWonLead(null); setPage("invoices"); }):null}/>}
 
     {/* FAB — Add Client — same modal/fields as the Clients page's "+ Add Client" */}
     {showFABClient&&<AddClientModal open onClose={()=>setShowFABClient(false)} onAdd={async d=>{await addClient(d); setShowFABClient(false);}} team={data.team}/>}
