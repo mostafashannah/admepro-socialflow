@@ -7879,6 +7879,58 @@ function NcFeedback({post, comments, team}){
     <SfCollapse text={text}/>
   </div>;
 }
+const sfAssets = p => (Array.isArray(p?.design_assets) ? p.design_assets : parseJ(p?.design_assets||"[]")).filter(Boolean);
+// Files as saved right now, so an open card holding an older copy never drops a file someone else just added.
+// Anything only this screen has (just uploaded here) is kept at the end.
+async function sfFreshAssets(post, known){
+  const mine=sfAssets(post), old=new Set(sfAssets(known).map(a=>a.url||a.file_url));
+  try{ const r=await qe("Post",{id:post.id}), row=r?.entities?.find(x=>x.id===post.id); if(!row) return mine;
+    const now=sfAssets(row), has=new Set(now.map(a=>a.url||a.file_url)); return [...now, ...mine.filter(a=>{ const u=a.url||a.file_url; return !has.has(u)&&!old.has(u); })]; }catch(_){ return mine; }
+}
+// The files not submitted yet become the next submission.
+function sfStampRound(list, by, at, extra={}){
+  if(!list.some(a=>!a.round)) return list; const round=Math.max(0,...list.map(a=>Number(a.round)||0))+1;
+  return list.map(a=>a.round?a:{...a, round, submitted_at:at, submitted_by:by, ...extra});
+}
+// New card: exactly what goes out, with the SAME rule as the publisher (publishMediaUrl / every carousel file in order), and a warning when that looks wrong.
+function NcPublish({post, comments, team, isManager, onStageChange}){
+  const [big,setBig]=useState(null), [busy,setBusy]=useState(false);
+  const list=sfAssets(post), urls=Array.isArray(post.design_urls)?post.design_urls:parseJ(post.design_urls||"[]"), U=a=>a?.url||a?.file_url||"", isCar=post.post_type==="carousel";
+  const vid=a=>String(a.type||"").startsWith("video")||/\.(mp4|mov|webm|m4v)(\?|$)/i.test(U(a)), pdf=a=>/pdf/i.test(a.type||"")||/\.pdf(\?|$)/i.test(U(a)), bad=a=>a.type==="link"||pdf(a);
+  const all=list.length?list:urls.map(url=>({url})), fromComment=a=>(comments||[]).some(c=>c.post_id===post.id&&c.file_url&&c.file_url===U(a));
+  const top=list.some(a=>!a.round)?Infinity:Math.max(0,...list.map(a=>Number(a.round)||0)), rounds=list.some(a=>a.round), rOf=a=>a.round?Number(a.round):Infinity;
+  const slides=isCar?all.map((a,i)=>({a,i})).filter(x=>x.a.kind!=="story"&&U(x.a)):[];
+  const finalUrl=isCar?"":publishMediaUrl(post), fin=isCar?null:(all.find(a=>U(a)===finalUrl)||(finalUrl?{url:finalUrl}:null));
+  const canMove=slides.length>1&&!busy&&!["published"].includes(post.stage)&&post.leader_review_status!=="pending"&&(isManager||slides.every(x=>!x.a.round));
+  const move=async(k,d)=>{ const x=slides[k], y=slides[k+d]; if(!x||!y) return; const next=[...all]; next[x.i]=y.a; next[y.i]=x.a; setBusy(true); try{ await onStageChange({...post, design_assets:next}, post.stage); }finally{ setBusy(false); } };
+  const nums=f=>slides.map((x,k)=>f(x.a)?k+1:0).filter(Boolean), say=(n,one,many)=>n.length?`${n.length===1?`Slide ${n[0]} ${one}`:`Slides ${n.join(", ")} ${many}`}`:"";
+  const warn=(isCar?[say(rounds?nums(a=>rOf(a)<top):[],"is from an earlier submission and will be published too.","are from an earlier submission and will be published too."),say(nums(bad),"is a PDF or a link, not a picture or video.","are PDFs or links, not pictures or videos."),say(nums(a=>!bad(a)&&fromComment(a)),"came from a comment. Check that it belongs in the post.","came from comments. Check that they belong in the post.")]
+    :fin?[bad(fin)&&"This is a PDF or a link, so it can't be posted.",!fin.pick&&fromComment(fin)&&"This file came from a comment, not from the design files. Check that it's the right one."]:[]).filter(Boolean);
+  const why=!fin?"":fin.pick?"Chosen by the account team":rounds?(fin.round?`Last file of submission ${fin.round}`:"Last new file, not submitted yet"):"Last file added";
+  const done=!list.some(a=>!a.round)?list.filter(a=>Number(a.round)===top):[], ap=done.find(a=>a.approved_by), nm=e=>(team||[]).find(m=>m.email===e)?.name?.split(" ")[0]||"";
+  const state=post.leader_review_status==="pending"?`Waiting for ${nm(post.leader_reviewer)||"the team leader"} to approve`:ap?`Approved by ${nm(ap.approved_by)||"the team leader"}`:"";
+  const media=(a,st,controls)=>pdf(a)||a.type==="link"?<div style={{...st,display:"flex",alignItems:"center",justifyContent:"center",fontWeight:800,color:"var(--text2)",background:"var(--surface2)"}}>{pdf(a)?"PDF":"LINK"}</div>:vid(a)?(controls?<video src={U(a)} controls playsInline preload="metadata" style={st}/>:<SfVidThumb src={U(a)} style={st}/>):<img src={controls?U(a):sfThumb(U(a))} alt={a.name||""} onError={e=>{ if(e.currentTarget.src.indexOf("/thumb.php")>-1) e.currentTarget.src=U(a); }} style={st}/>;
+  const arrow={flex:1,height:28,borderRadius:7,border:"1px solid var(--border2)",background:"var(--surface)",color:"var(--text)",fontSize:13,fontWeight:700,cursor:"pointer"}, vertical=["reel","story","video"].includes(post.post_type);
+  return <div className="sf-nc-pub" style={{border:"1px solid var(--border2)",borderRadius:12,padding:"14px 16px",display:"flex",flexDirection:"column",gap:12}}>
+    <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}><b style={{fontSize:14}}>{isCar?`What will be published · ${slides.length} slide${slides.length===1?"":"s"}`:"What will be published"}</b>{state&&<span style={{marginLeft:"auto",fontSize:12,fontWeight:700,padding:"3px 10px",borderRadius:99,background:ap?"#E6F2EC":"#FFF3D9",color:ap?"#05704a":"#7a5200"}}>{state}</span>}</div>
+    {warn.map(w=><div key={w} style={{fontSize:13,fontWeight:600,padding:"9px 12px",borderRadius:9,background:"#FDE8E5",border:"1px solid #F7C8C1",color:"#8f1200"}}>⚠ {w}{isCar&&isManager?" Remove it in Files if it shouldn't go out.":!isCar&&isManager?" Choose another with “Publish this” in Files.":""}</div>)}
+    {(isCar?!slides.length:!fin)&&<p style={{fontSize:13,color:"var(--text2)"}}>No file yet. It appears here as soon as a design file is added.</p>}
+    {isCar&&slides.length>0&&<><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(112px,1fr))",gap:10}}>
+      {slides.map((x,k)=>{ const off=(rounds&&rOf(x.a)<top)||bad(x.a); return <div key={x.i} data-slide={k+1} style={{display:"flex",flexDirection:"column",gap:5}}>
+        <button onClick={()=>setBig(x.a)} style={{position:"relative",aspectRatio:"4/5",borderRadius:10,overflow:"hidden",border:off?"2px solid #E11900":"1px solid var(--border)",padding:0,background:"var(--surface2)",cursor:"zoom-in"}}>{media(x.a,{width:"100%",height:"100%",objectFit:"cover",display:"block"})}
+          <span style={{position:"absolute",top:6,left:6,minWidth:26,height:26,padding:"0 7px",borderRadius:99,background:"#000",color:"#fff",fontSize:13,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center"}}>{k+1}</span></button>
+        {rounds&&<span style={{fontSize:11,color:off?"#E11900":"var(--text3)",fontWeight:600}}>{x.a.round?`Submission ${x.a.round}`:"New"}</span>}
+        {canMove&&<div style={{display:"flex",gap:5}}><button aria-label={`Move slide ${k+1} earlier`} disabled={!k} onClick={()=>move(k,-1)} style={{...arrow,opacity:k?1:0.35}}>←</button><button aria-label={`Move slide ${k+1} later`} disabled={k===slides.length-1} onClick={()=>move(k,1)} style={{...arrow,opacity:k===slides.length-1?0.35:1}}>→</button></div>}
+      </div>; })}</div><p style={{fontSize:12,color:"var(--text2)"}}>Published in this order.{canMove?" Use the arrows to change it.":""}</p></>}
+    {!isCar&&fin&&<div style={{display:"flex",gap:14,alignItems:"center",flexWrap:"wrap"}}>
+      <button onClick={()=>setBig(fin)} style={{width:vertical?120:170,aspectRatio:vertical?"9/16":"4/5",borderRadius:10,overflow:"hidden",border:"1px solid var(--border)",padding:0,background:"var(--surface2)",cursor:"zoom-in"}}>{media(fin,{width:"100%",height:"100%",objectFit:"contain",display:"block"})}</button>
+      <div style={{display:"flex",flexDirection:"column",gap:4,minWidth:0,flex:"1 1 160px"}}><b style={{fontSize:13,wordBreak:"break-word"}}>{fin.name||"File"}</b><span style={{fontSize:12.5,color:"var(--text2)"}}>{why}</span><a href={U(fin)} target="_blank" rel="noreferrer" style={{fontSize:12.5,fontWeight:700,color:"var(--text)",textDecoration:"underline"}}>Open the file</a></div>
+      {vertical&&post.carousel_cover&&<div style={{display:"flex",flexDirection:"column",gap:4}}><span style={{fontSize:11,color:"var(--text3)",fontWeight:700}}>Cover</span><img src={post.carousel_cover} alt="Cover" style={{width:80,borderRadius:8}}/></div>}
+    </div>}
+    {all.some(a=>a.kind==="story"&&U(a))&&<p style={{fontSize:12.5,color:"var(--text2)"}}>Also posted as an Instagram Story.</p>}
+    {big&&ReactDOM.createPortal(<div onClick={e=>{e.stopPropagation();setBig(null);}} style={{position:"fixed",inset:0,zIndex:99999,background:"rgba(0,0,0,.85)",display:"flex",alignItems:"center",justifyContent:"center",padding:16,cursor:"zoom-out"}}>{media(big,{maxWidth:"100%",maxHeight:"92vh",borderRadius:10},true)}</div>,document.body)}
+  </div>;
+}
 function PostDetail({post,project,projects=[],team,comments,onClose,onStageChange,onUndoPush,onRunReview,onLeaderDecide,onAddComment,onDeleteComment,currentUser,timeEntries,onStartTimer,onPauseTimer,onResumeTimer,onEdit,onDelete,onInsightsRefreshed,clientKnowledge,clientIntelligence,client,allClientPosts,onCaptionChosen,onMemoryLearn,integrations=[],onAddAsset,assets=[],allPosts=[],contactReports=[],onUpdatePlanItem,onSplitPlanItem}) {
   if(post?.is_plan_parent) {
     return (
@@ -8986,7 +9038,7 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
           </div>
         )}
         {/* Post preview: always shows the final file(s) that will be posted; a carousel shows every slide, numbered in posting order. */}
-        {!editing&&post.stage!=="content_creation"&&<PostFinalPreview post={post}/>}
+        {!editing&&post.stage!=="content_creation"&&(nc?<NcPublish post={post} comments={comments} team={team} isManager={isManager} onStageChange={onStageChange}/>:<PostFinalPreview post={post}/>)}
 
         {/* Caption + Media side by side on wide screens so the caption isn't
             squeezed into a tall narrow column above/below the image */}
@@ -9154,7 +9206,7 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
                     {set.size>0&&grid(set, locked)}{extra}</div>
                 </FoldCard>);
               const nextN = rounds[0]+1;
-              const uploadHere = post.stage==="design" ? (
+              const uploadHere = post.stage==="design" && (isManager || post.leader_review_status!=="pending") ? (
                 <div style={{display:"flex",flexDirection:"column",gap:6}}>
                   <DesignFilePicker post={post} assets={assets} onAddAsset={onAddAsset} project={project} onStageChange={onStageChange}/>
                   <p style={{fontSize:11,color:"var(--text3)"}}>New files go into Submission {nextN}. Earlier submissions are locked.</p>
@@ -9166,7 +9218,7 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
                   const first = list.find(a=>(Number(a?.round)||0)===r);
                   const when = first?.submitted_at ? fmtDateTime(first.submitted_at) : "";
                   const who = (team||[]).find(m=>m.email===first?.submitted_by)?.name?.split(" ")[0];
-                  return card(r, `Submission ${r}${ix===0?" · latest":""}${lockOld?" 🔒":""}`, [who, when].filter(Boolean).join(" · "), ix===0?"#10b981":"#94a3b8", set, ix===0 && pending.size===0 && post.stage!=="design", lockOld);
+                  return card(r, `Submission ${r}${ix===0?" · latest":""}${lockOld?" 🔒":""}`, [who, when, first?.approved_by&&`approved by ${(team||[]).find(m=>m.email===first.approved_by)?.name?.split(" ")[0]||"the team leader"}`].filter(Boolean).join(" · "), ix===0?"#10b981":"#94a3b8", set, ix===0 && pending.size===0 && post.stage!=="design", lockOld);
                 })}
               </>);
             })()}
@@ -9288,7 +9340,8 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
         )}
 
         {/* DESIGN PHASE - File Upload for Photos/Videos */}
-        {post.stage==="design"&&(
+        {post.stage==="design"&&!isManager&&post.leader_review_status==="pending"&&<p style={{fontSize:12.5,color:"var(--text2)"}}>Files can't be added while {((team||[]).find(m=>m.email===post.leader_reviewer)?.name||"the team leader").split(" ")[0]} is reviewing this submission. If something is missing, ask for it to be sent back.</p>}
+        {post.stage==="design"&&(isManager||post.leader_review_status!=="pending")&&(
           <FoldCard id="addfiles" title="📤 Add design files" sub={assignee?`Upload, pick from assets, or design with Yahia · ${assignee.name}`:"Upload, pick from assets, or design with Yahia"} color="#8b5cf6" defaultOpen={true}>
           <div className="sf-card" style={{display:"flex",flexDirection:"column",gap:12,padding:16}}>
 
@@ -61829,11 +61882,13 @@ Return ONLY valid JSON (no markdown, no explanation):
       const to = post.leader_review_to || (post.stage==="design"?"design_review":"internal_review");
       const at = post.leader_review_at ? parseSqlUtc(post.leader_review_at).toISOString() : null;
       try { await ue("Post", post.id, {...clear, leader_review_note:null}); } catch(e) { setToast(" Couldn't approve — try again."); return; }
-      await handleStageChange({...post, ...clear}, to, {_leaderOk:true, completed_at:at});
+      await handleStageChange({...post, ...clear}, to, {_leaderOk:true, _leaderBy:currentUser?.email, completed_at:at});
       setToast(` Approved — moved to ${STAGE_MAP[to]?.label||to}`);
     } else {
       const {_picked, ...slot} = ov;
-      const patch = {...clear, ...slot, leader_paused_secs:0, leader_review_note:note||null};   // new due time, so the waiting time before it can't count as delay
+      const patch = {...clear, ...slot, leader_paused_secs:0, leader_review_note:note||null,
+        // What was sent to the leader is a submission of its own, so the next files don't mix with it.
+        design_assets:sfStampRound(await sfFreshAssets(post, data.posts.find(p=>p.id===post.id)), owner, post.leader_review_at?parseSqlUtc(post.leader_review_at).toISOString():new Date().toISOString())};   // new due time, so the waiting time before it can't count as delay
       setData(d=>({...d, posts:d.posts.map(p=>p.id===post.id?{...p,...patch}:p)}));
       setSelectedPost(sp=>sp&&sp.id===post.id?{...sp,...patch}:sp);
       try { await ue("Post", post.id, patch); } catch(e) { setToast(" Couldn't save — try again."); return; }
@@ -62027,6 +62082,8 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
     // due_date, etc.) still legitimately comes from whatever the caller
     // passed in.
     const priorStage = data.posts.find(p=>p.id===post.id)?.stage ?? post.stage;
+    // Submitting: take the files as they are saved now, not from this screen's older copy.
+    if((priorStage==="design" && newStage==="design_review") || (priorStage==="content_creation" && newStage==="internal_review")) post={...post, design_assets:await sfFreshAssets(post, data.posts.find(p=>p.id===post.id))};
     // A task in the Design phase can't move on to review (or anywhere further ahead) without at least one uploaded media file.
     if(priorStage==="design" && ["design_review","client_approval","approved","scheduled","published"].includes(newStage) && !overrides.skipMediaCheck) {
       const _live = data.posts.find(p=>p.id===post.id) || post;
@@ -62138,10 +62195,9 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
         const isPush = (priorStage==="design" && newStage==="design_review") || (priorStage==="content_creation" && newStage==="internal_review");
         const list = Array.isArray(post.design_assets) ? post.design_assets : parseJ(post.design_assets||"[]");
         if(!isPush || !list.some(a=>a && !a.round)) return post.design_assets;
-        const round = Math.max(0, ...list.map(a=>Number(a?.round)||0)) + 1;
         const at = overrides.completed_at || new Date().toISOString();
         const by = (priorStage==="design" ? (post.design_assigned_to||post.assigned_to) : (post.content_assigned_to||post.assigned_to)) || "";
-        return list.map(a=>a && !a.round ? {...a, round, submitted_at:at, submitted_by:by} : a);
+        return sfStampRound(list.filter(Boolean), by, at, overrides._leaderBy ? {approved_by:overrides._leaderBy, approved_at:new Date().toISOString()} : {});
       })(),
       project_id: overrides.project_id || post.project_id,
       ...(overrides.coworker_since!==undefined?{coworker_since:overrides.coworker_since}:{}),
@@ -62385,6 +62441,8 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       // People fields go out only when this move changed them — a screen that hasn't seen a handover yet
       // (e.g. the designer uploading a file) must not write the previous person back.
       ["assigned_to","design_assigned_to","content_assigned_to","assigned_to_extra"].forEach(k=>{ if((persistable[k]||null)===(post[k]||null)) delete persistable[k]; });
+      // Same for the files: a plain stage move must not write an older list over a file someone else just added.
+      { const _known=data.posts.find(p=>p.id===post.id); if(_known && JSON.stringify(sfAssets(updatedPost))===JSON.stringify(sfAssets(_known))) delete persistable.design_assets; }
       // Moved into a review step: remember the moment, so that day's block ends there (not at its planned end).
       if(["internal_review","design_review","client_approval"].includes(newStage) && newStage!==priorStage){
         let _cs={}; try{ const raw=persistable.coworker_since; _cs = typeof raw==="string" ? JSON.parse(raw||"{}") : (raw||{}); }catch(_){ _cs={}; }
