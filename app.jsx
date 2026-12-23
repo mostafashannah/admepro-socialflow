@@ -26322,7 +26322,10 @@ function useAttendanceDays(memberId){
   return [d,load];
 }
 const sfHm = h => { const m=Math.round(Number(h||0)*60), H=Math.floor(m/60), M=m%60; return H?`${H}h${M?` ${String(M).padStart(2,"0")}m`:""}`:`${M}m`; };
-const sfDayCost = x => !x ? "" : [x.pl>0&&`${sfHm(x.pl)} Personal Leave`, x.vac>0&&`${+Number(x.vac).toFixed(2)} vacation day${x.vac>1?"s":""}`, x.sal>0&&`${sfHm(x.sal)} salary`].filter(Boolean).join(" + ");
+// Vacation is saved in days with 2 decimals (1h = 0.13 day): back in hours it can be 2 minutes off, so a value beside a half hour is that half hour.
+const sfVacH = d => { const h=Number(d||0)*8, n=Math.round(h*2)/2; return Math.abs(h-n)<=0.045 ? n : h; };
+// Everything about a day is shown in hours (1 vacation day = 8h). vacH: hours already added up.
+const sfDayCost = x => !x ? "" : [x.pl>0&&`${sfHm(x.pl)} Personal Leave`, (x.vacH??x.vac)>0&&`${sfHm(x.vacH??sfVacH(x.vac))} vacation`, x.sal>0&&`${sfHm(x.sal)} salary`].filter(Boolean).join(" + ");
 // Saved extra time is kept as days with 2 decimals (up to 2 minutes off): show the exact minutes of the day when they match it.
 const sfDayExtra = (day,a) => { const ex=day?.extra||0, w=sfSheetExtra(a); return ex&&w&&Math.abs(ex-w)<=0.05 ? w : ex; };
 // Extra time over the 8 hours, counted from 15 minutes. Used only for days the system did not credit itself (attendance sheet).
@@ -40892,7 +40895,7 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
           const missingOut=rows.filter(r=>r.check_in&&!r.check_out).length;
           const isOpen=openMonth===null?mi===0:openMonth===mk;
           const label=new Date(mk+"-15").toLocaleDateString("en-GB",{month:"long",year:"numeric"});
-          const stat=(l,v,col)=><div style={{padding:"8px 12px",borderRadius:"var(--rs)",background:"var(--surface2)",minWidth:92}}><div style={{fontSize:11,color:"var(--text3)"}}>{l}</div><div style={{fontSize:16,fontWeight:700,color:col||"var(--text)"}}>{v}</div></div>;
+          const stat=(l,v,col,sub)=><div style={{padding:"8px 12px",borderRadius:"var(--rs)",background:"var(--surface2)",minWidth:92}}><div style={{fontSize:11,color:"var(--text3)"}}>{l}</div><div style={{fontSize:16,fontWeight:700,color:col||"var(--text)"}}>{v}</div>{sub&&<div style={{fontSize:11,color:"var(--text3)"}}>{sub}</div>}</div>;
           return <div key={mk} style={{border:"1px solid var(--border)",borderRadius:"var(--r)",overflow:"hidden"}}>
             <button onClick={()=>setOpenMonth(isOpen?"__none":mk)} style={{width:"100%",display:"flex",alignItems:"center",gap:12,padding:"14px 16px",background:"var(--surface)",border:"none",cursor:"pointer",color:"var(--text)",textAlign:"left",flexWrap:"wrap"}}>
               <span style={{fontSize:15,fontWeight:700,flex:"1 1 160px"}}>{label}</span>
@@ -40905,10 +40908,10 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
                 {stat("Avg check-in",hhmm(avgIn))}{stat("Avg hours/day",avgH==null?"—":avgH.toFixed(1))}{missingOut?stat("No check-out",missingOut,"#B7791F"):null}
                 {(()=>{ const day=a=>dayInfo.days?.[String(a.work_date).slice(0,10)], sum=f=>rows.reduce((x,a)=>x+f(a),0);
                   const credited=sum(a=>sfDayExtra(day(a),a)), total=sum(a=>sfDayExtra(day(a),a)||sfSheetExtra(a)), same=Math.abs(total-credited)<0.01;
-                  const cost=sfDayCost({pl:sum(a=>day(a)?.pl||0), vac:sum(a=>day(a)?.vac||0), sal:sum(a=>day(a)?.sal||0)});
-                  return <>{stat("Deductions",cost?`− ${cost}`:"0",cost?"#E11900":undefined)}
-                    {stat(total>0&&same?"Extra time (added to vacation)":"Extra time",total>0?`+ ${sfHm(total)}`:"0",total>0?"#05944F":undefined)}
-                    {!same&&stat("Added to vacation",credited>0?`+ ${sfHm(credited)}`:"0")}</>; })()}
+                  const pl=sum(a=>day(a)?.pl||0), vacH=sum(a=>sfVacH(day(a)?.vac)), sal=sum(a=>day(a)?.sal||0), lost=pl+vacH+sal;
+                  return <>{stat("Deductions",lost>0?`− ${sfHm(lost)}`:"0h",lost>0?"#E11900":undefined,lost>0&&([pl,vacH,sal].filter(v=>v>0).length>1?sfDayCost({pl,vacH,sal}):`from ${vacH>0?"vacation":pl>0?"Personal Leave":"salary"}`))}
+                    {stat("Extra time",total>0?`+ ${sfHm(total)}`:"0h",total>0?"#05944F":undefined,total>0&&same&&"added to vacation")}
+                    {!same&&stat("Added to vacation",credited>0?`+ ${sfHm(credited)}`:"0h")}</>; })()}
               </div>
               <div style={{overflowX:"auto"}}>
                 <table style={{width:"100%",borderCollapse:"collapse",minWidth:720}}>

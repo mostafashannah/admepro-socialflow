@@ -37,7 +37,8 @@ function aaDays(PDO $pdo, string $mid, ?string $date = null, array $skip = []): 
     return $out;
 }
 function aaText(array $x): string {
-    $o = []; if ($x['pl'] > 0) $o[] = ar_hm($x['pl']) . ' Personal Leave'; if ($x['vac'] > 0) $o[] = round($x['vac'], 2) . ' vacation day'; if ($x['sal'] > 0) $o[] = ar_hm($x['sal']) . ' salary';
+    $o = []; if ($x['pl'] > 0) $o[] = ar_hm($x['pl']) . ' Personal Leave'; if ($x['vac'] > 0) { $h = $x['vac'] * 8; $n = round($h * 2) / 2; $o[] = ar_hm(abs($h - $n) <= 0.045 ? $n : $h) . ' vacation'; }   // in hours like the app (1 day = 8h)
+    if ($x['sal'] > 0) $o[] = ar_hm($x['sal']) . ' salary';
     return $o ? implode(' + ', $o) : 'no deduction';
 }
 /** Gives back everything the day was charged; with $extraToo also takes back the extra time (it is worked out again afterwards). */
