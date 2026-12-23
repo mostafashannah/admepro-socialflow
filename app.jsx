@@ -2041,8 +2041,9 @@ async function higgsGenerate(kind, {prompt, aspect_ratio, image_url, duration, i
   if(cancelKey && window.__sfAiCancel?.[cancelKey]) throw new Error("stopped by you");
   const r=await fetch(HIGGS_ENDPOINT+"?mode=create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,prompt,aspect_ratio,image_url,duration,image_urls,edit_base})});
   const d=await r.json(); if(!r.ok||!d.status_url) throw new Error(d.error||"Higgsfield didn't start the job"); window.__sfLastHiggsModel=d.model||""; window.__sfLastHiggsEditErr=d.edit_error||""; window.__sfLastHiggsRef=!!d.used_reference;
+  let lost=0;
   for(let i=0;i<maxPolls;i++){ await new Promise(z=>setTimeout(z,pollMs)); if(cancelKey && window.__sfAiCancel?.[cancelKey]) throw new Error("stopped by you");
-    const s=await (await fetch(HIGGS_ENDPOINT+"?mode=status&status_url="+encodeURIComponent(d.status_url))).json();
+    let s; try{ s=await (await fetch(HIGGS_ENDPOINT+"?mode=status&status_url="+encodeURIComponent(d.status_url))).json(); lost=0; }catch(e){ if(++lost>=10) throw e; continue; }   // a short connection drop must not lose a paid job
     if(s.status==="completed"&&s.url) return s.url; if(s.status==="failed") throw new Error("Higgsfield: "+(s.error||"generation failed")); }
   throw new Error("Higgsfield timed out — try again");
 }
@@ -23583,6 +23584,47 @@ function sfVacationYear(member) {
   const m0 = Number(sd.slice(5,7)), months = 13-m0;
   return {yearly, total:+(yearly/12*months).toFixed(2), note:yearly>0?`${yearly} a year ÷ 12 × ${months} month${months===1?"":"s"} (${m0===12?"":new Date(2000,m0-1,1).toLocaleDateString("en-US",{month:"long"})+" to "}December)`:""};
 }
+// Where the "used" vacation number comes from this year: vacations taken + deductions - extra time. What the records don't explain (typed by hand,
+// or from before they were kept) is shown as its own line, so the lines always add up to the number.
+const VAC_DEDUCT = {late_arrival:"Late arrival", late_arrival_spillover:"Late arrival", late_arrival_past_month:"Late arrival", left_early:"Left early", absent_left_early:"Absence", unapproved_absence:"Absence", stale_absence_refund:"Absence", absence_corrected:"Absence", wfh_over_quota:"WFH over the limit", wfh_checkin_rejected:"WFH not approved", appeal_refund:"Returned after an appeal"};
+function sfVacationParts(events, used, year) {
+  const p = {taken:0, deduct:0, extra:0, prize:0, by:{}};
+  (events||[]).forEach(e=>{
+    if(e.credit_type!=="vacation_days" || String(e.work_date||e.created_at||"").slice(0,4)!==String(year)) return;
+    const a = Number(e.amount)||0;
+    if(e.reason==="leave_request_approved") p.taken += a;
+    else if(e.reason==="extra_time"||e.reason==="appeal_extra") p.extra -= a;
+    else if(e.reason==="points_vacation") p.prize -= a;
+    else if(e.reason!=="points_prize") { p.deduct += a; const k = VAC_DEDUCT[e.reason]||"Other"; p.by[k] = (p.by[k]||0)+a; }   // points_prize: older prizes raised the total, not this number
+  });
+  p.other = Number(used||0) - (p.taken+p.deduct-p.extra-p.prize);
+  return p;
+}
+function VacationCounters({member}) {
+  const [events,setEvents] = useState(null);
+  const used = Number(member?.vacation_days_used||0);
+  useEffect(()=>{ let live = true; if(member?.id) qe("LeaveCreditEvent",{team_member_id:member.id},"-created_at",2000).then(r=>{ if(live) setEvents(r.ok?r.entities:null); }); return ()=>{ live=false; }; },[member?.id, used]);
+  const now = new Date(), y = now.getFullYear(), {total,note} = sfVacationYear(member), left = +(total-used).toFixed(2), days = Math.ceil((new Date(y,11,31,23,59)-now)/86400000);
+  const p = events ? sfVacationParts(events, used, y) : null, has = v => Math.abs(v)>=0.005, n = v => +Math.abs(v).toFixed(2);
+  const sg = (v,plus="+",minus="−") => !has(v)?"0":`${v<0?minus:plus}${n(v)}`;
+  const box = (label,value,sub,color,sum) => <div key={label} style={{background:sum?"var(--surface2)":"var(--surface)",border:`1px solid var(--border${sum?"2":""})`,borderRadius:12,padding:"12px 14px",minWidth:0}}>
+    <div style={{fontSize:11,color:"var(--text3)",fontWeight:600}}>{label}</div>
+    <div style={{fontSize:18,fontWeight:800,color:color||"var(--text)"}}>{value}</div>
+    {sub&&<div style={{fontSize:11,color:"var(--text3)",lineHeight:1.45}}>{sub}</div>}</div>;
+  const by = p ? Object.entries(p.by).filter(([,v])=>has(v)).map(([k,v])=>`${k} ${v<0?"−":""}${n(v)}`).join(" · ") : "";
+  return <div style={{gridColumn:"1/-1"}}>
+    <div style={{fontSize:11,color:"var(--text3)",fontWeight:600,marginBottom:6}}>Vacation {y} (in days, 1 day = 8 hours)</div>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:10}}>
+      {p&&box("Vacations taken",sg(p.taken),"approved vacations")}
+      {p&&box("Deductions",sg(p.deduct),by||"late, early leave, absence",p.deduct>=0.005?"#ef4444":null)}
+      {p&&box("Extra time",sg(-p.extra),"added back",p.extra>=0.005?"#10b981":null)}
+      {p&&has(p.prize)&&box("Points prizes",sg(-p.prize),"added back","#10b981")}
+      {p&&has(p.other)&&box("Other",sg(p.other),"set by hand or before the records")}
+      {box("Total used",`${+used.toFixed(2)} / ${total}`,`${left<0?`${n(left)} over`:`${left} remaining`}`,left<0?"#ef4444":null,true)}
+    </div>
+    <p style={{fontSize:11.5,color:"var(--text3)",marginTop:6}}>{note?note+" · ":""}renews 1 Jan {y+1} ({days} day{days===1?"":"s"} left)</p>
+  </div>;
+}
 function workedHoursFor(checkIn, checkOut) {
   if(!checkIn || !checkOut) return null;
   const toMin = (t) => { const [h,m] = t.split(":").map(Number); return h*60+(m||0); };
@@ -25503,11 +25545,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
             </div>
           </div>
           <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:12}}>
-            <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"12px 14px"}}>
-              <div style={{fontSize:11,color:"var(--text3)",fontWeight:600}}>Vacation Days Credit</div>
-              <div style={{fontSize:18,fontWeight:800,color:"var(--text)"}}>{Number(member.vacation_days_used||0)} / {sfVacationYear(member).total}</div>
-              <div style={{fontSize:11,color:"var(--text3)"}}>used / total (year)</div>
-            </div>
+            <VacationCounters member={member}/>
             <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"12px 14px"}}>
               <div style={{fontSize:11,color:"var(--text3)",fontWeight:600}}>WFH Days Credit</div>
               <div style={{fontSize:18,fontWeight:800,color:"var(--text)"}}>{Number(member.wfh_days_used||0)} / {Number(member.wfh_days_total??2)}</div>
@@ -34122,8 +34160,8 @@ function IntegrationWizard({open, onClose, onSave, existingIntegration, currentU
           body:JSON.stringify({test:true,source:"SocialFlow",trigger:f.trigger,message:`Test from SocialFlow integration: ${f.name}`})});
         setTestResult({ok:r.ok, status:r.status, msg:r.ok?"Webhook responded successfully!":"Webhook returned error: "+r.status});
       } else {
-        await new Promise(r=>setTimeout(r,1200));
-        setTestResult({ok:true, msg:"Connection simulation passed. Save and enable to start receiving real events."});
+        // There is no real test for this app from here: only say whether the needed details are filled in.
+        setTestResult(metaConnected ? {ok:true, msg:"The details are filled in. This app can't be tested from here: save it, then try it once for real."} : {ok:false, msg:"Something is missing: choose the client and connect the account first."});
       }
     } catch(e) {
       setTestResult({ok:false, msg:"Connection failed: "+e.message});
@@ -38630,7 +38668,7 @@ document.getElementById('nl').addEventListener('submit', async e => {
 // ONE page for the whole sales cycle: Overview → Prospecting → Campaigns → Audience → Leads → Setup.
 function GrowthPage({setPage, renderLeads, isTeam, canLeads}) {
   const tabsAll = [["overview","Overview",isTeam],["prospecting","Prospecting",isTeam],["campaigns","Campaigns",isTeam],["audience","Audience",isTeam],["leads","Leads Center",canLeads],["setup","Setup",isTeam]].filter(t=>t[2]);
-  const [tab,setTab] = useState(()=>{ let t="overview"; try{ t=localStorage.getItem("sf_growth_tab")||"overview"; }catch(e){} return tabsAll.some(x=>x[0]===t)?t:tabsAll[0][0]; });
+  const [tab,setTab] = useState(()=>{ let t="overview"; try{ t=localStorage.getItem("sf_growth_tab")||"overview"; }catch(e){} return tabsAll.some(x=>x[0]===t)?t:(tabsAll[0]?.[0]||""); });
   const go = (t) => { setTab(t); try{ localStorage.setItem("sf_growth_tab",t); }catch(e){} try{ window.dispatchEvent(new CustomEvent("sf-growth-tab",{detail:t})); }catch(e){} try{ window.scrollTo({top:0}); }catch(e){} };
   useEffect(()=>{ try{ const t=localStorage.getItem("sf_growth_tab"); if(t&&t!==tab&&tabsAll.some(x=>x[0]===t)) setTab(t); }catch(e){} },[]);
   // The left menu's "Leads Center" item switches the tab while this page is already open.
@@ -38652,6 +38690,7 @@ function GrowthPage({setPage, renderLeads, isTeam, canLeads}) {
       <div className="tab-nav" style={{display:"flex",gap:2,borderBottom:"1px solid var(--border)",overflowX:"auto"}}>
         {tabsAll.map(([k,lb])=><button key={k} onClick={()=>go(k)} style={{padding:"9px 16px",fontSize:13,fontWeight:700,whiteSpace:"nowrap",borderBottom:`2px solid ${tab===k?"var(--accent)":"transparent"}`,color:tab===k?"var(--accent)":"var(--text2)"}}>{lb}</button>)}
       </div>
+      {!tabsAll.length&&<p style={{fontSize:13,color:"var(--text2)"}}>You don't have access to this page.</p>}
       {tab==="overview"&&<GrowthOverview go={go} ov={ov} err={err}/>}
       {tab==="prospecting"&&<SalesAgentPage setPage={nav} embedded/>}
       {tab==="campaigns"&&<MktCampaigns ov={ov} onChange={loadOv}/>}
@@ -39186,7 +39225,7 @@ function SeoCard({r,onChange}) {
         {pending&&ch.length>0&&<button style={wBtn(true)} disabled={!!busy} onClick={approve}>{busy==="approve"?"Applying…":hasPost?"Approve & save draft":"Approve & publish"}</button>}
         {pending&&ch.length===0&&<button style={wBtn(true)} disabled={!!busy} onClick={()=>act("done")}>Mark as done</button>}
         {pending&&<button style={wBtn(false)} disabled={!!busy} onClick={()=>act("reject")}>Reject</button>}
-        {r.status==="applied"&&ch.some(c=>c.op==="set")&&<button style={wBtn(false)} disabled={!!busy} onClick={()=>confirm("Put the old text back?")&&act("revert")}>{busy==="revert"?"Reverting…":"Undo"}</button>}
+        {(r.status==="applied"||r.status==="failed")&&ch.some(c=>c.op==="set")&&<button style={wBtn(false)} disabled={!!busy} onClick={()=>confirm("Put the old text back?")&&act("revert")}>{busy==="revert"?"Reverting…":"Undo"}</button>}
       </div>
     </div>);
 }
@@ -40757,15 +40796,7 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(200px,100%),1fr))",gap:14}}>
           <div><p style={{fontSize:11,color:"var(--text3)"}}>Title</p><p style={{fontSize:14,fontWeight:700}}>{member.title||"—"}</p></div>
           <div><p style={{fontSize:11,color:"var(--text3)"}}>Joined</p><p style={{fontSize:14,fontWeight:700}}>{(member.created_date||member.created_at)?fmtDate(member.created_date||member.created_at):"—"}</p></div>
-          <div>
-            <p style={{fontSize:11,color:"var(--text3)"}}>Vacation Days</p>
-            <p style={{fontSize:14,fontWeight:700}}>{Number(member.vacation_days_used||0)} / {sfVacationYear(member).total}</p>
-            {(()=>{ // vacation runs by calendar year and renews on 1 January
-              const now=new Date(), y=now.getFullYear(), {total,note}=sfVacationYear(member), used=Number(member.vacation_days_used||0);
-              const days=Math.ceil((new Date(y,11,31,23,59)-now)/86400000);
-              return <><p style={{fontSize:11.5,color:"var(--text3)",marginTop:2}}>Year {y} · renews 1 Jan {y+1} ({days} day{days===1?"":"s"} left) · {+Math.max(0,total-used).toFixed(2)} remaining</p>
-                {note&&<p style={{fontSize:11.5,color:"var(--text3)",marginTop:2}}>{note}</p>}</>; })()}
-          </div>
+          <VacationCounters member={member}/>
           <div>
             <p style={{fontSize:11,color:"var(--text3)"}}>WFH Days (this month)</p>
             <p style={{fontSize:14,fontWeight:700}}>{Number(member.wfh_days_used||0)} / {Number(member.wfh_days_total??2)}</p>
@@ -60234,7 +60265,7 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
       ce("LeaveCreditEvent",[{team_member_id:m.id, member_name:m.name, credit_type:"personal_leave_hours", amount:-v, month_key:monthKey, work_date:today, reason:"points_prize"}]).catch(()=>{});
     } else {
       await updateTeamMember(m.id, {vacation_days_used: +(Number(m.vacation_days_used||0) - v).toFixed(2)});   // this year only: the yearly number stays
-      ce("LeaveCreditEvent",[{team_member_id:m.id, member_name:m.name, credit_type:"vacation_days", amount:-v, month_key:monthKey, work_date:today, reason:"points_prize"}]).catch(()=>{});
+      ce("LeaveCreditEvent",[{team_member_id:m.id, member_name:m.name, credit_type:"vacation_days", amount:-v, month_key:monthKey, work_date:today, reason:"points_vacation"}]).catch(()=>{});
     }
   };
   // Bridge for the Mac island: it runs SocialFlow invisibly and calls these, so timers and stage moves

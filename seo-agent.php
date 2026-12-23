@@ -93,8 +93,8 @@ function seoListContent() {
 }
 
 /* ───────── dotted-path helpers on decoded JSON ───────── */
-function seoGetPath($data, $field) { foreach (explode('.', $field) as $k) { if (!is_array($data) || !array_key_exists($k, $data)) return [false, null]; $data = $data[$k]; } return [true, $data]; }
-function seoSetPath(&$data, $field, $val) { $ref = &$data; foreach (explode('.', $field) as $k) { if (!is_array($ref) || !array_key_exists($k, $ref)) return false; $ref = &$ref[$k]; } $ref = $val; return true; }
+function seoGetPath($data, $field) { foreach (explode('.', $field) as $k) { if ($data instanceof stdClass) { if (!property_exists($data, $k)) return [false, null]; $data = $data->$k; continue; } if (!is_array($data) || !array_key_exists($k, $data)) return [false, null]; $data = $data[$k]; } return [true, $data]; }
+function seoSetPath(&$data, $field, $val) { $ref = &$data; foreach (explode('.', $field) as $k) { if ($ref instanceof stdClass) { if (!property_exists($ref, $k)) return false; $ref = &$ref->$k; continue; } if (!is_array($ref) || !array_key_exists($k, $ref)) return false; $ref = &$ref[$k]; } $ref = $val; return true; }
 /** Pretty JSON that keeps the file's own indentation (the repo uses 2 spaces; PHP prints 4) so diffs show only the real change. */
 function seoEncode($data, $orig = '') {
     $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -299,7 +299,7 @@ function seoApprove(PDO $pdo, $id, $by, $onlySafe = false) {
         } else {
             if (!$cur) { $err = "File not found: $path"; break; }
             $unchanged = 0;
-            $data = json_decode($cur['content'], true); if (!is_array($data)) { $err = "Unreadable JSON: $path"; break; }
+            $data = json_decode($cur['content']); if (!is_array($data) && !is_object($data)) { $err = "Unreadable JSON: $path"; break; }
             foreach ($list as $c) {
                 if ($onlySafe && !seoIsMetaField($c['field'])) { $err = 'Not a safe field for auto-apply'; break 2; }
                 [$has, $now] = seoGetPath($data, $c['field']);
@@ -326,13 +326,14 @@ function seoApprove(PDO $pdo, $id, $by, $onlySafe = false) {
 
 function seoRevert(PDO $pdo, $id, $by) {
     $st = $pdo->prepare("SELECT * FROM seo_suggestions WHERE id=?"); $st->execute([$id]); $s = $st->fetch(PDO::FETCH_ASSOC);
-    if (!$s || $s['status'] !== 'applied') return [false, 'Not applied'];
+    if (!$s || !in_array($s['status'], ['applied', 'failed'], true)) return [false, 'Not applied'];   // failed = applied in part
     $changes = json_decode($s['changes'], true) ?: []; $byFile = []; foreach ($changes as $c) $byFile[$c['path']][] = $c;
     foreach ($byFile as $path => $list) {
         if ($list[0]['op'] === 'create_post') continue;           // drafts are unpublished; leave the file
         $cur = seoReadFile($path); if (!$cur) return [false, "File not found: $path"];
-        $data = json_decode($cur['content'], true);
-        foreach ($list as $c) { [$has, $now] = seoGetPath($data, $c['field']); if ($has && $now === $c['after']) seoSetPath($data, $c['field'], $c['before']); else return [false, 'The text was edited since — revert it by hand in Pages & SEO.']; }
+        $data = json_decode($cur['content']); $todo = 0;   // objects, so an empty {} in the file is not rewritten as []
+        foreach ($list as $c) { [$has, $now] = seoGetPath($data, $c['field']); if ($has && $now === $c['before']) continue; $todo++; if ($has && $now === $c['after']) seoSetPath($data, $c['field'], $c['before']); else return [false, 'The text was edited since — revert it by hand in Pages & SEO.']; }
+        if (!$todo) continue;   // this file already has the old text (never applied, or undone by an earlier try)
         [$ok, , $e] = seoWriteFile($path, seoEncode($data, $cur['content']), $cur['sha'], 'Revert SEO change: ' . mb_substr($s['title'], 0, 100));
         if (!$ok) return [false, $e];
     }
@@ -343,14 +344,16 @@ function seoRevert(PDO $pdo, $id, $by) {
 
 /** 3 weeks after a change: compare the query's performance with what it was when suggested. */
 function seoMeasure(PDO $pdo) {
-    $rows = $pdo->query("SELECT id, evidence FROM seo_suggestions WHERE status='applied' AND measure_after IS NOT NULL AND measure_after <= CURDATE() AND result IS NULL LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
+    $rows = $pdo->query("SELECT id, evidence, decided_at FROM seo_suggestions WHERE status='applied' AND measure_after IS NOT NULL AND measure_after <= CURDATE() AND result IS NULL LIMIT 20")->fetchAll(PDO::FETCH_ASSOC);
     $end = (new DateTime('now'))->modify('-2 days'); $start = (clone $end)->modify('-13 days');
     foreach ($rows as $r) {
         $ev = json_decode($r['evidence'], true) ?: []; $q = trim($ev['query'] ?? ''); if ($q === '') { $pdo->prepare("UPDATE seo_suggestions SET result=? WHERE id=?")->execute([json_encode(['note' => 'No single search to track']), $r['id']]); continue; }
-        $g = seoGsc(['startDate' => $start->format('Y-m-d'), 'endDate' => $end->format('Y-m-d'), 'dimensions' => ['query'], 'dimensionFilterGroups' => [['filters' => [['dimension' => 'query', 'operator' => 'equals', 'expression' => $q]]]], 'rowLimit' => 1]);
-        if ($g === null) continue;
+        $two = fn(DateTime $f, DateTime $t) => seoGsc(['startDate' => $f->format('Y-m-d'), 'endDate' => $t->format('Y-m-d'), 'dimensions' => ['query'], 'dimensionFilterGroups' => [['filters' => [['dimension' => 'query', 'operator' => 'equals', 'expression' => $q]]]], 'rowLimit' => 1]);
+        // 14 days before the change against the last 14 days (it compared 28 days with 14, so every result looked like a drop)
+        $on = new DateTime(substr((string)$r['decided_at'], 0, 10) ?: 'now'); $g = $two($start, $end); $g0 = $two((clone $on)->modify('-14 days'), (clone $on)->modify('-1 day'));
+        if ($g === null || $g0 === null) continue;
         $now = $g ? ['clicks' => (int)$g[0]['clicks'], 'impressions' => (int)$g[0]['impressions'], 'position' => round($g[0]['position'], 1)] : ['clicks' => 0, 'impressions' => 0, 'position' => null];
-        $pdo->prepare("UPDATE seo_suggestions SET result=? WHERE id=?")->execute([json_encode(['before' => ['clicks' => (int)($ev['clicks'] ?? 0), 'impressions' => (int)($ev['impressions'] ?? 0), 'position' => $ev['position'] ?? null], 'after' => $now, 'query' => $q]), $r['id']]);
+        $pdo->prepare("UPDATE seo_suggestions SET result=? WHERE id=?")->execute([json_encode(['before' => $g0 ? ['clicks' => (int)$g0[0]['clicks'], 'impressions' => (int)$g0[0]['impressions'], 'position' => round($g0[0]['position'], 1)] : ['clicks' => 0, 'impressions' => 0, 'position' => null], 'after' => $now, 'query' => $q]), $r['id']]);
     }
 }
 

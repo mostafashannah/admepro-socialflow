@@ -55,9 +55,9 @@ function gUpsertContact(PDO $pdo, array $c) {
         $newConsent = ($rank[$consent] ?? 1) > ($rank[$row['consent']] ?? 1) ? $consent : $row['consent'];
         $tags = implode(',', array_unique(array_filter(array_map('trim', array_merge(explode(',', (string)$row['tags']), explode(',', (string)($c['tags'] ?? '')))))));
         $pdo->prepare("UPDATE mkt_contacts SET email = COALESCE(email, ?), phone = COALESCE(phone, ?), name = COALESCE(NULLIF(name,''), ?), company = COALESCE(NULLIF(company,''), ?),
-            lang = COALESCE(lang, ?), tags = ?, consent = ?, consent_at = IF(? <> consent, ?, consent_at), consent_note = IF(? <> consent, ?, consent_note),
+            lang = COALESCE(lang, ?), tags = ?, consent_at = IF(? <> consent, ?, consent_at), consent_note = IF(? <> consent, ?, consent_note), consent = ?,
             wa_opt_in = GREATEST(wa_opt_in, ?), lead_id = COALESCE(lead_id, ?), client_id = COALESCE(client_id, ?), updated_at = ? WHERE id = ?")
-            ->execute([$email, $phone, $c['name'] ?? null, $c['company'] ?? null, $c['lang'] ?? null, $tags ?: null, $newConsent, $newConsent, gNow(), $newConsent, $c['consent_note'] ?? null,
+            ->execute([$email, $phone, $c['name'] ?? null, $c['company'] ?? null, $c['lang'] ?? null, $tags ?: null, $newConsent, gNow(), $newConsent, $c['consent_note'] ?? null, $newConsent,   // consent last: MySQL applies these in order
                 !empty($c['wa_opt_in']) ? 1 : 0, $c['lead_id'] ?? null, $c['client_id'] ?? null, gNow(), $row['id']]);
         return (int)$row['id'];
     }
@@ -149,6 +149,10 @@ function gBrandLinks(): array {
 function gRenderEmail(array $camp, array $contact = [], $sendId = null) {
     $blocks = is_array($camp['blocks'] ?? null) ? $camp['blocks'] : (json_decode((string)($camp['blocks'] ?? '[]'), true) ?: []);
     $rtl = ($camp['lang'] ?? '') === 'ar';
+    if (($camp['lang'] ?? '') === '') {   // saved campaigns have no language: mostly Arabic text reads right to left
+        $all = implode(' ', array_map(fn($b) => is_array($b) ? implode(' ', array_filter([$b['text'] ?? '', $b['title'] ?? ''], 'is_string')) : '', $blocks));
+        $rtl = preg_match_all('/\p{Arabic}/u', $all) > preg_match_all('/[A-Za-z]/', $all);
+    }
     $link = function ($url) use ($sendId) {
         $url = trim((string)$url);
         if (!preg_match('#^https?://#i', $url)) return gH($url);

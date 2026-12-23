@@ -116,6 +116,8 @@ function hf_status(string $statusUrl): array {
     $host = parse_url($statusUrl, PHP_URL_HOST) ?: '';
     if (!preg_match('/(^|\.)higgsfield\.ai$/i', $host)) return ['status' => 'failed', 'error' => 'bad status url'];
     [$code, $d, $err] = hf_call('GET', $statusUrl);
+    // A short connection or server problem is not a failed job (it is already paid for): keep waiting, the callers have their own time limit.
+    if ($code === 0 || $code === 429 || $code >= 500) return ['status' => 'in_progress', 'url' => null, 'raw_status' => 'HTTP ' . $code, 'error' => null];
     if ($code >= 300 || !is_array($d)) return ['status' => 'failed', 'error' => 'HTTP ' . $code . ' ' . $err];
     $st = strtolower((string)($d['status'] ?? ''));
     $norm = in_array($st, ['completed', 'succeeded', 'success', 'done'], true) ? 'completed' : (in_array($st, ['failed', 'error', 'nsfw', 'cancelled', 'canceled'], true) ? 'failed' : ($st ?: 'in_progress'));

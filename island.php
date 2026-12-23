@@ -64,7 +64,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if ($role !== 'admin' && $memberId !== '' && (string)$req['team_member_id'] === $memberId) sf_out(403, ['error' => "You can't decide on your own request"]);
         $status = ($in['decision'] ?? '') === 'approve' ? 'approved' : 'rejected';
         $note = trim((string)($in['note'] ?? '')) ?: null;
-        $pdo->prepare("UPDATE leave_requests SET status = ?, decision_note = ?, decided_at = ? WHERE id = ?")->execute([$status, $note, gmdate('Y-m-d H:i:s'), $req['id']]);
+        $up = $pdo->prepare("UPDATE leave_requests SET status = ?, decision_note = ?, decided_at = ? WHERE id = ? AND status = 'pending'"); $up->execute([$status, $note, gmdate('Y-m-d H:i:s'), $req['id']]);
+        if (!$up->rowCount()) sf_out(200, ['ok' => true, 'already' => 'decided']);   // decided a moment ago (double tap, or on the website): never charge twice
         $month = substr((string)$req['start_date'], 0, 7);
         if ($status === 'approved' && $member) {
             if ($req['type'] === 'personal_leave') {
@@ -252,12 +253,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $lname = trim((string)($in['name'] ?? '')); if ($lname === '') sf_out(400, ['error' => 'Add a name']);
         $phone = preg_replace('/[^0-9+]/', '', (string)($in['phone'] ?? ''));
         if ($phone !== '') {
-            $st = $pdo->prepare("SELECT COUNT(*) FROM leads WHERE REPLACE(REPLACE(phone,' ',''),'+','') = ?"); $st->execute([ltrim($phone, '+')]);
+            // Same person whatever way the number was typed (010…, +2010…); leads that belong to a client are not ours
+            $st = $pdo->prepare("SELECT COUNT(*) FROM leads WHERE REPLACE(REPLACE(REPLACE(phone,' ',''),'+',''),'-','') LIKE ? AND (((client_name IS NULL OR client_name = '') AND (client_id IS NULL OR client_id = '')) OR LOWER(TRIM(client_name)) = 'admepro')"); $st->execute(['%' . substr(ltrim($phone, '+'), -9)]);
             if ((int)$st->fetchColumn() > 0) sf_out(409, ['error' => 'A lead with this phone already exists']);
         }
         $id = sf_uuid();
-        $pdo->prepare("INSERT INTO leads (id, name, company, phone, email, source, status, notes, category, assigned_to, assigned_at) VALUES (?, ?, ?, ?, ?, 'mac_island', 'new', ?, 'lead', ?, ?)")
-            ->execute([$id, $lname, (string)($in['company'] ?? ''), $phone, (string)($in['email'] ?? ''), (string)($in['notes'] ?? ''), $email, gmdate('Y-m-d H:i:s')]);
+        $pdo->prepare("INSERT INTO leads (id, name, company, phone, email, source, status, notes, category, assigned_to, assigned_at) VALUES (?, ?, ?, ?, ?, 'mac_island', 'new', ?, 'lead', ?, NOW())")
+            ->execute([$id, $lname, (string)($in['company'] ?? ''), $phone, (string)($in['email'] ?? ''), (string)($in['notes'] ?? ''), $email]);
         sf_log($pdo, 'Lead Created (Mac island)', 'leads', $lname, $email);
         sf_out(200, ['ok' => true, 'id' => $id]);
     }
@@ -396,7 +398,7 @@ try {
     $w = $all ? '1=1' : '(assigned_to = ? OR assigned_to = ?)';
     $args = $all ? [] : [$email, $memberId];
     $st = $pdo->prepare("SELECT COUNT(*) FROM leads WHERE $w AND status = 'new'"); $st->execute($args); $newL = (int)$st->fetchColumn();
-    $st = $pdo->prepare("SELECT COUNT(*) FROM leads WHERE $w AND DATE(created_date) = ?"); $st->execute(array_merge($args, [$today])); $todayL = (int)$st->fetchColumn();
+    $st = $pdo->prepare("SELECT COUNT(*) FROM leads WHERE $w AND DATE(created_at) = ?"); $st->execute(array_merge($args, [$today])); $todayL = (int)$st->fetchColumn();
     if ($newL || $todayL || $all || in_array($role, ['account_manager', 'account_executive', 'sales'], true)) $leads = ['new' => $newL, 'today' => $todayL, 'scope' => $all ? 'team' : 'mine'];
 } catch (Throwable $e) {}
 
@@ -444,24 +446,26 @@ if (in_array($role, ['admin', 'accountant'], true)) {
         // Same rules as the web Finance page / dashboard: money IN = invoice payments + subscription payments
         // + manual income (expenses type 'in', not instalment items) + paid instalments of 'in' items; OUT likewise.
         $inBetween = function ($f, $t) use ($one) {
-            return $one("SELECT COALESCE(SUM(amount),0) FROM payments WHERE LEFT(payment_date,10) BETWEEN ? AND ?", [$f, $t])
-                 + $one("SELECT COALESCE(SUM(amount),0) FROM subscription_payments WHERE LEFT(payment_date,10) BETWEEN ? AND ?", [$f, $t])
-                 + $one("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE COALESCE(type,'out') = 'in' AND (outstanding_kind IS NULL OR outstanding_kind = '') AND LEFT(date,10) BETWEEN ? AND ?", [$f, $t])
-                 + $one("SELECT COALESCE(SUM(op.amount),0) FROM outstanding_payments op JOIN expenses e ON e.id = op.expense_id WHERE e.outstanding_kind IS NOT NULL AND e.outstanding_kind <> '' AND COALESCE(e.type,'out') = 'in' AND LEFT(op.date,10) BETWEEN ? AND ?", [$f, $t]);
+            return $one("SELECT COALESCE(SUM(amount),0) FROM payments p WHERE NOT EXISTS (SELECT 1 FROM invoices i WHERE CONVERT(i.id USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(p.invoice_id USING utf8mb4) COLLATE utf8mb4_unicode_ci AND COALESCE(NULLIF(i.currency,''),'USD') <> 'EGP') AND LEFT(payment_date,10) BETWEEN ? AND ?", [$f, $t])
+                 + $one("SELECT COALESCE(SUM(amount),0) FROM subscription_payments WHERE (currency IS NULL OR currency IN ('','EGP')) AND LEFT(payment_date,10) BETWEEN ? AND ?", [$f, $t])
+                 + $one("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE (currency IS NULL OR currency IN ('','EGP')) AND COALESCE(type,'out') = 'in' AND (outstanding_kind IS NULL OR outstanding_kind = '') AND LEFT(date,10) BETWEEN ? AND ?", [$f, $t])
+                 + $one("SELECT COALESCE(SUM(op.amount),0) FROM outstanding_payments op JOIN expenses e ON e.id = op.expense_id WHERE (e.currency IS NULL OR e.currency IN ('','EGP')) AND e.outstanding_kind IS NOT NULL AND e.outstanding_kind <> '' AND COALESCE(e.type,'out') = 'in' AND LEFT(op.date,10) BETWEEN ? AND ?", [$f, $t]);
         };
         $outBetween = function ($f, $t) use ($one) {
-            return $one("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE COALESCE(type,'out') = 'out' AND (outstanding_kind IS NULL OR outstanding_kind = '') AND LEFT(date,10) BETWEEN ? AND ?", [$f, $t])
-                 + $one("SELECT COALESCE(SUM(op.amount),0) FROM outstanding_payments op JOIN expenses e ON e.id = op.expense_id WHERE e.outstanding_kind IS NOT NULL AND e.outstanding_kind <> '' AND COALESCE(e.type,'out') = 'out' AND LEFT(op.date,10) BETWEEN ? AND ?", [$f, $t]);
+            return $one("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE (currency IS NULL OR currency IN ('','EGP')) AND COALESCE(type,'out') = 'out' AND (outstanding_kind IS NULL OR outstanding_kind = '') AND LEFT(date,10) BETWEEN ? AND ?", [$f, $t])
+                 + $one("SELECT COALESCE(SUM(op.amount),0) FROM outstanding_payments op JOIN expenses e ON e.id = op.expense_id WHERE (e.currency IS NULL OR e.currency IN ('','EGP')) AND e.outstanding_kind IS NOT NULL AND e.outstanding_kind <> '' AND COALESCE(e.type,'out') = 'out' AND LEFT(op.date,10) BETWEEN ? AND ?", [$f, $t]);
         };
         $mFrom = substr($today, 0, 7) . '-01';
         $pmFrom = date('Y-m-01', strtotime($mFrom . ' -1 month')); $pmTo = date('Y-m-t', strtotime($pmFrom));
-        $unpaidSql = "FROM invoices WHERE COALESCE(status,'') NOT IN ('paid','cancelled','draft')";
+        // Totals are in EGP: other currencies are left out of them, and named beside the amount in the lists below.
+        $unpaidAll = "FROM invoices WHERE COALESCE(status,'') NOT IN ('paid','cancelled','draft')"; $unpaidSql = $unpaidAll . " AND currency = 'EGP'";
+        $cur = fn($c, $blank) => ($c = (string)($c ?: $blank)) === 'EGP' ? '' : " ($c)";
         $balance = "GREATEST(0, COALESCE(balance_due, COALESCE(total,0) - COALESCE(amount_paid,0)))";
         $finance = [
             'received_month' => $inBetween($mFrom, $today),
             'received_last_month' => $inBetween($pmFrom, $pmTo),
             'unpaid' => $one("SELECT COALESCE(SUM($balance),0) $unpaidSql"),
-            'overdue_count' => (int)$one("SELECT COUNT(*) $unpaidSql AND $balance > 0 AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < ?", [$today]),
+            'overdue_count' => (int)$one("SELECT COUNT(*) $unpaidAll AND $balance > 0 AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < ?", [$today]),
             'overdue_amount' => $one("SELECT COALESCE(SUM($balance),0) $unpaidSql AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < ?", [$today]),
             'expenses_month' => $outBetween($mFrom, $today),
             'days' => [],
@@ -473,19 +477,19 @@ if (in_array($role, ['admin', 'accountant'], true)) {
         for ($i = 5; $i >= 0; $i--) { $f = date('Y-m-01', strtotime($mFrom . " -$i months")); $t = date('Y-m-t', strtotime($f)); if ($t > $today) $t = $today;
             $finance['months'][] = ['month' => date('M', strtotime($f)), 'in' => $inBetween($f, $t), 'out' => $outBetween($f, $t)]; }
         $finance['in_split'] = [
-            ['label' => 'Invoices', 'amount' => $one("SELECT COALESCE(SUM(amount),0) FROM payments WHERE LEFT(payment_date,10) BETWEEN ? AND ?", [$mFrom, $today])],
-            ['label' => 'Subscriptions', 'amount' => $one("SELECT COALESCE(SUM(amount),0) FROM subscription_payments WHERE LEFT(payment_date,10) BETWEEN ? AND ?", [$mFrom, $today])],
-            ['label' => 'Other income', 'amount' => $one("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE COALESCE(type,'out') = 'in' AND LEFT(date,10) BETWEEN ? AND ?", [$mFrom, $today])],
+            ['label' => 'Invoices', 'amount' => $one("SELECT COALESCE(SUM(amount),0) FROM payments p WHERE NOT EXISTS (SELECT 1 FROM invoices i WHERE CONVERT(i.id USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(p.invoice_id USING utf8mb4) COLLATE utf8mb4_unicode_ci AND COALESCE(NULLIF(i.currency,''),'USD') <> 'EGP') AND LEFT(payment_date,10) BETWEEN ? AND ?", [$mFrom, $today])],
+            ['label' => 'Subscriptions', 'amount' => $one("SELECT COALESCE(SUM(amount),0) FROM subscription_payments WHERE (currency IS NULL OR currency IN ('','EGP')) AND LEFT(payment_date,10) BETWEEN ? AND ?", [$mFrom, $today])],
+            ['label' => 'Other income', 'amount' => $one("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE (currency IS NULL OR currency IN ('','EGP')) AND COALESCE(type,'out') = 'in' AND (outstanding_kind IS NULL OR outstanding_kind = '') AND LEFT(date,10) BETWEEN ? AND ?", [$mFrom, $today])],
         ];
         $finance['out_by_category'] = array_map(function ($r) { return ['label' => ucwords(str_replace('_', ' ', (string)($r['c'] ?: 'other'))), 'amount' => (float)$r['a']]; },
-            $q("SELECT category c, SUM(amount) a FROM expenses WHERE COALESCE(type,'out') = 'out' AND (outstanding_kind IS NULL OR outstanding_kind = '') AND LEFT(date,10) BETWEEN ? AND ? GROUP BY category ORDER BY a DESC LIMIT 6", [$mFrom, $today]));
-        $finance['overdue'] = array_map(function ($r) use ($today) { return ['client' => (string)$r['client_name'], 'number' => (string)$r['invoice_number'], 'amount' => (float)$r['b'], 'days' => max(0, (int)((strtotime($today) - strtotime(substr((string)$r['due_date'], 0, 10))) / 86400))]; },
-            $q("SELECT client_name, invoice_number, due_date, $balance b $unpaidSql AND $balance > 0 AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < ? ORDER BY due_date ASC LIMIT 6", [$today]));
-        $finance['subs_due'] = array_map(function ($r) { return ['client' => (string)($r['client_name'] ?? ''), 'service' => (string)($r['service_name'] ?? ''), 'amount' => (float)$r['amount'], 'date' => substr((string)$r['next_payment_date'], 0, 10)]; },
-            $q("SELECT client_name, service_name, amount, next_payment_date FROM subscriptions WHERE status = 'active' AND next_payment_date BETWEEN ? AND ? ORDER BY next_payment_date LIMIT 6", [$today, date('Y-m-d', strtotime($today . ' +7 days'))]));
+            $q("SELECT category c, SUM(amount) a FROM expenses WHERE (currency IS NULL OR currency IN ('','EGP')) AND COALESCE(type,'out') = 'out' AND (outstanding_kind IS NULL OR outstanding_kind = '') AND LEFT(date,10) BETWEEN ? AND ? GROUP BY category ORDER BY a DESC LIMIT 6", [$mFrom, $today]));
+        $finance['overdue'] = array_map(function ($r) use ($today, $cur) { return ['client' => (string)$r['client_name'], 'number' => (string)$r['invoice_number'] . $cur($r['currency'], 'USD'), 'amount' => (float)$r['b'], 'days' => max(0, (int)((strtotime($today) - strtotime(substr((string)$r['due_date'], 0, 10))) / 86400))]; },
+            $q("SELECT client_name, invoice_number, due_date, currency, $balance b $unpaidAll AND $balance > 0 AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < ? ORDER BY due_date ASC LIMIT 6", [$today]));
+        $finance['subs_due'] = array_map(function ($r) use ($cur) { return ['client' => (string)($r['client_name'] ?? ''), 'service' => (string)($r['service_name'] ?? '') . $cur($r['currency'], 'EGP'), 'amount' => (float)$r['amount'], 'date' => substr((string)$r['next_payment_date'], 0, 10)]; },
+            $q("SELECT client_name, service_name, amount, currency, next_payment_date FROM subscriptions WHERE status = 'active' AND next_payment_date BETWEEN ? AND ? ORDER BY next_payment_date LIMIT 6", [$today, date('Y-m-d', strtotime($today . ' +7 days'))]));
         $recent = [];
-        foreach ($q("SELECT p.amount, p.payment_date d, i.client_name FROM payments p LEFT JOIN invoices i ON i.invoice_number = p.invoice_number ORDER BY p.payment_date DESC LIMIT 6") as $r) $recent[] = ['in' => true, 'label' => 'Payment · ' . ($r['client_name'] ?: 'invoice'), 'amount' => (float)$r['amount'], 'date' => substr((string)$r['d'], 0, 10)];
-        foreach ($q("SELECT type, amount, date d, description, category FROM expenses WHERE (outstanding_kind IS NULL OR outstanding_kind = '') ORDER BY date DESC LIMIT 6") as $r) $recent[] = ['in' => ($r['type'] ?? 'out') === 'in', 'label' => (string)($r['description'] ?: ucwords(str_replace('_', ' ', (string)$r['category']))), 'amount' => (float)$r['amount'], 'date' => substr((string)$r['d'], 0, 10)];
+        foreach ($q("SELECT p.amount, p.payment_date d, i.client_name, i.currency FROM payments p LEFT JOIN invoices i ON CONVERT(i.id USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(p.invoice_id USING utf8mb4) COLLATE utf8mb4_unicode_ci ORDER BY p.payment_date DESC LIMIT 6") as $r) $recent[] = ['in' => true, 'label' => 'Payment · ' . ($r['client_name'] ?: 'invoice') . $cur($r['currency'], $r['client_name'] ? 'USD' : 'EGP'), 'amount' => (float)$r['amount'], 'date' => substr((string)$r['d'], 0, 10)];
+        foreach ($q("SELECT type, amount, currency, date d, description, category FROM expenses WHERE (outstanding_kind IS NULL OR outstanding_kind = '') ORDER BY date DESC LIMIT 6") as $r) $recent[] = ['in' => ($r['type'] ?? 'out') === 'in', 'label' => (string)($r['description'] ?: ucwords(str_replace('_', ' ', (string)$r['category']))) . $cur($r['currency'], 'EGP'), 'amount' => (float)$r['amount'], 'date' => substr((string)$r['d'], 0, 10)];
         usort($recent, function ($a, $b) { return strcmp($b['date'], $a['date']); });
         $finance['recent'] = array_slice($recent, 0, 8);
     } catch (Throwable $e) { $finance = null; }

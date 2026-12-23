@@ -95,6 +95,7 @@ if ($err || empty($tokenResp['access_token'])) {
     finish(false, ['error' => 'Token exchange failed: ' . ($err ?: ($tokenResp['error_description'] ?? 'no access_token in response'))]);
 }
 $accessToken = $tokenResp['access_token'];
+$expiresAt = date('Y-m-d H:i:s', time() + (int)($tokenResp['expires_in'] ?? 5184000));   // about 60 days: token-health-cron.php warns before it ends
 
 // Step 2: fetch the member's profile (OpenID Connect userinfo endpoint).
 [$profile, $err] = li_get('https://api.linkedin.com/v2/userinfo', $accessToken);
@@ -106,6 +107,7 @@ $accounts = [[
     'id'           => 'urn:li:person:' . $profile['sub'],
     'name'         => ($profile['name'] ?? ($profile['given_name'] ?? 'LinkedIn Member')) . ' (personal profile)',
     'access_token' => $accessToken,
+    'expires_at'   => $expiresAt,
 ]];
 
 // Step 3 (only meaningful once LINKEDIN_ORG_POSTING_ENABLED is on, i.e. the
@@ -127,6 +129,7 @@ if (defined('LINKEDIN_ORG_POSTING_ENABLED') && LINKEDIN_ORG_POSTING_ENABLED) {
                 'id'           => 'urn:li:organization:' . $org['id'],
                 'name'         => ($org['localizedName'] ?? 'Company Page') . ' (Company Page)',
                 'access_token' => $accessToken,
+                'expires_at'   => $expiresAt,
                 'type'         => 'organization',
             ];
         }
