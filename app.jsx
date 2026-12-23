@@ -16137,7 +16137,9 @@ function ClientDetailPage({client,projects,posts,assets,onBack,onPostClick,onAdd
     cMessages.forEach(m=>{ const k=m.channel+"_"+m.customer_id; if(!byThread[k]||new Date(m.created_at)>new Date(byThread[k].created_at)) byThread[k]=m; });
     return Object.values(byThread).filter(m=>m.direction==="in").length;
   })();
-  const clientLeads = (leads||[]).filter(l=>l.client_id===client.id);
+  // admepro's own site saves its form leads with no client, so show those on the admepro client page too.
+  const isOwnAgency = (client.name||"").trim().toLowerCase()==="admepro";
+  const clientLeads = (leads||[]).filter(l=>l.client_id===client.id||(isOwnAgency&&!l.client_id&&["","admepro"].includes((l.client_name||"").trim().toLowerCase())&&sfIsWebsiteFormLead(l)));
   const tabs = [
     ["overview","Overview"],
     ...(isPriv?[["projects","Projects"]]:[]),
@@ -16822,6 +16824,8 @@ function ClientWebsiteTab({client, canWrite=false}) {
 const LEAD_CATEGORY_LABELS = {lead:"Lead", service_provider:"Service Provider", hiring:"Hiring", website:"Website form"};
 const LEAD_CATEGORY_COLORS = {lead:"#10b981", service_provider:"#8b5cf6", hiring:"#f59e0b"};
 const LEAD_CATEGORIES = ["lead","service_provider","hiring","website"];
+// Came through the website form (website-lead.php), also when an existing WhatsApp/Instagram lead filled the form later.
+const sfIsWebsiteFormLead = l => l?.source==="website" || /— Website form/.test(l?.notes||"");
 function ClientLeadsTab({clientLeads=[], clientName, clientId, notifySettings=[], onSaveNotifySetting, canEditSettings=false, onDeleteLead}) {
   const [catF, setCatF] = useState("all");
   const [savingCat, setSavingCat] = useState(null);
@@ -16840,7 +16844,7 @@ function ClientLeadsTab({clientLeads=[], clientName, clientId, notifySettings=[]
   const parseEmails = (c) => { const raw = notifySettings.find(s=>s.category===c)?.emails || ""; const list = raw.split(",").map(n=>n.trim()).filter(Boolean); return list.length ? list : [""]; };
   const [emails, setEmails] = useState(()=>{ const m = {}; LEAD_CATEGORIES.forEach(c=>{ m[c] = parseEmails(c); }); return m; });
   useEffect(()=>{ setEmails(m=>{ const next = {...m}; LEAD_CATEGORIES.forEach(c=>{ next[c] = parseEmails(c); }); return next; }); }, [notifySettings.map(s=>s.category+":"+(s.emails||"")).join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
-  const filtered = catF==="all" ? clientLeads : clientLeads.filter(l=>l.category===catF);
+  const filtered = catF==="all" ? clientLeads : catF==="website" ? clientLeads.filter(sfIsWebsiteFormLead) : clientLeads.filter(l=>l.category===catF);
   const sorted = [...filtered].sort((a,b)=>new Date(b.created_date||b.created_at)-new Date(a.created_date||a.created_at));
 
   const handleDownload = () => {
@@ -16942,7 +16946,7 @@ function ClientLeadsTab({clientLeads=[], clientName, clientId, notifySettings=[]
         );
       })()}
       <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-        {["all","lead","service_provider","hiring"].map(c=>(
+        {["all","lead","service_provider","hiring","website"].map(c=>(
           <button key={c} onClick={()=>setCatF(c)} style={{padding:"5px 14px",borderRadius:99,fontSize:12,fontWeight:600,background:catF===c?"var(--accent)":"var(--surface2)",color:catF===c?"#fff":"var(--text2)",border:`1px solid ${catF===c?"var(--accent)":"var(--border2)"}`,cursor:"pointer"}}>
             {c==="all"?"All":LEAD_CATEGORY_LABELS[c]}
           </button>
@@ -16971,7 +16975,7 @@ function ClientLeadsTab({clientLeads=[], clientName, clientId, notifySettings=[]
                     <td style={{padding:"10px 14px",fontSize:13,fontWeight:700,color:"var(--text)",whiteSpace:"nowrap"}}>{l.name||"Unknown"}</td>
                     <td style={{padding:"10px 14px",fontSize:13,color:"var(--text2)",whiteSpace:"nowrap"}}>{l.phone||"—"}</td>
                     <td style={{padding:"10px 14px",fontSize:12,color:"var(--text2)",whiteSpace:"nowrap"}}>{l.email?<a href={"mailto:"+l.email} style={{color:"var(--text2)"}}>{l.email}</a>:"—"}</td>
-                    <td style={{padding:"10px 14px"}}><Badge label={LEAD_CATEGORY_LABELS[l.category]||"Lead"} color={LEAD_CATEGORY_COLORS[l.category]||"#10b981"} xs/></td>
+                    <td style={{padding:"10px 14px"}}><div style={{display:"flex",gap:4,flexWrap:"wrap"}}><Badge label={LEAD_CATEGORY_LABELS[l.category]||"Lead"} color={LEAD_CATEGORY_COLORS[l.category]||"#10b981"} xs/>{sfIsWebsiteFormLead(l)&&l.category!=="website"&&<Badge label="Website form" color="#3b82f6" xs/>}</div></td>
                     <td style={{padding:"10px 14px",fontSize:12,color:"var(--text)",maxWidth:320,minWidth:220}}>{brief||"—"}</td>
                     <td style={{padding:"10px 14px",fontSize:12,color:"var(--text3)",textTransform:"capitalize",whiteSpace:"nowrap"}}>{l.source||"inbox"}</td>
                     <td style={{padding:"10px 14px",fontSize:11,color:"var(--text3)",whiteSpace:"nowrap"}}>{fmtDateTime(l.created_date||l.created_at)}</td>
