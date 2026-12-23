@@ -629,7 +629,11 @@ function maybeCreateLeadFromMessage(PDO $pdo, string $channel, string $customerI
             $amPhone = $pdo->prepare("SELECT whatsapp_number FROM team_members WHERE id = :id LIMIT 1");
             $amPhone->execute([':id' => $rotationAM['id']]);
             $waNum = $amPhone->fetchColumn();
-            if ($waNum) sendWhatsAppReply($waNum, "New lead assigned to you: \"{$leadName}\" — {$phone}. It's your turn in rotation — take a look when you can.");
+            if ($waNum) {
+                require_once __DIR__ . '/wa-lib.php';
+                waSendLeadAlert($pdo, $waNum, "New lead assigned to you: \"{$leadName}\" — {$phone}. It's your turn in rotation — take a look when you can.",
+                    ['client' => ($clientName ?: 'admepro') . ' (assigned to you)', 'name' => $leadName, 'phone' => $phone, 'source' => $channel, 'details' => $brief]);
+            }
         }
     } catch (\Throwable $e) {
         error_log('maybeCreateLeadFromMessage EXCEPTION: ' . $e->getMessage());
@@ -690,8 +694,11 @@ function notifyLeadCategorySubscriber(PDO $pdo, string $clientId, string $catego
           . "Channel: {$channel}" . ($phone ? " ({$phone})" : '') . "\n\n"
           . "Details:\n{$snippet}\n\n"
           . "View it on the CRM Leads page.";
+    require_once __DIR__ . '/wa-lib.php';
     foreach ($numbers as $number) {
-        sendWhatsAppReply($number, $body);
+        // New leads only: outside WhatsApp's 24-hour window the approved lead template is used. Hiring / service providers stay as they were.
+        if (in_array($category, ['lead', 'website'], true)) waSendLeadAlert($pdo, $number, $body, ['client' => $clientName ?: 'admepro', 'name' => $leadName, 'phone' => $phone, 'source' => $channel, 'details' => $brief]);
+        else sendWhatsAppReply($number, $body);
     }
 }
 

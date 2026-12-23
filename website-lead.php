@@ -197,7 +197,8 @@ try {
     if ($am && !empty($am['id']) && function_exists('sendWhatsAppReply')) {
         try {
             $q = $pdo->prepare("SELECT whatsapp_number FROM team_members WHERE id = :id LIMIT 1"); $q->execute([':id' => $am['id']]);
-            if ($wa = $q->fetchColumn()) sendWhatsAppReply($wa, "New website lead assigned to you: \"{$name}\"" . ($phone ? " — {$phone}" : '') . ($email ? " — {$email}" : '') . ". It's your turn in rotation.");
+            if ($wa = $q->fetchColumn()) { require_once __DIR__ . '/wa-lib.php'; waSendLeadAlert($pdo, $wa, "New website lead assigned to you: \"{$name}\"" . ($phone ? " — {$phone}" : '') . ($email ? " — {$email}" : '') . ". It's your turn in rotation.",
+                ['client' => ($siteClient ? $nname : 'admepro') . ' (assigned to you)', 'name' => $name, 'phone' => $phone, 'source' => 'website form', 'details' => trim(($email ? "Email: {$email}. " : '') . $notes)]); }
         } catch (Throwable $e) { error_log('[website-lead] notify: ' . $e->getMessage()); }
     }
     try {
