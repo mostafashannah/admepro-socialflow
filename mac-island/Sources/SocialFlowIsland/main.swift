@@ -313,6 +313,32 @@ let accents: [(String, Color)] = [("Admepro red", Color(red: 0.85, green: 0.04, 
 // MARK: - SocialFlow engine
 // A hidden, signed-in copy of SocialFlow. The island asks it to run the website's own functions
 // (start / pause timer, send to review), so the rules are exactly the same as clicking on the site.
+let proAskJS = """
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const box = () => document.querySelector('#main-content textarea.composer-textarea');
+for (let i = 0; i < 40 && !box(); i++) await sleep(200);
+if (!box()) return JSON.stringify({error: 'nopage'});
+window.__sfVoiceModeOn = true; window.__sfVoiceLang = lang;
+if (!window.__sfIslandLog) { window.__sfIslandLog = true; const old = console.error; console.error = function(a, e) { if (a === '[ProHome]') window.__sfIslandErr = String((e && e.message) || e); return old.apply(console, arguments); }; }
+if (fresh) { window.dispatchEvent(new Event('sf-pro-new')); await sleep(500); }
+const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+set.call(box(), text); box().dispatchEvent(new Event('input', {bubbles: true}));
+await sleep(150);
+window.__sfIslandErr = ''; window.__sfLastProReply = null;
+const sentAt = Date.now();
+box().dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true}));
+while (Date.now() - sentAt < 90000) {
+  await sleep(120);
+  if (window.__sfLastProReply) break;
+  if (window.__sfIslandErr) return JSON.stringify({error: window.__sfIslandErr.slice(0, 300)});
+}
+if (!window.__sfLastProReply) return JSON.stringify({error: lang === 'ar' ? 'معلش اتأخرت، جرب تاني' : 'That took too long. Try again.'});
+await sleep(250);
+let reply = String(window.__sfLastProReply).trim();
+if ((window.__sfLastProPending || 0) >= sentAt) reply += lang === 'ar' ? ' … أعمل كده؟ قول أيوه أو لا.' : ' … Shall I go ahead? Say yes or no.';
+return JSON.stringify({reply: reply, voice: window.__sfLastProVoice || 'onyx'});
+"""
+
 final class SFEngine: NSObject, WKUIDelegate {
     static let shared = SFEngine()
     private var web: WKWebView?
@@ -324,7 +350,7 @@ final class SFEngine: NSObject, WKUIDelegate {
         let cfg = WKWebViewConfiguration()
         let keyJS = (try? String(data: JSONSerialization.data(withJSONObject: [key]), encoding: .utf8)) ?? "[\"\"]"
         // Sign the hidden copy in: the key, plus the user profile the website keeps next to it.
-        let boot = "try{var k=\(keyJS)[0];localStorage.setItem('sf_session',k);var x=new XMLHttpRequest();x.open('GET','/island.php?me=1',false);x.setRequestHeader('X-SF-Session',k);x.send();if(x.status===200&&x.responseText.length>2)localStorage.setItem('sf_user',x.responseText);}catch(e){}"
+        let boot = "try{var k=\(keyJS)[0];localStorage.setItem('sf_session',k);var x=new XMLHttpRequest();x.open('GET','/island.php?me=1',false);x.setRequestHeader('X-SF-Session',k);x.send();if(x.status===200&&x.responseText.length>2)localStorage.setItem('sf_user',x.responseText);sessionStorage.setItem('sf_tab_alive','1');localStorage.setItem('sf_page','home');}catch(e){}"
         cfg.userContentController.addUserScript(WKUserScript(source: boot, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let w = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820), configuration: cfg)
         w.uiDelegate = self
@@ -333,7 +359,7 @@ final class SFEngine: NSObject, WKUIDelegate {
         win.contentView = w; win.alphaValue = 0; win.ignoresMouseEvents = true; win.isReleasedWhenClosed = false
         win.orderBack(nil)
         window = win; web = w
-        w.load(URLRequest(url: URL(string: kServer + "/?island_engine=1")!))
+        w.load(URLRequest(url: URL(string: kServer + "/?island_engine=1#home")!))
     }
     func reset() { web?.removeFromSuperview(); web = nil; window?.close(); window = nil }
 
@@ -365,6 +391,37 @@ final class SFEngine: NSObject, WKUIDelegate {
                     case .failure: done("ok")
                     }
                 }
+            }
+        }
+    }
+    // Asks the real Pro: types the question into SocialFlow's own Pro page (hidden) and waits for the answer. Same instructions, data,
+    // memory, role rules and actions as on the website, because it is the website. done(answer, voice, error)
+    private var freshChat = true
+    private var openChatId: String?
+    func newChat() { freshChat = true; openChatId = nil }
+    func openChat(_ id: String) { freshChat = false; openChatId = id }
+    func ask(_ text: String, arabic: Bool, key: String, retry: Bool = true, done: @escaping (String, String, String) -> Void) {
+        ensure(key)
+        whenReady(80) { ok in
+            guard ok, let web = self.web else { done("", "", "SocialFlow is still loading. Try again in a moment."); return }
+            if let id = self.openChatId {      // continue a chat picked from the recent list
+                self.openChatId = nil
+                let js = "for(const k of Object.keys(localStorage)) if(k.indexOf('sf_pro_chat_active_v2')===0) localStorage.setItem(k,id); location.reload(); return 'ok';"
+                web.callAsyncJavaScript(js, arguments: ["id": id], in: nil, in: .page) { _ in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.ask(text, arabic: arabic, key: key, retry: retry, done: done) }
+                }
+                return
+            }
+            let fresh = self.freshChat; self.freshChat = false
+            web.callAsyncJavaScript(proAskJS, arguments: ["text": text, "lang": arabic ? "ar" : "en", "fresh": fresh], in: nil, in: .page) { res in
+                var j: [String: Any] = [:]
+                if case .success(let v) = res, let s = v as? String, let o = (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any] { j = o }
+                let err = j["error"] as? String ?? (j.isEmpty ? "nopage" : "")
+                if err == "nopage" && retry {
+                    self.freshChat = fresh; self.reset()
+                    self.ask(text, arabic: arabic, key: key, retry: false, done: done); return
+                }
+                done(j["reply"] as? String ?? "", j["voice"] as? String ?? "onyx", err == "nopage" ? "Couldn't open Pro. Try again in a moment." : err)
             }
         }
     }
@@ -614,12 +671,53 @@ final class IslandModel: ObservableObject {
     }
 
     // MARK: Pro
+    /// Things only the Mac can do (play music, files on this Mac): the website's Pro cannot, so the island's own helper answers these.
+    static func isMacRequest(_ q: String) -> Bool {
+        let t = q.lowercased()
+        let music = "(^|[.,!?؟،]\\s*)(please |can you |could you |ممكن |لو سمحت )?(play |put on |شغل |شغّل |شغلي |شغللي |شغلنا |سمعني )"
+        let files = "(my mac|this mac|on the mac|my desktop|desktop folder|downloads folder|ديسكتوب|ديسك توب|الدسكتوب|على الماك|عالماك|من الماك|جهازي)"
+        return t.range(of: music, options: .regularExpression) != nil || t.range(of: files, options: .regularExpression) != nil
+    }
+    static func hasArabic(_ s: String) -> Bool { s.unicodeScalars.contains { $0.value >= 0x0600 && $0.value <= 0x06FF } }
+    /// Audio of one sentence in Pro's voice (tts.php, the same voice as the website).
+    func speech(_ text: String, voice: String, done: @escaping (Data?) -> Void) {
+        guard let req = request("/tts.php", method: "POST", body: try? JSONSerialization.data(withJSONObject: ["text": text, "voice": voice])) else { done(nil); return }
+        URLSession.shared.dataTask(with: req) { b, resp, _ in
+            let ok: Bool = (resp as? HTTPURLResponse)?.statusCode == 200 && (b?.count ?? 0) > 200
+            DispatchQueue.main.async { done(ok ? b : nil) }
+        }.resume()
+    }
+    /// What was said, as text (transcribe-audio.php, the same as the website). nil = it did not work.
+    func transcribe(_ wav: Data, done: @escaping (String?) -> Void) {
+        let mark = "sf" + UUID().uuidString
+        var body = Data("--\(mark)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8)
+        body.append(wav); body.append(Data("\r\n--\(mark)--\r\n".utf8))
+        guard var req = request("/transcribe-audio.php", method: "POST", body: body) else { done(nil); return }
+        req.setValue("multipart/form-data; boundary=\(mark)", forHTTPHeaderField: "Content-Type")
+        req.timeoutInterval = 60
+        URLSession.shared.dataTask(with: req) { b, _, _ in
+            var text: String?
+            if let b = b, let j = (try? JSONSerialization.jsonObject(with: b)) as? [String: Any] { text = j["text"] as? String }
+            DispatchQueue.main.async { done(text) }
+        }.resume()
+    }
     func askPro() {
         let q = proInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !proBusy else { return }
         pinned = true; proBusy = true; proReply = ""; proInput = ""
         lastQuestion = q
         proMessages.append(["role": "user", "content": q])
+        if !IslandModel.isMacRequest(q) {
+            SFEngine.shared.ask(q, arabic: IslandModel.hasArabic(q), key: key) { [weak self] reply, voice, err in
+                guard let self = self else { return }
+                let text: String = err.isEmpty ? reply : err
+                self.proBusy = false; self.proReply = text
+                self.proMessages.append(["role": "assistant", "content": text])
+                self.onProReply?(text, voice)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.loadChats() }
+            }
+            return
+        }
         proHistory.append(["role": "user", "content": q])
         if proHistory.count > 12 { proHistory.removeFirst(proHistory.count - 12) }
         let d = data
@@ -672,7 +770,7 @@ final class IslandModel: ObservableObject {
                 self.proHistory.append(["role": "assistant", "content": text])
                 self.proMessages.append(["role": "assistant", "content": text])
                 self.saveExchange(self.lastQuestion, text)
-                self.onProReply?(text)
+                self.onProReply?(text, "onyx")
             }
         }.resume()
     }
@@ -1053,6 +1151,7 @@ final class IslandModel: ObservableObject {
         }
     }
     func openChat(_ id: String) {
+        SFEngine.shared.openChat(id)
         proChatId = id; proReply = ""
         actionJSON(["action": "pro_chat", "id": id]) { [weak self] _, j in
             guard let self = self else { return }
@@ -1063,7 +1162,7 @@ final class IslandModel: ObservableObject {
             while let f = self.proHistory.first, f["role"] != "user" { self.proHistory.removeFirst() }
         }
     }
-    func newChat() { proChatId = nil; proMessages = []; proHistory = []; proReply = "" }
+    func newChat() { SFEngine.shared.newChat(); proChatId = nil; proMessages = []; proHistory = []; proReply = "" }
     func saveExchange(_ q: String, _ a: String) {
         var body: [String: Any] = ["action": "pro_save", "messages": [["role": "user", "content": q], ["role": "assistant", "content": a]]]
         if let id = proChatId { body["id"] = id }
@@ -1079,11 +1178,11 @@ final class IslandModel: ObservableObject {
         expanded = false
     }
     func closePro() { pinned = false; proReply = ""; proHistory = []; onCloseVoice?() }
-    var onProReply: ((String) -> Void)?
+    var onProReply: ((String, String) -> Void)?   // answer, voice name
     var lastQuestion = ""
     var onCloseVoice: (() -> Void)?
     @Published var voiceOn = UserDefaults.standard.object(forKey: "sf_island_voice") as? Bool ?? false
-    @Published var voiceArabic = UserDefaults.standard.bool(forKey: "sf_island_voice_ar")
+    @Published var voiceArabic = UserDefaults.standard.object(forKey: "sf_island_voice_ar") as? Bool ?? true
     @Published var voiceState = ""   // "", "listening", "thinking", "speaking"
 }
 
@@ -2604,7 +2703,7 @@ struct IslandView: View {
                 HStack(spacing: 6) {
                     Image(systemName: m.voiceState == "speaking" ? "speaker.wave.2.fill" : (m.voiceState == "thinking" ? "ellipsis" : "waveform"))
                         .foregroundColor(WidgetKind.pro.color)
-                    Text(m.voiceState == "listening" ? "Listening… ask your question" : (m.voiceState == "thinking" ? "Pro is thinking…" : (m.voiceState == "speaking" ? "Pro is answering" : m.voiceState)))
+                    Text(m.voiceState == "listening" ? "Listening… أنا سامعك" : (m.voiceState == "thinking" ? "Pro is thinking…" : (m.voiceState == "speaking" ? "Pro is answering" : m.voiceState)))
                         .font(.system(size: 11, weight: .semibold)).foregroundColor(.white.opacity(0.7))
                 }
             }
@@ -2628,204 +2727,389 @@ struct IslandView: View {
     }
 }
 
-// MARK: - "Hi Pro" voice: always listening for the wake word, then asks Pro and speaks the answer
+// MARK: - "Hi Pro" voice — the same as voice mode in SocialFlow
+// macOS only listens for the words "Hi Pro" / "يا برو". After that everything is SocialFlow's: the question is written down by
+// transcribe-audio.php (Egyptian Arabic + English), answered by the real Pro, and spoken by tts.php in Pro's own voice.
 
-final class ProVoice: NSObject, AVSpeechSynthesizerDelegate {
+final class ProVoice: NSObject, AVAudioPlayerDelegate {
+    private enum Mode { case off, wake, capture, thinking, talking }
     weak var m: IslandModel?
+    private var mode: Mode = .off
+    private var running = false             // "Always listen" is on
+    // microphone
     private let engine = AVAudioEngine()
-    private var req: SFSpeechAudioBufferRecognitionRequest?
-    private var task: SFSpeechRecognitionTask?
+    private var tapOn = false
+    private var rate: Double = 48000
+    private var preroll: [Float] = []       // the last 1.5 s, so words said right after "Hi Pro" are not lost
+    private var recording: [Float] = []
+    private var noise: Float = 0.004
+    private var lastLoud = Date.distantPast
+    private var spoke = false
+    private var captureStart = Date()
+    private var turn = 0                    // goes up with every step; late answers from an older step are ignored
+    // wake word
     private var recognizer: SFSpeechRecognizer?
-    private var awake = false
-    private var wakeEnd: String.Index?
-    private var lastText = ""
-    private var silence: Timer?
-    private var restartTimer: Timer?
-    private var running = false
-    private var oneShot = false
-    private var session = 0             // each begin() is a new session; answers from an older one are ignored
-    private var useServer = false       // the on-device speech model is missing on this Mac → use Apple's normal one
+    private var req: SFSpeechAudioBufferRecognitionRequest?
+    private let reqLock = NSLock()
+    private var task: SFSpeechRecognitionTask?
+    private var session = 0
+    private var useServer = false           // the on-device speech model is missing on this Mac → use Apple's normal one
     private var quickFails = 0
     private var startedAt = Date()
-    private let synth = AVSpeechSynthesizer()
-    var speakReplies = false
+    private var restartTimer: Timer?
+    // speaking
+    private var player: AVAudioPlayer?
+    private var parts: [String] = []
+    private var partIndex = 0
+    private var partVoice = "onyx"
+    private var audioCache: [String: Data] = [:]
+    private var afterTalk: (() -> Void)?
 
     init(model: IslandModel) {
-        super.init(); m = model; synth.delegate = self
-        // Headphones plugged in / out: macOS stops the microphone, so start listening again.
+        super.init(); m = model
+        model.onProReply = { [weak self] text, voice in self?.reply(text, voice: voice) }
+        model.onCloseVoice = { [weak self] in self?.endConversation() }
+        // Headphones plugged in / out: macOS stops the microphone, so start it again.
         NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-            guard let self = self, self.running, !self.engine.isRunning, !self.synth.isSpeaking else { return }
-            self.begin()
+            guard let self = self, !self.engine.isRunning else { return }
+            self.tapOn = false
+            if self.mode == .wake { self.startWake() } else if self.mode == .capture { _ = self.startMic() }
         }
-        model.onProReply = { [weak self] text in self?.speak(text) }
-        model.onCloseVoice = { [weak self] in self?.synth.stopSpeaking(at: .immediate) }
     }
 
-    /// ⌥⌘P: listen for one question right away (no wake word), send it to Pro, then stop the mic.
-    func listenOnce() {
-        if oneShot && awake { finishQuestion(); return }      // pressed again → send now
-        SFSpeechRecognizer.requestAuthorization { st in
-            DispatchQueue.main.async {
-                guard st == .authorized else { self.m?.voiceState = "Allow Speech Recognition in System Settings"; return }
-                AVCaptureDevice.requestAccess(for: .audio) { ok in
-                    DispatchQueue.main.async {
-                        guard ok else { self.m?.voiceState = "Allow the Microphone in System Settings"; return }
-                        self.synth.stopSpeaking(at: .immediate)
-                        self.oneShot = true
-                        self.begin()
-                        self.awake = true; self.wakeEnd = nil
-                        NSSound(named: "Pop")?.play()
-                        self.m?.voiceState = "listening"; self.m?.expanded = true; self.m?.pinned = true; self.m?.tab = .pro
-                        self.silence?.invalidate()
-                        self.silence = Timer.scheduledTimer(withTimeInterval: 8, repeats: false) { [weak self] _ in self?.finishQuestion() }
-                    }
-                }
-            }
-        }
-    }
+    private var arabic: Bool { m?.voiceArabic ?? true }
+    private var greeting: String { arabic ? "أيوه، سامعك" : "Yes, I'm listening" }
+
+    // MARK: on / off
     func start() {
         guard m?.voiceOn == true else { return }
         SFSpeechRecognizer.requestAuthorization { st in
             DispatchQueue.main.async {
                 guard st == .authorized else { self.m?.voiceState = "Allow Speech Recognition in System Settings"; return }
-                AVCaptureDevice.requestAccess(for: .audio) { ok in
-                    DispatchQueue.main.async {
-                        guard ok else { self.m?.voiceState = "Allow the Microphone in System Settings"; return }
-                        self.running = true; self.useServer = false; self.quickFails = 0
-                        self.begin()
-                    }
+                self.withMic {
+                    self.running = true; self.useServer = false; self.quickFails = 0
+                    self.fetchAudio(self.greeting, voice: "onyx") { _ in }      // ready before the first "Hi Pro"
+                    self.startWake()
                 }
             }
         }
     }
     func stop() {
-        running = false; session += 1; restartTimer?.invalidate(); silence?.invalidate()
-        task?.cancel(); task = nil; req?.endAudio(); req = nil
-        if engine.isRunning { engine.stop() }
-        engine.inputNode.removeTap(onBus: 0)
+        running = false
+        endConversation()
         m?.voiceState = ""
     }
-    private func begin() {
-        guard running || oneShot else { return }
-        session += 1
-        let mine = session
-        task?.cancel(); task = nil; req?.endAudio()
-        recognizer = SFSpeechRecognizer(locale: Locale(identifier: (m?.voiceArabic ?? false) ? "ar-EG" : "en-US"))
-        let r = SFSpeechAudioBufferRecognitionRequest()
-        r.shouldReportPartialResults = true
-        r.contextualStrings = ["Hi Pro", "Hey Pro", "هاي برو"]
-        let onDevice: Bool = !useServer && recognizer?.supportsOnDeviceRecognition == true
-        if onDevice { r.requiresOnDeviceRecognition = true }
-        req = r
+    /// ⌥⌘P or the mic button: talk right away, no "Hi Pro" needed.
+    func listenOnce() {
+        if mode == .capture { if spoke { sendRecording() } else { endConversation() }; return }   // pressed again → send now
+        if mode == .thinking { return }
+        withMic {
+            self.stopTalking()
+            NSSound(named: "Pop")?.play()
+            self.show()
+            self.startCapture()
+        }
+    }
+    private func withMic(_ go: @escaping () -> Void) {
+        AVCaptureDevice.requestAccess(for: .audio) { ok in
+            DispatchQueue.main.async {
+                guard ok else { self.m?.voiceState = "Allow the Microphone in System Settings"; return }
+                go()
+            }
+        }
+    }
+    private func show() {
+        guard let m = m else { return }
+        m.proReply = ""; m.expanded = true; m.pinned = true; m.tab = .pro
+    }
+    /// Back to waiting for "Hi Pro" (or fully off when always-listening is off).
+    private func endConversation() {
+        turn += 1
+        stopTalking()
+        recording = []; spoke = false
+        if ["listening", "thinking", "speaking"].contains(m?.voiceState ?? "") { m?.voiceState = "" }
+        if running { startWake() } else { mode = .off; stopWake(); stopMic() }
+    }
+
+    // MARK: microphone
+    private func startMic() -> Bool {
+        if engine.isRunning && tapOn { return true }
         let input = engine.inputNode
         input.removeTap(onBus: 0)
         let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { m?.voiceState = "No microphone found"; return }
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buf, _ in self?.req?.append(buf) }
-        if !engine.isRunning {
-            engine.prepare()
-            do { try engine.start() } catch { m?.voiceState = "The microphone could not start"; return }
+        guard format.sampleRate > 0, format.channelCount > 0 else { m?.voiceState = "No microphone found"; return false }
+        rate = format.sampleRate
+        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buf, _ in
+            guard let self = self else { return }
+            self.reqLock.lock(); self.req?.append(buf); self.reqLock.unlock()
+            guard let ch = buf.floatChannelData else { return }
+            let n = Int(buf.frameLength)
+            guard n > 0 else { return }
+            let samples = Array(UnsafeBufferPointer(start: ch[0], count: n))
+            DispatchQueue.main.async { self.heardSound(samples) }
         }
+        tapOn = true
+        engine.prepare()
+        do { try engine.start() } catch { m?.voiceState = "The microphone could not start"; stopMic(); return false }
+        return true
+    }
+    private func stopMic() {
+        if tapOn { engine.inputNode.removeTap(onBus: 0); tapOn = false }
+        if engine.isRunning { engine.stop() }
+    }
+    private func heardSound(_ s: [Float]) {
+        var sum: Float = 0
+        for v in s { sum += v * v }
+        let level: Float = (sum / Float(s.count)).squareRoot()
+        // Learns how noisy the room is, so a fan or a quiet mic both work.
+        noise = level < noise ? noise * 0.7 + level * 0.3 : min(noise * 1.005, 0.02)
+        let loud: Bool = level > max(0.006, noise * 3.5)
+        if loud { lastLoud = Date() }
+        if mode == .wake {
+            preroll.append(contentsOf: s)
+            let keep = Int(rate * 1.5)
+            if preroll.count > keep { preroll.removeFirst(preroll.count - keep) }
+            return
+        }
+        guard mode == .capture else { return }
+        recording.append(contentsOf: s)
+        if loud { spoke = true }
+        let length = Date().timeIntervalSince(captureStart)
+        let quiet = Date().timeIntervalSince(lastLoud)
+        // Same timing as voice mode in SocialFlow: 1.3 s of silence sends it, 25 s is the longest question.
+        if spoke && (quiet > 1.3 || length > 25) { sendRecording() }
+        else if !spoke && length > 10 { closeQuietly() }
+    }
+    /// Nobody said anything more: stop the conversation and let the island fold again.
+    private func closeQuietly() {
+        endConversation()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            guard let m = self?.m, m.voiceState.isEmpty, m.pendingFile == nil, !m.proBusy else { return }
+            m.pinned = false
+        }
+    }
+
+    // MARK: wake word
+    private func startWake() {
+        guard running else { return }
+        mode = .wake; preroll = []
+        guard startMic() else { return }
+        beginSession()
+    }
+    private func stopWake() {
+        session += 1; restartTimer?.invalidate()
+        task?.cancel(); task = nil
+        reqLock.lock(); req?.endAudio(); req = nil; reqLock.unlock()
+    }
+    private func beginSession() {
+        stopWake()
+        let mine = session
+        // The English recogniser hears both "Hi Pro" and "يا برو" (it writes "yeah bro"), so one is enough for both languages.
+        if recognizer == nil { recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")) }
+        let r = SFSpeechAudioBufferRecognitionRequest()
+        r.shouldReportPartialResults = true
+        r.contextualStrings = ["Hi Pro", "Hey Pro", "Ya Pro"]
+        let onDevice: Bool = !useServer && (recognizer?.supportsOnDeviceRecognition ?? false)
+        if onDevice { r.requiresOnDeviceRecognition = true }
+        reqLock.lock(); req = r; reqLock.unlock()
+        startedAt = Date()
         let state: String = m?.voiceState ?? ""
         if quickFails == 0 && !["", "listening", "thinking", "speaking"].contains(state) { m?.voiceState = "" }
-        lastText = ""; wakeEnd = nil; startedAt = Date()
         task = recognizer?.recognitionTask(with: r) { [weak self] res, err in
             let text: String? = res?.bestTranscription.formattedString
             let ended: Bool = err != nil || (res?.isFinal ?? false)
             let code: Int = (err as NSError?)?.code ?? 0
             DispatchQueue.main.async {
-                guard let self = self, mine == self.session else { return }
-                if let text = text { self.quickFails = 0; self.heard(text) }
+                guard let self = self, mine == self.session, self.mode == .wake else { return }
+                if let text = text {
+                    self.quickFails = 0
+                    if ProVoice.isWake(text) { self.woke(); return }
+                }
                 if ended { self.sessionEnded(mine, code: code, failed: err != nil && text == nil, onDevice: onDevice) }
             }
         }
         // Recognition sessions last about a minute: refresh before that.
-        restartTimer?.invalidate()
         restartTimer = Timer.scheduledTimer(withTimeInterval: 50, repeats: false) { [weak self] _ in
-            guard let self = self, !self.awake, !self.synth.isSpeaking else { return }
-            self.begin()
+            guard let self = self, mine == self.session, self.mode == .wake else { return }
+            self.beginSession()
         }
     }
-    /// A listening session finished: start the next one. If it failed straight away, try Apple's normal speech service, then say what to fix.
     private func sessionEnded(_ mine: Int, code: Int, failed: Bool, onDevice: Bool) {
-        var wait: Double = 0.6
+        var wait: Double = 0.4
         let noSpeech: Bool = code == 1110
         if failed && !noSpeech && Date().timeIntervalSince(startedAt) < 2 {
             quickFails += 1
             if onDevice { useServer = true }
-            else if quickFails >= 3 {
-                m?.voiceState = "Turn on Dictation: System Settings → Keyboard"
-                oneShot = false; awake = false; wait = 30
-            }
+            else if quickFails >= 3 { m?.voiceState = "Turn on Dictation: System Settings → Keyboard"; wait = 30 }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
-            guard let self = self, mine == self.session, !self.synth.isSpeaking else { return }
-            if self.oneShot || (self.running && !self.awake) { self.begin() }
+            guard let self = self, mine == self.session, self.mode == .wake else { return }
+            self.beginSession()
         }
     }
-    private func heard(_ text: String) {
-        lastText = text
-        if !awake {
-            let lower = text.lowercased()
-            // "Hi Pro" is often written down as one of these.
-            let words = ["hi pro", "hey pro", "high pro", "hi bro", "hey bro", "hi, pro", "hey, pro", "pro", "هاي برو", "برو"]
-            for w in words {
-                if let r = lower.range(of: w, options: .backwards), isWordBoundary(lower, r) {
-                    awake = true
-                    wakeEnd = text.index(text.startIndex, offsetBy: lower.distance(from: lower.startIndex, to: r.upperBound), limitedBy: text.endIndex)
-                    NSSound(named: "Pop")?.play()
-                    m?.voiceState = "listening"; m?.expanded = true; m?.pinned = true; m?.tab = .pro; m?.proReply = ""
-                    break
-                }
+    static func isWake(_ text: String) -> Bool {
+        let t = text.lowercased()
+        let prefixed = "(^|\\s)(hi|hey|high|hay|hello|ok|okay|yo|ya|yah|yeah|yes),?\\s+(pro|bro|probe|prob)\\b"
+        let alone = "^\\s*(pro|bro|yabro|yapro|hypro|hybro)\\b"
+        return t.range(of: prefixed, options: .regularExpression) != nil || t.range(of: alone, options: .regularExpression) != nil
+    }
+    private func woke() {
+        let before = preroll
+        stopWake()
+        show()
+        turn += 1; let mine = turn
+        beginCapture(with: before)
+        checkOnlyCalled(mine, since: Date())
+    }
+    /// Only "Hi Pro" and then quiet → answer straight away. Still talking after it → keep recording the question.
+    private func checkOnlyCalled(_ mine: Int, since wokeAt: Date) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self = self, mine == self.turn, self.mode == .capture else { return }
+            if self.lastLoud.timeIntervalSince(wokeAt) > 0.45 { return }
+            if Date().timeIntervalSince(self.lastLoud) > 0.45 { self.greet(); return }
+            self.checkOnlyCalled(mine, since: wokeAt)
+        }
+    }
+    private func greet() {
+        recording = []
+        say(greeting, voice: "onyx") { [weak self] in self?.startCapture() }
+    }
+
+    // MARK: the question
+    private func startCapture() {
+        turn += 1
+        stopWake()
+        beginCapture(with: [])
+    }
+    private func beginCapture(with first: [Float]) {
+        mode = .capture
+        recording = first; spoke = false; captureStart = Date()
+        m?.proInput = ""; m?.voiceState = "listening"
+        if !startMic() { mode = .off }
+    }
+    private func sendRecording() {
+        let samples = recording
+        recording = []; mode = .thinking; turn += 1
+        let mine = turn
+        m?.voiceState = "thinking"
+        guard samples.count > Int(rate * 0.3), let m = m else { startCapture(); return }
+        m.transcribe(ProVoice.wav(samples, rate: rate)) { [weak self] text in
+            guard let self = self, mine == self.turn else { return }
+            guard let heard = text else {
+                self.say(self.arabic ? "معلش مسمعتكش كويس، ممكن تقول تاني؟" : "Sorry, I didn't catch that. Can you say it again?", voice: "onyx") { [weak self] in self?.startCapture() }
+                return
             }
-            if !awake { return }
+            let q = ProVoice.dropWake(heard)
+            if q.count <= 2 {
+                if q.isEmpty && heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { self.startCapture() } else { self.greet() }
+                return
+            }
+            self.m?.proInput = q
+            self.m?.askPro()
         }
-        let q = wakeEnd.map { String(text[$0...]) } ?? (oneShot ? text : "")
-        m?.proInput = q.trimmingCharacters(in: CharacterSet(charactersIn: " ,.!?،"))
-        silence?.invalidate()
-        silence = Timer.scheduledTimer(withTimeInterval: (m?.proInput.isEmpty ?? true) ? 6 : 1.6, repeats: false) { [weak self] _ in self?.finishQuestion() }
     }
-    private func isWordBoundary(_ s: String, _ r: Range<String.Index>) -> Bool {
-        let before = r.lowerBound == s.startIndex || !(s[s.index(before: r.lowerBound)].isLetter)
-        let after = r.upperBound == s.endIndex || !(s[r.upperBound].isLetter)
-        return before && after
+    /// "يا برو …" / "Hi Pro, …" at the start is only the call, not part of the question.
+    static func dropWake(_ s: String) -> String {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        let p = "^[\\s,،.!؟?]*(يا|هاي|هاى|ya|hey|hi|high|hello)?[\\s,،]*(برو|بروو|برّو|pro|bro)(?=[\\s,،.!?؟]|$)[\\s,،.!?؟]*"
+        return t.replacingOccurrences(of: p, with: "", options: [.regularExpression, .caseInsensitive]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
-    private func finishQuestion() {
-        awake = false
-        let wasOneShot = oneShot
-        if oneShot {
-            oneShot = false
-            if !running { task?.cancel(); req?.endAudio(); if engine.isRunning { engine.stop() }; engine.inputNode.removeTap(onBus: 0) }
+    /// 16 kHz mono WAV: small to send, and what the transcription wants.
+    static func wav(_ s: [Float], rate: Double) -> Data {
+        let step: Double = max(1, rate / 16000)
+        let outRate = UInt32(rate / step)
+        let count = Int(Double(s.count) / step)
+        var pcm = Data(capacity: count * 2)
+        for i in 0..<count {
+            let a = Int(Double(i) * step)
+            let b = min(s.count, max(a + 1, Int(Double(i + 1) * step)))
+            var sum: Float = 0
+            for k in a..<b { sum += s[k] }
+            let v: Float = max(-1, min(1, sum / Float(b - a)))
+            var x = Int16(v * 32767).littleEndian
+            withUnsafeBytes(of: &x) { pcm.append(contentsOf: $0) }
         }
-        guard let m = m else { return }
-        if wasOneShot && m.proInput.isEmpty { m.voiceState = ""; return }
-        if m.proInput.isEmpty { m.voiceState = ""; begin(); return }
-        m.voiceState = "thinking"
-        speakReplies = true
-        task?.cancel(); req?.endAudio()
-        m.askPro()
+        var d = Data()
+        func u32(_ v: UInt32) { var x = v.littleEndian; withUnsafeBytes(of: &x) { d.append(contentsOf: $0) } }
+        func u16(_ v: UInt16) { var x = v.littleEndian; withUnsafeBytes(of: &x) { d.append(contentsOf: $0) } }
+        d.append(Data("RIFF".utf8)); u32(UInt32(36 + pcm.count)); d.append(Data("WAVEfmt ".utf8))
+        u32(16); u16(1); u16(1); u32(outRate); u32(outRate * 2); u16(2); u16(16)
+        d.append(Data("data".utf8)); u32(UInt32(pcm.count)); d.append(pcm)
+        return d
     }
-    func speak(_ text: String) {
-        guard speakReplies else { return }
-        speakReplies = false
-        let clean = text.replacingOccurrences(of: "*", with: "").replacingOccurrences(of: "#", with: "")
-        let u = AVSpeechUtterance(string: clean)
-        let arabic = clean.unicodeScalars.contains { $0.value >= 0x0600 && $0.value <= 0x06FF }
-        u.voice = AVSpeechSynthesisVoice(language: arabic ? "ar-SA" : "en-US")
-        u.rate = 0.5
-        m?.voiceState = "speaking"
-        if engine.isRunning { engine.stop() }
-        synth.speak(u)
+
+    // MARK: Pro's voice
+    private func reply(_ text: String, voice: String) {
+        guard mode == .thinking else { return }      // a typed question gets a written answer only
+        say(text, voice: voice) { [weak self] in self?.startCapture() }     // then keep listening, like the website
     }
-    func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
+    private func say(_ text: String, voice: String, then: @escaping () -> Void) {
+        stopTalking()
+        turn += 1
+        mode = .talking; m?.voiceState = "speaking"
+        parts = ProVoice.split(text); partIndex = 0; partVoice = voice; afterTalk = then
+        if parts.isEmpty { finishTalking(); return }
+        playPart()
+    }
+    private func playPart() {
+        guard partIndex < parts.count else { finishTalking(); return }
+        let mine = turn
+        if partIndex + 1 < parts.count { fetchAudio(parts[partIndex + 1], voice: partVoice) { _ in } }
+        fetchAudio(parts[partIndex], voice: partVoice) { [weak self] data in
+            guard let self = self, mine == self.turn, self.mode == .talking else { return }
+            guard let data = data, let p = try? AVAudioPlayer(data: data) else { self.partIndex += 1; self.playPart(); return }
+            p.delegate = self; p.enableRate = true; p.rate = 1.25       // the website's normal speaking speed
+            self.player = p
+            if !p.play() { self.partIndex += 1; self.playPart() }
+        }
+    }
+    func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully flag: Bool) {
         DispatchQueue.main.async {
-            self.m?.voiceState = ""; if self.running { self.begin() }
-            // let the island fold again a little after Pro finishes talking
-            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { if self.m?.voiceState == "" && self.m?.pendingFile == nil { self.m?.pinned = false } }
+            guard p === self.player, self.mode == .talking else { return }
+            self.player = nil; self.partIndex += 1; self.playPart()
         }
     }
-    func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) {
-        DispatchQueue.main.async { self.m?.voiceState = ""; if self.running { self.begin() } }
+    private func finishTalking() {
+        let next = afterTalk; afterTalk = nil; player = nil
+        let mine = turn
+        // a short pause, so Pro does not hear the end of its own voice
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self = self, mine == self.turn, self.mode == .talking else { return }
+            next?()
+        }
+    }
+    private func stopTalking() { player?.stop(); player = nil; afterTalk = nil; parts = [] }
+    /// tts.php audio, tried three times so Pro always keeps the same voice.
+    private func fetchAudio(_ text: String, voice: String, tries: Int = 3, done: @escaping (Data?) -> Void) {
+        let id = voice + "|" + text
+        if let d = audioCache[id] { done(d); return }
+        guard let m = m else { done(nil); return }
+        m.speech(text, voice: voice) { [weak self] data in
+            guard let self = self else { return }
+            if let data = data {
+                if self.audioCache.count > 40 { self.audioCache = [:] }
+                self.audioCache[id] = data; done(data)
+            } else if tries > 1 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.fetchAudio(text, voice: voice, tries: tries - 1, done: done) }
+            } else { done(nil) }
+        }
+    }
+    /// Reads like the website: no markdown or links, sentences grouped so the first one starts quickly.
+    static func split(_ text: String) -> [String] {
+        var t = text.replacingOccurrences(of: "https?://\\S+", with: " ", options: .regularExpression)
+        t = t.replacingOccurrences(of: "[*_#`>|\\[\\]]", with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        t = String(t.prefix(1500))
+        var out: [String] = []; var cur = ""
+        for c in t {
+            cur.append(c)
+            let limit = out.isEmpty ? 25 : 120
+            if ".!؟?".contains(c) && cur.count >= limit { out.append(cur.trimmingCharacters(in: .whitespaces)); cur = "" }
+            else if c == " " && cur.count > 260 { out.append(cur.trimmingCharacters(in: .whitespaces)); cur = "" }
+        }
+        let rest = cur.trimmingCharacters(in: .whitespaces)
+        if !rest.isEmpty { out.append(rest) }
+        return out
     }
 }
 
@@ -2866,8 +3150,8 @@ struct SettingsView: View {
                     ForEach(accents.indices, id: \.self) { i in Text(accents[i].0).tag(i) }
                 }
                 Toggle("Always listen for “Hi Pro” (off = use ⌥⌘P to talk)", isOn: Binding(get: { m.voiceOn }, set: { v in m.voiceOn = v; UserDefaults.standard.set(v, forKey: "sf_island_voice"); NotificationCenter.default.post(name: .islandVoiceChanged, object: nil) }))
-                Picker("Voice language", selection: Binding(get: { m.voiceArabic }, set: { v in m.voiceArabic = v; UserDefaults.standard.set(v, forKey: "sf_island_voice_ar"); NotificationCenter.default.post(name: .islandVoiceChanged, object: nil) })) {
-                    Text("English (say “Hi Pro”)").tag(false); Text("Arabic (قول “هاي برو”)").tag(true)
+                Picker("Pro answers “Hi Pro” in", selection: Binding(get: { m.voiceArabic }, set: { v in m.voiceArabic = v; UserDefaults.standard.set(v, forKey: "sf_island_voice_ar"); NotificationCenter.default.post(name: .islandVoiceChanged, object: nil) })) {
+                    Text("English").tag(false); Text("Arabic (أيوه، سامعك)").tag(true)
                 }
                 Picker("Theme", selection: Binding(get: { m.glass ? 2 : (m.light ? 1 : 0) }, set: { v in m.glass = v == 2; m.light = v == 1; m.saveSettings() })) {
                     Text("Dark").tag(0); Text("Light").tag(1); Text("Glass (transparent, Apple style)").tag(2)
