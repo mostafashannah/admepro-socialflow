@@ -65,7 +65,7 @@ foreach ($all("SELECT * FROM team_members WHERE (status IS NULL OR status <> 'in
         if (!$all("SELECT 1 FROM leave_requests WHERE team_member_id = ? AND status = 'approved' AND type <> 'personal_leave' AND start_date <= ? AND COALESCE(end_date, start_date) >= ?", [$id, $d, $d])) $iss[] = "$d no check-in and no approved request: not counted as absent (only the attendance sheet does that)"; }
     // balances
     $s = fn($t, $f) => round(array_sum(array_map(fn($e) => $e['credit_type'] === $t && $f($e) ? (float)$e['amount'] : 0, $ev)), 2);
-    $vr = $s('vacation_days', fn($e) => substr($e['d'], 0, 4) === $year && $e['reason'] !== 'points_prize'); $pr = $s('personal_leave_hours', fn($e) => $e['month_key'] === $mk); $wr = $s('wfh_days', fn($e) => $e['month_key'] === $mk);
+    $vr = $s('vacation_days', fn($e) => substr($e['d'], 0, 4) === $year && $e['d'] >= substr((string)($m['start_date'] ?: '2000-01-01'), 0, 10) && $e['reason'] !== 'points_prize'); $pr = $s('personal_leave_hours', fn($e) => $e['month_key'] === $mk); $wr = $s('wfh_days', fn($e) => $e['month_key'] === $mk);
     $tot = ar_vac_total($pdo, $m, $today); $u = (float)$m['vacation_days_used']; $p = (float)$m['personal_leave_hours_used']; $w = (float)$m['wfh_days_used'];
     printf("  Vacation %s / %s used · Personal Leave %sh / %sh · WFH %s / %s this month · days checked OK: %d\n", round($u, 2), $tot, $p, $plT, $w, (float)($m['wfh_days_total'] ?? 2), $ok);
     if (abs($u - $vr) >= 0.06 && (float)$m['vacation_days_total'] > 0) $iss[] = "vacation used is $u but its records add up to $vr";

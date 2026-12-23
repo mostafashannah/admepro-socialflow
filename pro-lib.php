@@ -1523,14 +1523,8 @@ function runHrTool(PDO $pdo, string $name, array $input, ?string $senderId, ?str
         if (!$req) return ['error' => 'No pending request with that id is waiting on your approval.'];
 
         $newStatus = $decision === 'approve' ? 'approved' : 'rejected';
-        $upd = $pdo->prepare("UPDATE leave_requests SET status = :s, decision_note = :note, decided_at = NOW() WHERE id = :id");
-        $upd->execute([':s' => $newStatus, ':note' => $input['note'] ?? null, ':id' => $req['id']]);
-
-        if ($newStatus === 'approved') {
-            $col = $req['type'] === 'vacation' ? 'vacation_days_used' : 'wfh_days_used';
-            $pdo->prepare("UPDATE team_members SET {$col} = {$col} + :days WHERE id = :id")
-                ->execute([':days' => $req['days'], ':id' => $req['team_member_id']]);
-        }
+        require_once __DIR__ . '/attendance-rules-lib.php';   // same accounting and records as the website
+        if (!ar_decide_request($pdo, $req, $newStatus === 'approved', $input['note'] ?? null)) return ['error' => 'This request was already decided.'];
 
         $requester = $pdo->prepare("SELECT email, whatsapp_number FROM team_members WHERE id = :id");
         $requester->execute([':id' => $req['team_member_id']]);
@@ -1538,7 +1532,7 @@ function runHrTool(PDO $pdo, string $name, array $input, ?string $senderId, ?str
         $phone = $requesterRow['whatsapp_number'] ?? null;
         if ($phone && waPrefAllows($pdo, $requesterRow['email'] ?? null, 'wa_leave_requests')) {
             $verb = $newStatus === 'approved' ? 'approved ✅' : 'rejected ❌';
-            $label = $req['type'] === 'vacation' ? 'vacation' : 'WFH';
+            $label = $req['type'] === 'vacation' ? 'vacation' : ($req['type'] === 'personal_leave' ? 'personal leave' : 'WFH');
             $noteLine = !empty($input['note']) ? "\nNote from {$senderName}: {$input['note']}" : '';
             sendWhatsAppReply($phone, "Your {$label} request for {$req['start_date']} has been {$verb} by {$senderName}.{$noteLine}");
         }

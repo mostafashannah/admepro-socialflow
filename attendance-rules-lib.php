@@ -233,6 +233,35 @@ function ar_checkout(PDO $pdo, array $m, string $checkIn, string $checkOut, stri
     return null;
 }
 
+/**
+ * Approves or rejects a leave / WFH request with the same accounting as the website, and writes the record of it. Used by Pro on WhatsApp.
+ * Returns false when somebody else already decided it (nothing is charged twice).
+ */
+function ar_decide_request(PDO $pdo, array $req, bool $approve, ?string $note): bool {
+    $u = $pdo->prepare("UPDATE leave_requests SET status = ?, decision_note = ?, decided_at = ? WHERE id = ? AND status = 'pending'"); $u->execute([$approve ? 'approved' : 'rejected', $note, gmdate('Y-m-d H:i:s'), $req['id']]);
+    if (!$u->rowCount()) return false;
+    $m = ar_member($pdo, (string)$req['team_member_id']); $d = substr((string)$req['start_date'], 0, 10); $to = substr((string)($req['end_date'] ?: $req['start_date']), 0, 10); if (!$m) return true;
+    if (!$approve) { if ($req['type'] === 'wfh' && ($req['source'] ?? '') === 'checkin') { ar_charge($pdo, $m, null, 8, 'wfh_checkin_rejected', $d);
+            $pdo->prepare("UPDATE attendance_records SET status = 'leave', note = CONCAT(COALESCE(note,''), ' · WFH rejected — counted as a vacation day') WHERE team_member_id = ? AND work_date = ?")->execute([$m['id'], $d]); }
+        return true; }
+    if ($req['type'] === 'personal_leave') {
+        $h = (float)$req['hours']; $pdo->prepare("UPDATE team_members SET personal_leave_hours_used = COALESCE(personal_leave_hours_used,0) + ? WHERE id = ?")->execute([$h, $m['id']]);
+        ar_log($pdo, $m, 'personal_leave_hours', $h, 'leave_request_approved', $d); return true;
+    }
+    $days = (float)($req['days'] ?: 1); $over = 0;
+    if ($req['type'] === 'vacation') { ar_vac_add($pdo, (string)$m['id'], $days, $d); ar_log($pdo, $m, 'vacation_days', $days, 'leave_request_approved', $d); }
+    else {
+        $over = max(0, $days - max(0, (float)($m['wfh_days_total'] ?? 2) - (float)($m['wfh_days_used'] ?? 0))); $in = $days - $over;
+        if ($in > 0) { $pdo->prepare("UPDATE team_members SET wfh_days_used = COALESCE(wfh_days_used,0) + ? WHERE id = ?")->execute([$in, $m['id']]); ar_log($pdo, $m, 'wfh_days', $in, 'leave_request_approved', $d); }
+        for ($i = 0; $i < (int)ceil($over); $i++) ar_charge($pdo, $m, 4, 4, 'wfh_over_quota', $d);   // over the monthly limit: half a day each
+    }
+    // Days already charged as an absence with no request: that charge is given back.
+    $q = $pdo->prepare("SELECT id, work_date FROM attendance_records WHERE team_member_id = ? AND status = 'absent' AND absence_deducted = 1 AND work_date BETWEEN ? AND ?"); $q->execute([$m['id'], $d, $to]);
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $a) { $w = substr((string)$a['work_date'], 0, 10);
+        $pdo->prepare("UPDATE attendance_records SET absence_deducted = 0 WHERE id = ?")->execute([$a['id']]); ar_vac_add($pdo, (string)$m['id'], -2, $w); ar_log($pdo, $m, 'vacation_days', -2, 'stale_absence_refund', $w); }
+    return true;
+}
+
 // Monthly salary deductions recorded by these rules (for payroll).
 function ar_salary_deductions_for_month(PDO $pdo, string $memberId, string $monthKey): float {
     try { ar_ensure_tables($pdo);

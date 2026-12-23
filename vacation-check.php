@@ -8,11 +8,12 @@ $pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb
 $year = date('Y'); $who = trim($argv[1] ?? ''); $fix = $who === 'fix-records'; if ($fix) $who = '';
 $type = (string)$pdo->query("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'leave_credit_events' AND COLUMN_NAME = 'credit_type'")->fetchColumn();
 echo "Record types: $type" . (stripos($type, 'enum') === 0 ? "   <-- run migration-leave-record-types.sql before 1 January" : '   (OK)') . "\n\n";
-$ev = $pdo->prepare("SELECT COALESCE(work_date, DATE(created_at)) AS d, amount, reason, created_at FROM leave_credit_events WHERE team_member_id = ? AND credit_type = 'vacation_days' AND reason <> 'points_prize' AND YEAR(COALESCE(work_date, created_at)) = ? ORDER BY created_at");
+$ev = $pdo->prepare("SELECT COALESCE(work_date, DATE(created_at)) AS d, amount, reason, created_at FROM leave_credit_events WHERE team_member_id = ? AND credit_type = 'vacation_days' AND reason <> 'points_prize' AND YEAR(COALESCE(work_date, created_at)) = ? AND COALESCE(work_date, DATE(created_at)) >= ? ORDER BY created_at");
 printf("%-20s %8s %8s %10s\n", 'Name', 'Used', 'Records', 'Difference');
-foreach ($pdo->query("SELECT id, name, vacation_days_used AS u FROM team_members WHERE status IS NULL OR status <> 'inactive' ORDER BY name")->fetchAll(PDO::FETCH_ASSOC) as $m) {
+foreach ($pdo->query("SELECT id, name, vacation_days_used AS u, COALESCE(start_date, '2000-01-01') AS st FROM team_members WHERE status IS NULL OR status <> 'inactive' ORDER BY name")->fetchAll(PDO::FETCH_ASSOC) as $m) {
     if ($who !== '' && mb_strtolower($who) !== mb_strtolower(trim($m['name']))) continue;
-    $ev->execute([$m['id'], $year]); $rows = $ev->fetchAll(PDO::FETCH_ASSOC); $sum = array_sum(array_column($rows, 'amount')); $diff = round((float)$m['u'] - $sum, 2);
+    $ev->execute([$m['id'], $year, $m['st']]);   // records of an earlier contract are left out
+    $rows = $ev->fetchAll(PDO::FETCH_ASSOC); $sum = array_sum(array_column($rows, 'amount')); $diff = round((float)$m['u'] - $sum, 2);
     printf("%-20s %8.2f %8.2f %10.2f%s\n", $m['name'], $m['u'], $sum, $diff, abs($diff) >= 0.06 ? '  <--' : '');
     if ($fix && $diff >= 0.94) {
         $have = array_column(array_filter($rows, fn($r) => $r['reason'] === 'leave_request_approved'), 'd');

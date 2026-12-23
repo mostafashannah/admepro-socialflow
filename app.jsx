@@ -23608,10 +23608,10 @@ function sfVacationYear(member) {
 // Where the "used" vacation number comes from this year: vacations taken + deductions - extra time. What the records don't explain (typed by hand,
 // or from before they were kept) is shown as its own line, so the lines always add up to the number.
 const VAC_DEDUCT = {late_arrival:"Late arrival", late_arrival_spillover:"Late arrival", late_arrival_past_month:"Late arrival", left_early:"Left early", absent_left_early:"Absence", unapproved_absence:"Absence", stale_absence_refund:"Absence", absence_corrected:"Absence", wfh_over_quota:"WFH over the limit", wfh_checkin_rejected:"WFH not approved", appeal_refund:"Returned after an appeal"};
-function sfVacationParts(events, used, year) {
+function sfVacationParts(events, used, year, from="") {
   const p = {taken:0, deduct:0, extra:0, prize:0, by:{}};
   // An approved appeal gives a charge back: take both out of the list, so only what was really deducted is named.
-  const list = (events||[]).map(e=>({...e, amount:Number(e.amount)||0})).sort((a,b)=>String(a.created_at||"").localeCompare(String(b.created_at||"")));
+  const list = (events||[]).filter(e=>!from||String(e.work_date||e.created_at||"").slice(0,10)>=from).map(e=>({...e, amount:Number(e.amount)||0})).sort((a,b)=>String(a.created_at||"").localeCompare(String(b.created_at||"")));
   list.filter(e=>e.reason==="appeal_refund"&&e.credit_type==="vacation_days"&&e.amount<0).forEach(f=>list.forEach(e=>{
     if(f.amount>-0.001 || e===f || e.credit_type!=="vacation_days" || e.work_date!==f.work_date || !(e.amount>0) || e.reason==="leave_request_approved" || e.reason==="appeal_extra") return;
     const x=Math.min(e.amount,-f.amount); e.amount=+(e.amount-x).toFixed(4); f.amount=+(f.amount+x).toFixed(4); }));
@@ -23632,7 +23632,7 @@ function VacationCounters({member}) {
   const used = Number(member?.vacation_days_used||0);
   useEffect(()=>{ let live = true; if(member?.id) qe("LeaveCreditEvent",{team_member_id:member.id},"-created_at",2000).then(r=>{ if(live) setEvents(r.ok?r.entities:null); }); return ()=>{ live=false; }; },[member?.id, used]);
   const now = new Date(), y = now.getFullYear(), {total,note} = sfVacationYear(member), left = +(total-used).toFixed(2), days = Math.ceil((new Date(y,11,31,23,59)-now)/86400000);
-  const p = events ? sfVacationParts(events, used, y) : null, has = v => Math.abs(v)>=0.005, n = v => +Math.abs(v).toFixed(2);
+  const p = events ? sfVacationParts(events, used, y, String(member?.start_date||"").slice(0,10))   /* before the start date = an earlier contract */ : null, has = v => Math.abs(v)>=0.005, n = v => +Math.abs(v).toFixed(2);
   const sg = (v,plus="+",minus="−") => !has(v)?"0":`${v<0?minus:plus}${n(v)}`;
   const box = (label,value,sub,color,sum) => <div key={label} style={{background:sum?"var(--surface2)":"var(--surface)",border:`1px solid var(--border${sum?"2":""})`,borderRadius:12,padding:"12px 14px",minWidth:0}}>
     <div style={{fontSize:11,color:"var(--text3)",fontWeight:600}}>{label}</div>
