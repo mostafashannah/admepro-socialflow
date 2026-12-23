@@ -23573,12 +23573,15 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
 // numerically earlier than check_in's.
 // "2h / 4h" normally; once a prize adds hours the stored "used" goes negative, so say it plainly: "0h / 4h + 4h bonus".
 const fmtPersonalLeave = (used, total) => { const u = Number(used||0), t = Number(total??4); return u < 0 ? `0h / ${t}h + ${-u}h bonus` : `${u}h / ${t}h`; };
-// Someone who joined during this year earns their days evenly over the months left in it: 15 days from July = 2.5 a month. null = here since before this year.
-function sfVacationEarned(member) {
-  const sd = String(member?.start_date||member?.created_date||member?.created_at||"").slice(0,10), now = new Date();
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(sd) || Number(sd.slice(0,4))!==now.getFullYear()) return null;
-  const m0 = Number(sd.slice(5,7)), total = Number(member.vacation_days_total??21), per = total/(13-m0), months = Math.max(0, now.getMonth()+1-m0+1);
-  return {perMonth:+per.toFixed(2), earned:+Math.min(total,per*months).toFixed(2), from:new Date(2000,m0-1,1).toLocaleDateString("en-US",{month:"long"})};
+// Vacation days for this calendar year (the server uses the same rule: ar_vac_total). Who joined this year gets yearly/12 per month from the joining
+// month to December, except the people kept on their full number. The rule is on once attendance_rules.vacation_year exists.
+function sfVacationYear(member) {
+  const yearly = Number(member?.vacation_days_total??21), y = new Date().getFullYear(), full = {total:yearly, yearly, note:""};
+  const r = pointsBridge.appSettings?.attendance_rules, cfg = (typeof r==="string"?parseMaybeJson(r,{}):r)?.vacation_year;
+  const sd = String(member?.start_date||member?.created_date||member?.created_at||"").slice(0,10);
+  if(!cfg || (cfg.full||[]).includes(member?.id) || !/^\d{4}-\d{2}-\d{2}$/.test(sd) || Number(sd.slice(0,4))!==y) return full;
+  const m0 = Number(sd.slice(5,7)), months = 13-m0;
+  return {yearly, total:+(yearly/12*months).toFixed(2), note:yearly>0?`${yearly} a year ÷ 12 × ${months} month${months===1?"":"s"} (${m0===12?"":new Date(2000,m0-1,1).toLocaleDateString("en-US",{month:"long"})+" to "}December)`:""};
 }
 function workedHoursFor(checkIn, checkOut) {
   if(!checkIn || !checkOut) return null;
@@ -25502,7 +25505,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
           <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:12}}>
             <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"12px 14px"}}>
               <div style={{fontSize:11,color:"var(--text3)",fontWeight:600}}>Vacation Days Credit</div>
-              <div style={{fontSize:18,fontWeight:800,color:"var(--text)"}}>{Number(member.vacation_days_used||0)} / {Number(member.vacation_days_total??21)}</div>
+              <div style={{fontSize:18,fontWeight:800,color:"var(--text)"}}>{Number(member.vacation_days_used||0)} / {sfVacationYear(member).total}</div>
               <div style={{fontSize:11,color:"var(--text3)"}}>used / total (year)</div>
             </div>
             <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"12px 14px"}}>
@@ -25664,7 +25667,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
         </div>
         <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:20}}>
           <h3 style={{fontWeight:700,fontSize:14,marginBottom:8}}>Leave & WFH Credits</h3>
-          {row("Vacation Days", `${Number(member.vacation_days_used||0)} used / ${Number(member.vacation_days_total??21)} total · year ${new Date().getFullYear()}, renews 1 January`+(()=>{ const e=sfVacationEarned(member); return e?` · earned so far ${e.earned} (${e.perMonth} a month)`:""; })())}
+          {row("Vacation Days", `${Number(member.vacation_days_used||0)} used / ${sfVacationYear(member).total} total · year ${new Date().getFullYear()}, renews 1 January${sfVacationYear(member).note?` · ${sfVacationYear(member).note}`:""}`)}
           {row("WFH Days (this month)", `${Number(member.wfh_days_used||0)} used / ${Number(member.wfh_days_total??2)} total`)}
           {row("Personal Leave Hours (this month)", Number(member.personal_leave_hours_used||0) < 0 ? `0 used / ${Number(member.personal_leave_hours_total??4)} total + ${-Number(member.personal_leave_hours_used)}h bonus` : `${Number(member.personal_leave_hours_used||0)} used / ${Number(member.personal_leave_hours_total??4)} total`)}
         </div>
@@ -26810,7 +26813,7 @@ function AttendanceRulesPanel({appSettings, onSaveSettings, onDeclareCompanyDayO
 
   const handleSave = async () => {
     setSaving(true);
-    await onSaveSettings({attendance_rules: form});
+    await onSaveSettings({attendance_rules: {...rules, ...form}});   // keep the settings this form does not show
     setSaving(false);
     setSaved(true);
     setTimeout(()=>setSaved(false), 2500);
@@ -40756,12 +40759,12 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
           <div><p style={{fontSize:11,color:"var(--text3)"}}>Joined</p><p style={{fontSize:14,fontWeight:700}}>{(member.created_date||member.created_at)?fmtDate(member.created_date||member.created_at):"—"}</p></div>
           <div>
             <p style={{fontSize:11,color:"var(--text3)"}}>Vacation Days</p>
-            <p style={{fontSize:14,fontWeight:700}}>{Number(member.vacation_days_used||0)} / {Number(member.vacation_days_total??21)}</p>
+            <p style={{fontSize:14,fontWeight:700}}>{Number(member.vacation_days_used||0)} / {sfVacationYear(member).total}</p>
             {(()=>{ // vacation runs by calendar year and renews on 1 January
-              const now=new Date(), y=now.getFullYear(), total=Number(member.vacation_days_total??21), used=Number(member.vacation_days_used||0), e=sfVacationEarned(member);
+              const now=new Date(), y=now.getFullYear(), {total,note}=sfVacationYear(member), used=Number(member.vacation_days_used||0);
               const days=Math.ceil((new Date(y,11,31,23,59)-now)/86400000);
               return <><p style={{fontSize:11.5,color:"var(--text3)",marginTop:2}}>Year {y} · renews 1 Jan {y+1} ({days} day{days===1?"":"s"} left) · {+Math.max(0,total-used).toFixed(2)} remaining</p>
-                {e&&<p style={{fontSize:11.5,color:"var(--text3)",marginTop:2}}>Earned so far: {e.earned} of {total} ({e.perMonth} a month, {e.from} to December)</p>}</>; })()}
+                {note&&<p style={{fontSize:11.5,color:"var(--text3)",marginTop:2}}>{note}</p>}</>; })()}
           </div>
           <div>
             <p style={{fontSize:11,color:"var(--text3)"}}>WFH Days (this month)</p>
@@ -60230,7 +60233,7 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
       await updateTeamMember(m.id, {personal_leave_hours_used: Number(m.personal_leave_hours_used||0) - v});
       ce("LeaveCreditEvent",[{team_member_id:m.id, member_name:m.name, credit_type:"personal_leave_hours", amount:-v, month_key:monthKey, work_date:today, reason:"points_prize"}]).catch(()=>{});
     } else {
-      await updateTeamMember(m.id, {vacation_days_total: Number(m.vacation_days_total??21) + v});
+      await updateTeamMember(m.id, {vacation_days_used: +(Number(m.vacation_days_used||0) - v).toFixed(2)});   // this year only: the yearly number stays
       ce("LeaveCreditEvent",[{team_member_id:m.id, member_name:m.name, credit_type:"vacation_days", amount:-v, month_key:monthKey, work_date:today, reason:"points_prize"}]).catch(()=>{});
     }
   };

@@ -1407,16 +1407,17 @@ function runHrTool(PDO $pdo, string $name, array $input, ?string $senderId, ?str
     if (!$senderId) return ['error' => 'Could not identify your team member record — ask your admin to add your WhatsApp number to your profile.'];
 
     if ($name === 'get_my_hr_info') {
-        $stmt = $pdo->prepare("SELECT tm.department, tm.salary, tm.vacation_days_total, tm.vacation_days_used, tm.wfh_days_total, tm.wfh_days_used, mgr.name AS manager_name FROM team_members tm LEFT JOIN team_members mgr ON mgr.id = tm.manager_id WHERE tm.id = :id");
+        $stmt = $pdo->prepare("SELECT tm.id, tm.start_date, tm.created_at, tm.department, tm.salary, tm.vacation_days_total, tm.vacation_days_used, tm.wfh_days_total, tm.wfh_days_used, mgr.name AS manager_name FROM team_members tm LEFT JOIN team_members mgr ON mgr.id = tm.manager_id WHERE tm.id = :id");
         $stmt->execute([':id' => $senderId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$row) return ['error' => 'Profile not found.'];
+        require_once __DIR__ . '/attendance-rules-lib.php'; $vacTotal = ar_vac_total($pdo, $row, date('Y-m-d'));   // this year's share for someone who joined this year
         return [
             'department' => $row['department'],
             'manager' => $row['manager_name'],
             'salary' => $row['salary'],
-            'vacation_days_remaining' => (float)$row['vacation_days_total'] - (float)$row['vacation_days_used'],
-            'vacation_days_total' => (float)$row['vacation_days_total'],
+            'vacation_days_remaining' => round($vacTotal - (float)$row['vacation_days_used'], 2),
+            'vacation_days_total' => $vacTotal,
             'wfh_days_remaining' => (float)$row['wfh_days_total'] - (float)$row['wfh_days_used'],
             'wfh_days_total' => (float)$row['wfh_days_total'],
         ];

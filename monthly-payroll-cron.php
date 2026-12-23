@@ -202,9 +202,7 @@ foreach ($members as $m) {
     // is the payroll-side backstop).
     $isFreelance = ($m['employment_type'] ?? '') === 'freelance' || !empty($m['attendance_policy_exempt']);
     require_once __DIR__ . '/attendance-rules-lib.php';
-    $used = $isFreelance ? 0 : ar_vac_used($pdo, ['id' => $m['id'], 'vacation_days_used' => $m['vacation_days_used'] ?? 0], $lastMonth . '-01');   // vacation runs by calendar year: December uses the closed year
-    $total = floatval($m['vacation_days_total'] ?? 30);
-    $overage = $isFreelance ? 0 : max(0, $used - $total);
+    $overage = $isFreelance ? 0 : ar_vac_over($pdo, $m, $lastMonth . '-01');   // vacation runs by calendar year: December uses the closed year
     // Owners/admins are not on the vacation-deduction policy.
     if (strtolower((string)($m['role'] ?? '')) === 'admin') $overage = 0;
     // Only charge overage not already charged in earlier (approved/pending) payroll rows —

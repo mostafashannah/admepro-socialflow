@@ -66,6 +66,28 @@ function ar_vac_add(PDO $pdo, string $mid, float $days, string $date): void {
     if ($c) $pdo->prepare("UPDATE leave_credit_events SET amount = amount + ? WHERE id = ?")->execute([$days, $c['id']]);
     else $pdo->prepare("UPDATE team_members SET vacation_days_used = COALESCE(vacation_days_used,0) + ? WHERE id = ?")->execute([$days, $mid]);
 }
+/** The vacation-year settings (app_settings.attendance_rules.vacation_year), or null while the rule is not switched on (vacation-year-rule.php). */
+function ar_vac_cfg(PDO $pdo): ?array {
+    static $cfg = false; if ($cfg !== false) return $cfg;
+    try { $r = json_decode((string)$pdo->query("SELECT attendance_rules FROM app_settings LIMIT 1")->fetchColumn(), true); } catch (Throwable $e) { return null; }
+    return $cfg = (is_array($r['vacation_year'] ?? null) ? $r['vacation_year'] : null);
+}
+/** Yearly number for someone who joined on $joined: in the joining year only 1/12 per month from the joining month to December. */
+function ar_vac_share(float $yearly, string $joined, string $year): float {
+    if (!preg_match('/^(\d{4})-(\d{2})/', $joined, $x) || $x[1] !== $year) return $yearly;
+    return round($yearly / 12 * (13 - (int)$x[2]), 2);
+}
+/** Vacation days a person has in the year $date is in. $m needs id, vacation_days_total, start_date (created_at when it is empty). The app shows the same number (sfVacationYear). */
+function ar_vac_total(PDO $pdo, array $m, string $date): float {
+    $yearly = (float)($m['vacation_days_total'] ?? 30); $cfg = ar_vac_cfg($pdo);
+    if (!$cfg || in_array((string)$m['id'], (array)($cfg['full'] ?? []), true)) return $yearly;
+    return ar_vac_share($yearly, (string)(($m['start_date'] ?? '') ?: ($m['created_at'] ?? '')), substr($date, 0, 4));
+}
+/** Days used over the total that payroll deducts. Days taken before the rule was switched on ('grace') are never deducted. */
+function ar_vac_over(PDO $pdo, array $m, string $date): float {
+    $cfg = ar_vac_cfg($pdo); $grace = (float)($cfg['grace'][substr($date, 0, 4)][(string)$m['id']] ?? 0);
+    return max(0, round(ar_vac_used($pdo, $m, $date) - ar_vac_total($pdo, $m, $date) - $grace, 4));
+}
 /** Starts the new vacation year for everybody still working here. Safe to run again: each person is renewed once a year. Returns how many were renewed. */
 function ar_vac_renew(PDO $pdo, int $newYear): int {
     $jan1 = $newYear . '-01-01'; $n = 0;
@@ -90,7 +112,7 @@ function ar_balances(PDO $pdo, array $m): array {
     $m = ar_member($pdo, $m['id']);
     return [
         'pl_left'  => max(0, (float)($m['personal_leave_hours_total'] ?? 4) - (float)($m['personal_leave_hours_used'] ?? 0)),
-        'vac_left' => round((float)($m['vacation_days_total'] ?? 30) - (float)($m['vacation_days_used'] ?? 0), 2),
+        'vac_left' => round(ar_vac_total($pdo, $m, date('Y-m-d')) - (float)($m['vacation_days_used'] ?? 0), 2),
         'wfh_left' => max(0, (float)($m['wfh_days_total'] ?? 2) - (float)($m['wfh_days_used'] ?? 0)),
     ];
 }
@@ -111,7 +133,7 @@ function ar_charge(PDO $pdo, array $m, ?float $plHours, float $vacHours, string 
     }
     $probation = ar_on_probation($m, $date);
     if (!$probation) {
-        $vacLeft = (float)($m['vacation_days_total'] ?? 30) - ar_vac_used($pdo, $m, $date);
+        $vacLeft = ar_vac_total($pdo, $m, $date) - ar_vac_used($pdo, $m, $date);
         $vacLeftH = max(0, $vacLeft * 8);
         $fromVac = min($vacHours, $vacLeftH);
         if ($fromVac > 0) {
