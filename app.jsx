@@ -26318,6 +26318,23 @@ function AppealsList({onRecord}) {
 // WFH / Personal Leave / Vacations tabs, used on the team page and in My Work.
 const LEAVE_TABS = [["wfh","WFH"],["personal_leave","Personal Leave"],["vacation","Vacations"]];
 const sfLeaveTab = r => r.type==="wfh"?"wfh":r.type==="personal_leave"?"personal_leave":"vacation";
+// Requests grouped by the month of the day off, newest first; the newest month is open.
+function RequestMonths({items, render}) {
+  const [toggled, setToggled] = useState({});
+  const months = new Map();
+  [...items].sort((a,b)=>String(b.start_date||"").localeCompare(String(a.start_date||""))).forEach(r=>{ const k=String(r.start_date||"").slice(0,7); if(!months.has(k)) months.set(k,[]); months.get(k).push(r); });
+  return <div style={{display:"flex",flexDirection:"column",gap:10}}>{[...months.entries()].map(([k,rows],i)=>{
+    const open = toggled[k] ?? i===0, n = s => rows.filter(r=>r.status===s).length;
+    const label = /^\d{4}-\d{2}$/.test(k) ? new Date(k+"-15T12:00").toLocaleDateString("en-GB",{month:"long",year:"numeric"}) : "No date";
+    return <div key={k} style={{border:"1px solid var(--border)",borderRadius:"var(--r)",overflow:"hidden"}}>
+      <button type="button" aria-expanded={open} onClick={()=>setToggled(t=>({...t,[k]:!open}))} style={{width:"100%",display:"flex",alignItems:"center",gap:12,padding:"12px 16px",background:"var(--surface)",border:"none",cursor:"pointer",color:"var(--text)",textAlign:"left",flexWrap:"wrap"}}>
+        <span style={{fontSize:14,fontWeight:700,flex:"1 1 140px"}}>{label}</span>
+        <span style={{fontSize:12.5,color:"var(--text2)"}}>{["pending","approved","rejected"].filter(s=>n(s)).map(s=>`${n(s)} ${s}`).join(" · ")||`${rows.length} request${rows.length===1?"":"s"}`}</span>
+        <span style={{fontSize:12,color:"var(--text3)"}}>{open?"Hide":"Show"}</span>
+      </button>
+      {open&&<div style={{padding:"0 12px 12px",display:"flex",flexDirection:"column",gap:8}}>{rows.map(render)}</div>}
+    </div>; })}</div>;
+}
 function LeaveTabs({requests, value, onChange, extra=[]}) {
   return <div role="tablist" style={{display:"flex",gap:6,flexWrap:"wrap"}}>{[...LEAVE_TABS,...extra].map(([k,l])=>{ const n=k==="appeals"?0:requests.filter(r=>sfLeaveTab(r)===k&&r.status==="pending").length, on=value===k; return (
     <button key={k} role="tab" aria-selected={on} onClick={()=>onChange(k)} style={{padding:"7px 16px",borderRadius:99,fontSize:13,fontWeight:700,cursor:"pointer",background:on?"var(--accent)":"var(--surface2)",color:on?"#fff":"var(--text2)",border:`1px solid ${on?"var(--accent)":"var(--border2)"}`}}>{l}{n?` (${n})`:""}</button>); })}</div>;
@@ -26326,7 +26343,7 @@ function LeaveRequestsTab({requests: allRequests, canDecide, onDecide, isAdmin=f
   const [kind, setKind] = useState(()=>(LEAVE_TABS.find(([k])=>allRequests.some(r=>r.status==="pending"&&sfLeaveTab(r)===k))||LEAVE_TABS[0])[0]);   // opens on a type that is waiting
   const requests = allRequests.filter(r=>sfLeaveTab(r)===kind);
   const pending = requests.filter(r=>r.status==="pending").sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
-  const decided = requests.filter(r=>r.status!=="pending").sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,30);
+  const decided = requests.filter(r=>r.status!=="pending");   // grouped by month below
   const [noteFor, setNoteFor] = useState(null);
 
   const Row = ({r}) => (
@@ -26368,9 +26385,7 @@ function LeaveRequestsTab({requests: allRequests, canDecide, onDecide, isAdmin=f
       {decided.length>0&&(
         <div style={{marginTop:pending.length?16:0}}>
           {pending.length>0&&<div style={{fontWeight:600,fontSize:13,color:"var(--text2)",marginBottom:10}}>PREVIOUSLY DECIDED</div>}
-          <div style={{display:"flex",flexDirection:"column",gap:8}}>
-            {decided.map(r=><Row key={r.id} r={r}/>)}
-          </div>
+          <RequestMonths key={kind} items={decided} render={r=><Row key={r.id} r={r}/>}/>
         </div>
       )}
     </div>
@@ -40770,7 +40785,7 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
           <p style={{fontSize:13,color:"var(--text2)"}}>No {LEAVE_TABS.find(t=>t[0]===reqKind)?.[1]} requests yet.</p>
         ):(
           <div style={{display:"flex",flexDirection:"column",gap:8}}>
-            {myRequests.filter(r=>sfLeaveTab(r)===reqKind).map(r=>(
+            <RequestMonths key={reqKind} items={myRequests.filter(r=>sfLeaveTab(r)===reqKind)} render={r=>(
               <div key={r.id} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 14px",background:"var(--surface2)",borderRadius:10}}>
                 <div style={{flex:1,minWidth:0}}>
                   <p style={{fontSize:13,fontWeight:700}}>{r.type==="vacation"?"Vacation":r.type==="personal_leave"?"Personal Leave":"WFH"} — {r.start_date===r.end_date?r.start_date:`${r.start_date} → ${r.end_date}`}</p>
@@ -40782,7 +40797,7 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
                   borderRadius:6,padding:"3px 10px",fontSize:12,fontWeight:600,textTransform:"capitalize",flexShrink:0,
                 }}>{r.status}</span>
               </div>
-            ))}
+            )}/>
           </div>
         )}
       </div>

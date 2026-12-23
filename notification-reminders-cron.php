@@ -229,7 +229,7 @@ if ($mode === 'digest') {
     $finance = function() use (&$financeCache, $one, $yesterday, $monthStart, $today) {
         if ($financeCache !== null) return $financeCache;
         $inRange = function($from, $to) use ($one) {
-            $a = $one("SELECT COALESCE(SUM(amount),0) FROM payments p WHERE NOT EXISTS (SELECT 1 FROM invoices i WHERE i.id = p.invoice_id AND COALESCE(NULLIF(i.currency,''),'USD') <> 'EGP') AND LEFT(payment_date,10) BETWEEN :f AND :t", [':f'=>$from, ':t'=>$to]);
+            $a = $one("SELECT COALESCE(SUM(amount),0) FROM payments p WHERE NOT EXISTS (SELECT 1 FROM invoices i WHERE CONVERT(i.id USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(p.invoice_id USING utf8mb4) COLLATE utf8mb4_unicode_ci AND COALESCE(NULLIF(i.currency,''),'USD') <> 'EGP') AND LEFT(payment_date,10) BETWEEN :f AND :t", [':f'=>$from, ':t'=>$to]);
             $b = $one("SELECT COALESCE(SUM(amount),0) FROM subscription_payments WHERE (currency IS NULL OR currency IN ('','EGP')) AND LEFT(payment_date,10) BETWEEN :f AND :t", [':f'=>$from, ':t'=>$to]);
             $c = $one("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE (currency IS NULL OR currency IN ('','EGP')) AND type = 'in' AND outstanding_kind IS NULL AND LEFT(date,10) BETWEEN :f AND :t", [':f'=>$from, ':t'=>$to]);
             return $a + $b + $c;

@@ -10,11 +10,16 @@ require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/attendance-rules-lib.php';
 $pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 $apply = ($argv[1] ?? '') === 'apply';
-$rows = $pdo->query("SELECT a.team_member_id, m.name, a.work_date, a.check_in, a.check_out, a.note FROM attendance_records a JOIN team_members m ON m.id = a.team_member_id
-    WHERE a.work_date BETWEEN '2026-12-03' AND '2026-12-23' AND a.note LIKE '%SocialFlow check-in%' AND a.check_in IS NOT NULL AND a.check_out IS NOT NULL
-      AND (m.status IS NULL OR m.status <> 'inactive')
-      AND NOT EXISTS (SELECT 1 FROM leave_credit_events e WHERE e.team_member_id = a.team_member_id AND e.work_date = a.work_date AND e.reason IN ('extra_time', 'appeal_extra'))
-    ORDER BY m.name, a.work_date")->fetchAll(PDO::FETCH_ASSOC);
+// Read table by table and matched here: the tables were created with different text formats (collations), which MySQL refuses to compare.
+$names = $pdo->query("SELECT id, name FROM team_members WHERE status IS NULL OR status <> 'inactive'")->fetchAll(PDO::FETCH_KEY_PAIR);
+$done = []; foreach ($pdo->query("SELECT team_member_id, work_date FROM leave_credit_events WHERE reason IN ('extra_time', 'appeal_extra')")->fetchAll(PDO::FETCH_ASSOC) as $e) $done[$e['team_member_id'] . '|' . substr((string)$e['work_date'], 0, 10)] = 1;
+$rows = [];
+foreach ($pdo->query("SELECT team_member_id, work_date, check_in, check_out, note FROM attendance_records
+    WHERE work_date BETWEEN '2026-12-03' AND '2026-12-23' AND note LIKE '%SocialFlow check-in%' AND check_in IS NOT NULL AND check_out IS NOT NULL ORDER BY work_date")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+    if (!isset($names[$r['team_member_id']]) || isset($done[$r['team_member_id'] . '|' . substr((string)$r['work_date'], 0, 10)])) continue;
+    $rows[] = ['name' => $names[$r['team_member_id']]] + $r;
+}
+usort($rows, fn($x, $y) => [$x['name'], $x['work_date']] <=> [$y['name'], $y['work_date']]);
 $min = fn($t) => (int)substr((string)$t, 0, 2) * 60 + (int)substr((string)$t, 3, 2);
 $sum = []; $auto = 0;
 foreach ($rows as $r) {

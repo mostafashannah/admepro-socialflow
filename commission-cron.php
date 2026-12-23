@@ -63,7 +63,8 @@ function client_payments_total(PDO $pdo, string $clientName, DateTime $start, Da
     // Invoice payments: by the invoice id, or by its number for old payments without one. Each payment is counted once even when two invoices share a number.
     $stmt = $pdo->prepare(
         "SELECT p.id, MAX(p.amount) AS amount, MAX(COALESCE(NULLIF(i.currency,''),'USD')) AS currency FROM payments p
-         JOIN invoices i ON i.id = p.invoice_id OR ((p.invoice_id IS NULL OR p.invoice_id = '') AND i.invoice_number = p.invoice_number)
+         JOIN invoices i ON CONVERT(i.id USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(p.invoice_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
+              OR ((p.invoice_id IS NULL OR p.invoice_id = '') AND CONVERT(i.invoice_number USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(p.invoice_number USING utf8mb4) COLLATE utf8mb4_unicode_ci)
          WHERE i.client_name = :name AND p.payment_date >= :s AND p.payment_date < :e GROUP BY p.id"
     );
     $stmt->execute([':name'=>$clientName, ':s'=>$s, ':e'=>$e]);
