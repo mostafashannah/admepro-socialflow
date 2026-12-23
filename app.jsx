@@ -4442,6 +4442,13 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 .nb-tlb[data-tone="green"]{background:#E6F2EC!important;border-color:#C5E2D2!important;border-left-color:#05944F!important}
 .nb-tlb[data-tone="red"]{background:#FDE8E5!important;border-color:#F7C8C1!important;border-left-color:#E11900!important}
 .nb-tlb[data-tone="amber"]{background:#FFF3D9!important;border-color:#FBE0A6!important;border-left-color:#FFC043!important}
+.modal-footer:has(.sf-nc-foot:empty){display:none}
+.sf-nc-foot{display:flex;align-items:center;gap:10px;width:100%}
+.sf-nc-foot .sf-nc-jump{flex:0 1 230px;padding:0!important;background:none!important;border:none!important}.sf-nc-foot .sf-nc-jump>span{display:none}.sf-nc-foot .sf-nc-jump select{height:44px}
+.sf-nc-foot .sf-nc-act{flex:1;min-width:0;display:flex;flex-direction:column;order:2}.sf-nc-foot .sf-nc-act:empty{display:none}
+.sf-nc-foot .sf-nc-act button{min-height:44px;border-radius:10px!important;font-size:14px!important;background:var(--surface2)!important;border:1px solid var(--border2)!important;color:var(--text)!important}
+.sf-nc-foot .sf-nc-act button:first-child{background:#000!important;border-color:#000!important;color:#fff!important}.sf-nc-foot .sf-nc-act button:first-child svg{stroke:#fff!important}
+@media (max-width:760px){.sf-nc-foot{flex-direction:column-reverse;align-items:stretch;gap:8px}.sf-nc-foot .sf-nc-jump{flex:none}.sf-nc-foot .sf-nc-jump select{height:38px}.sf-nc-foot .sf-nc-act button{flex:1 1 100px!important;padding:8px 10px!important}}
 .nb-tlb[data-tone="orange"]{background:#FFE3CC!important;border-color:#FDBA85!important;border-left-color:#F97316!important}
 .nb-tlb,.nb-tlb *{color:#000!important}
 .nb-tlb span+span,.nb-tlb div>span:not(:first-child){color:#545454!important}
@@ -7838,6 +7845,40 @@ function SfEditableTitle({post, canEdit, onSave}){
     onKeyDown={e=>{ if(e.key==="Enter"&&!e.shiftKey){ e.preventDefault(); save(); } if(e.key==="Escape"){ setV(post.title||""); setEd(false); } }}
     style={{...st,width:"100%",resize:"none",border:"1px solid var(--border2)",borderRadius:6,background:"var(--surface)",color:"var(--text)",padding:"2px 6px",margin:"0 -6px",outline:"none",overflow:"hidden"}}/>;
 }
+// ── New task card (private preview) ── opened with ?newcard=1 by an admin, kept in that browser only (localStorage sf_new_card: "1" new, "0" old).
+// Same buttons and checks as the old card; only the layout changes. To publish it to everyone: make sfNewCard() return true.
+const sfNewCard = () => { try{ return localStorage.getItem("sf_new_card")==="1"; }catch(_){ return false; } };
+const sfNewCardTester = () => { try{ return localStorage.getItem("sf_new_card")!==null; }catch(_){ return false; } };
+// Shows its children in the fixed bar at the bottom of the card, or in place on the old card.
+function NcSlot({on, el, children}){ return on ? (el ? ReactDOM.createPortal(children, el) : null) : children; }
+// Late, worked and the timer button in one row.
+function NcTimeRow({post, me, timeEntries, onStart, onPause, onResume}){
+  const [,tick]=useState(0); useEffect(()=>{ const id=setInterval(()=>tick(x=>x+1),1000); return ()=>clearInterval(id); },[]);
+  const hm=sec=>{ const t=Math.max(0,Math.floor(sec/60)); return t>=60?`${Math.floor(t/60)}h${t%60?` ${t%60}m`:""}`:`${t}m`; };
+  const late=postDelayInfo(post), t=postTimerInfo(post), est=estimateDuration(post)*60, left=t?t.remaining:null;
+  const mine=(timeEntries||[]).filter(x=>x.post_id===post.id&&x.user_email===me), running=mine.some(x=>x.status==="active"), paused=!running&&mine.some(x=>x.status==="paused"), can=!!me&&me===post.assigned_to;
+  if(!late&&!t&&!can) return null;
+  const btn={marginLeft:"auto",padding:"7px 16px",borderRadius:8,fontSize:13,fontWeight:700,cursor:"pointer",border:"none",background:running?"var(--surface)":"#000",color:running?"var(--text)":"#fff",boxShadow:running?"inset 0 0 0 1px var(--border2)":"none"};
+  return <div className="sf-nc-time" style={{display:"flex",alignItems:"center",flexWrap:"wrap",gap:"6px 10px",padding:"10px 14px",borderRadius:10,background:late?"#FDE8E5":"var(--surface2)",border:`1px solid ${late?"#F7C8C1":"var(--border)"}`,fontSize:14}}>
+    {late&&<b style={{color:"#E11900"}}>Late {hm(late.secs)}{late.pausedNow?" (paused)":""}</b>}
+    <span style={{color:late?"#000":"var(--text)"}}><b>{hm(t?.tracked||0)}</b> worked of {hm(est)}{t&&left<0?` · ${hm(-left)} over the plan`:!late&&t&&SF_WORK_STAGES.includes(post.stage)?` · ${hm(left)} left`:""}</span>
+    {t?.running&&<span style={{fontSize:12,fontWeight:700,color:"#05944F"}}>● {t.who&&!running?`${t.who.split(" ")[0]} is working`:"Timer on"}</span>}
+    {can&&<button style={btn} onClick={()=>(running?onPause:paused?onResume:onStart)?.(post.id)}>{running?"Pause":paused?"Resume":"Start"}</button>}
+  </div>;
+}
+// Which round this is, and the latest feedback, at the top of the card.
+function NcFeedback({post, comments, team}){
+  const n=Number(post.revision_count)||0, note=post.leader_review_status!=="pending"&&["design","content_creation"].includes(post.stage)?post.leader_review_note:null;
+  if(["approved","scheduled","published","client_request"].includes(post.stage) || !(n||note||post.rejection_reason)) return null;
+  const owner=post.stage==="content_creation"?(post.content_assigned_to||post.assigned_to):(post.design_assigned_to||post.assigned_to);
+  const c=(comments||[]).filter(x=>x.type==="comment"&&x.author_email&&x.author_email!==owner&&!/@ai\.socialflow$/i.test(x.author_email)&&String(x.content||"").trim()&&!/^(📎 Attachment|Forwarded ")/.test(x.content)).sort((a,b)=>String(b.created_date||b.created_at||"").localeCompare(String(a.created_date||a.created_at||"")))[0];
+  const lead=(team||[]).find(m=>m.email===post.leader_reviewer);
+  const [from,text]=note?[`From the team leader${lead?` (${lead.name})`:""}`,note]:post.rejection_reason?["Why it was rejected",post.rejection_reason]:c?[`Latest comment from ${c.author_name||"the team"}`,c.content]:["","No written feedback yet. Check the comments or ask the account manager."];
+  return <div className="sf-nc-fb" style={{padding:"12px 14px",borderRadius:10,background:"#FFF3D9",border:"1px solid #FBE0A6",color:"#000",display:"flex",flexDirection:"column",gap:4}}>
+    <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><b style={{fontSize:14}}>{n?`Round ${n+1}`:"Sent back"}</b><span style={{fontSize:12,color:"#545454"}}>{n?`sent back ${n} time${n===1?"":"s"}`:""}{n&&from?" · ":""}{from}</span></div>
+    <SfCollapse text={text}/>
+  </div>;
+}
 function PostDetail({post,project,projects=[],team,comments,onClose,onStageChange,onUndoPush,onRunReview,onLeaderDecide,onAddComment,onDeleteComment,currentUser,timeEntries,onStartTimer,onPauseTimer,onResumeTimer,onEdit,onDelete,onInsightsRefreshed,clientKnowledge,clientIntelligence,client,allClientPosts,onCaptionChosen,onMemoryLearn,integrations=[],onAddAsset,assets=[],allPosts=[],contactReports=[],onUpdatePlanItem,onSplitPlanItem}) {
   if(post?.is_plan_parent) {
     return (
@@ -8471,6 +8512,7 @@ function PostDetail({post,project,projects=[],team,comments,onClose,onStageChang
     await onAddComment(post.id, clientComment.trim()||"📎 Attachment", currentUser, clientCommentAttachment, "client");
     setClientComment(""); setClientCommentAttachment(null); setClientSending(false);
   };
+  const [nc,setNc] = useState(sfNewCard), [ncFoot,setNcFoot] = useState(null);
   const internalComments = postComments.filter(c=>c.audience!=="client");
   const clientComments = postComments.filter(c=>c.audience==="client");
   const [activityTab, setActivityTab] = useState("internal"); // "internal" | "client" | "insights" | "mai"
@@ -8546,12 +8588,14 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
   // seconds after a mention, with no user action to trigger a manual scroll).
   const commentsEndRef = useRef(null);
   const activeCommentsLen = activityTab==="internal" ? internalComments.length : clientComments.length;
-  useEffect(()=>{ commentsEndRef.current?.scrollIntoView({behavior:"smooth", block:"end"}); },[activeCommentsLen, activityTab]);
+  const ncFirst = useRef(true);
+  useEffect(()=>{ if(ncFirst.current && nc){ ncFirst.current=false; return; } ncFirst.current=false; commentsEndRef.current?.scrollIntoView({behavior:"smooth", block:"end"}); },[activeCommentsLen, activityTab]);
 
   return (
     <>
-    <Modal open onClose={onClose} title={<Badge label={stage.label} color={stage.color}/>} width={1280} headerActions={isManager&&(
+    <Modal open onClose={onClose} title={<Badge label={stage.label} color={stage.color}/>} width={1280} footer={nc?<div ref={setNcFoot} className="sf-nc-foot"/>:null} headerActions={isManager&&(
       <>
+        {isManager&&<>
         <button onClick={openEdit} title="Edit task" style={{display:"flex",alignItems:"center",gap:5,padding:"5px 11px",borderRadius:7,fontSize:12,fontWeight:600,background:"var(--surface2)",border:"1px solid var(--border2)",color:"var(--text2)",transition:"all 0.12s"}}
           onMouseEnter={e=>{e.currentTarget.style.borderColor="var(--accent)";e.currentTarget.style.color="var(--accent)";}}
           onMouseLeave={e=>{e.currentTarget.style.borderColor="var(--border2)";e.currentTarget.style.color="var(--text2)";}}>
@@ -8564,11 +8608,12 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
           onMouseEnter={e=>e.currentTarget.style.background="#ef444422"}
           onMouseLeave={e=>e.currentTarget.style.background="#ef444411"}>
           <Ico d={Icons.trash} size={13} stroke="#ef4444"/> Delete
-        </button>
+        </button></>}
       </>
     )}>
       <div style={{display:isMobile?"flex":"grid",flexDirection:isMobile?"column":undefined,gridTemplateColumns:isMobile?undefined:"2fr 1fr",gap:20,alignItems:"start"}}>
       <div style={{display:"flex",flexDirection:"column",gap:18}}>
+        {sfNewCardTester()&&<button onClick={()=>{ try{ localStorage.setItem("sf_new_card", nc?"0":"1"); }catch(_){} setNc(!nc); }} title="Only you see the new card" style={{alignSelf:"flex-start",padding:"5px 11px",borderRadius:7,fontSize:12,fontWeight:700,background:"#000",color:"#fff",border:"none"}}>{nc?"New card preview · see the old one":"Old card · see the new one"}</button>}
         {resumeOpen&&<SfResumeModal post={post} team={team} onCancel={()=>setResumeOpen(false)} onResume={(ov, toStage)=>{ setResumeOpen(false); onStageChange(post, toStage, ov); onClose(); }}/>}
         {/* Header: title first, then project + platform/type/priority right
             under it, then a details strip for due date / assignee / time —
@@ -8750,10 +8795,12 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
               </div>
             </div>
           )}
-          <DelayBadge post={post} big/>
-          <LiveTimerBadge post={post} big/>
+          {nc&&<><NcTimeRow post={post} me={currentUser?.email} timeEntries={timeEntries||[]} onStart={onStartTimer} onPause={onPauseTimer} onResume={onResumeTimer}/>
+            <NcFeedback post={post} comments={isManager?postComments:internalComments} team={team}/></>}
+          {!nc&&<DelayBadge post={post} big/>}
+          {!nc&&<LiveTimerBadge post={post} big/>}
           {/* Stage history strip removed — it only repeated the "Moved to …" entries already in the comments log. */}
-          {currentUser?.email===post.assigned_to && (
+          {!nc && currentUser?.email===post.assigned_to && (
             <TimeTracker postId={post.id} userEmail={currentUser?.email} timeEntries={timeEntries||[]} onStart={onStartTimer} onPause={onPauseTimer} onResume={onResumeTimer}/>
           )}
         </div>
@@ -9177,7 +9224,7 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
               </div>}
             </div>);
         })()}
-        {post.leader_review_note && post.leader_review_status!=="pending" && ["design","content_creation"].includes(post.stage) && (
+        {!nc && post.leader_review_note && post.leader_review_status!=="pending" && ["design","content_creation"].includes(post.stage) && (
           <div style={{padding:"10px 12px",background:"#ef444412",border:"1px solid #ef444444",borderRadius:"var(--rs)",fontSize:13,color:"var(--text2)"}}><b style={{color:"#ef4444"}}>Team leader note:</b> {post.leader_review_note}</div>
         )}
         {/* Pushed to review before it was really finished → put it back (admin / account team only) */}
@@ -9191,7 +9238,7 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
         )}
 
         {/* Rejection */}
-        {post.rejection_reason&&<div style={{padding:12,background:"#ef444422",border:"1px solid #ef444466",borderRadius:"var(--rs)",display:"flex",gap:10}}>
+        {post.rejection_reason&&!(nc&&!post.leader_review_note&&!["approved","scheduled","published","client_request"].includes(post.stage))&&<div style={{padding:12,background:"#ef444422",border:"1px solid #ef444466",borderRadius:"var(--rs)",display:"flex",gap:10}}>
           <Ico d={Icons.alert} size={16} stroke="#ef4444"/>
           <div>
             <p style={{fontSize:11,fontWeight:700,color:"#ef4444",marginBottom:3}}>Rejection Reason</p>
@@ -9275,8 +9322,8 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
             correcting) without walking it back one click at a time. Reuses
             the same onStageChange path, so revision/return tracking above
             still applies exactly the same as any other move. */}
-        {isManager && (
-          <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",padding:"8px 12px",background:"var(--surface2)",border:"1px solid var(--border2)",borderRadius:"var(--rs)"}}>
+        {isManager && (<NcSlot on={nc} el={ncFoot}>
+          <div className="sf-nc-jump" style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",padding:"8px 12px",background:"var(--surface2)",border:"1px solid var(--border2)",borderRadius:"var(--rs)"}}>
             <span style={{fontSize:11,fontWeight:700,color:"var(--text3)",whiteSpace:"nowrap"}}>Jump to stage:</span>
             <select value="" onChange={e=>{
               if(!e.target.value) return;
@@ -9296,14 +9343,14 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
               }
               onStageChange(post, e.target.value);
             }} style={{...inputSt,flex:1,minWidth:140,padding:"6px 10px",fontSize:12}}>
-              <option value="">Choose a stage…</option>
+              <option value="">{nc?"Move to another stage…":"Choose a stage…"}</option>
               {/* A Task (no platform) never reaches Scheduled/Published —
                   its real path ends at Approved. */}
               {STAGES.filter(s=>s.key!==post.stage && (post.platform || (s.key!=="scheduled" && s.key!=="published"))).map(s=>(
                 <option key={s.key} value={s.key}>{s.label}</option>
               ))}
             </select>
-          </div>
+          </div></NcSlot>
         )}
 
         {/* Stage Actions */}
@@ -9315,6 +9362,7 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
               <span style={{fontSize:12,color:"#f59e0b",fontWeight:600}}>Assign a team member first before moving to {next.label}</span>
             </div>
           )}
+          <NcSlot on={nc} el={ncFoot}><div className={nc?"sf-nc-act":""} style={nc?undefined:{display:"contents"}}>
           {/* Review stage (right after Content): manager decides — on to
               Design if the post needs visuals, straight to Client Approval
               if it doesn't, or back to Content with edits. */}
@@ -9429,6 +9477,7 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
           </div>
             );
           })()}
+          </div></NcSlot>
           {post.stage==="client_approval"&&<ClientApprovalLinkCard post={post} client={client} currentUser={currentUser}/>}
           {/* Warnings: things that stop this post reaching a platform, shown before anyone is surprised by them */}
           {(()=>{
@@ -61760,6 +61809,11 @@ Return ONLY valid JSON (no markdown, no explanation):
     try { ["task","page","app"].forEach(k=>q.delete(k)); const rest=q.toString(); history.replaceState(null,"",window.location.pathname+(rest?"?"+rest:"")+window.location.hash); } catch(e) {}
   },[currentUser, loading, data.posts]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Private preview of the new task card: an admin opens /?newcard=1 (or =0 to leave the preview). Stored in this browser only.
+  useEffect(()=>{ if(currentUser?.role!=="admin") return; try{ const q=new URLSearchParams(window.location.search), v=q.get("newcard"); if(v===null) return;
+      if(v==="0") localStorage.removeItem("sf_new_card"); else localStorage.setItem("sf_new_card","1");
+      q.delete("newcard"); const r=q.toString(); history.replaceState(null,"",window.location.pathname+(r?"?"+r:"")+window.location.hash);
+      setToast(v==="0"?" New task card preview is off":" New task card is on — only in this browser"); }catch(_){} },[currentUser?.role]);
   // Admin / account team: a task was pushed to Review / Design Review before the
   // work was actually finished. Put it straight back where it was, as if it was
   // never pushed: same owner, same due date/time/duration, no "done" credit for
