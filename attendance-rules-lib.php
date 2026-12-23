@@ -8,6 +8,8 @@
 // Vacation hours convert at 8 h = 1 day. Salary rate = monthly salary / 30 per day.
 // ================================================================
 
+const AR_RULES_FROM = '2026-12-21';   // first full day the check-in rules charged late / early / absent (they were switched on during 20 December)
+
 function ar_member(PDO $pdo, string $id): array {
     $q = $pdo->prepare("SELECT * FROM team_members WHERE id = ?"); $q->execute([$id]);
     return $q->fetch(PDO::FETCH_ASSOC) ?: [];

@@ -128,8 +128,11 @@ if ($act === 'decide') {
                 if ($onCheckin) {
                     $dow = (int)date('w', strtotime($date)); $hol = array_map(fn($h) => is_array($h) ? ($h['date'] ?? '') : $h, $rules['holidays'] ?? []);
                     $workday = !in_array($dow, array_map('intval', (array)($rules['weekendDays'] ?? [5, 6])), true) && !in_array($date, $hol, true);
-                    if ($workday && ar_late($pdo, $m, $ap['check_in'], $date, (string)($rules['lateThresholdTime'] ?? '11:00'))) $late = 1;
-                    if ($ap['check_out']) ar_checkout($pdo, $m, $ap['check_in'], $ap['check_out'], $date, $rules);
+                    // Days before the rules started were never charged for anybody: correcting one only adds its extra time.
+                    $charged = $date >= AR_RULES_FROM;
+                    if ($charged && $workday && ar_late($pdo, $m, $ap['check_in'], $date, (string)($rules['lateThresholdTime'] ?? '11:00'))) $late = 1;
+                    if ($ap['check_out'] && $charged) ar_checkout($pdo, $m, $ap['check_in'], $ap['check_out'], $date, $rules);
+                    elseif ($ap['check_out']) { $w = (strtotime($ap['check_out']) - strtotime($ap['check_in'])) / 60 - 480; if ($w >= 15) ar_credit_extra($pdo, $m, $w / 60, $date); }
                 }
                 $pdo->prepare("UPDATE attendance_records SET check_in = ?, check_out = ?, status = ?, late_deducted = ?, absence_deducted = 0, note = ? WHERE id = ?")
                     ->execute([$ap['check_in'], $ap['check_out'], $status, $late, mb_substr(trim((string)($rec['note'] ?? '') . ' · Corrected by appeal'), 0, 240), $rec['id']]);
