@@ -167,8 +167,30 @@ function ar_credit_extra(PDO $pdo, array $m, float $hours, string $date): array 
     return ['hours' => $hours, 'text' => ar_hm($hours) . ' extra added to your Vacation credit (+' . round($hours / 8, 2) . ' day). New balance: ' . $b['vac_left'] . ' days'];
 }
 
+/** Freelancers and people marked exempt are outside the attendance rules (the sheet import and payroll skip them too). */
+function ar_exempt(PDO $pdo, array $m): bool {
+    $x = array_key_exists('attendance_policy_exempt', $m) ? $m : ar_member($pdo, (string)$m['id']);
+    return ($x['employment_type'] ?? '') === 'freelance' || !empty($x['attendance_policy_exempt']);
+}
+/** Weekend or holiday from Settings (0 = Sunday … 6 = Saturday). Nobody is charged for leaving early on a day off. */
+function ar_day_off(string $date, array $rules): bool {
+    $wk = array_map(fn($d) => (int)$d % 7, (array)($rules['weekendDays'] ?? [5, 6]));
+    $hol = array_map(fn($h) => is_array($h) ? ($h['date'] ?? '') : $h, (array)($rules['holidays'] ?? []));
+    return in_array((int)date('w', strtotime($date)), $wk, true) || in_array($date, $hol, true);
+}
+/** Start time of the day: an approved Personal Leave that covers the morning moves it to the end of that leave (those hours were already deducted). null = the leave has no times, so the day can't be late. */
+function ar_start_after_leave(PDO $pdo, string $mid, string $date, string $start): ?string {
+    $q = $pdo->prepare("SELECT start_time, end_time FROM leave_requests WHERE team_member_id = ? AND type = 'personal_leave' AND status = 'approved' AND start_date = ? ORDER BY start_time"); $q->execute([$mid, $date]);
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $l) {
+        if (empty($l['start_time']) || empty($l['end_time'])) return null;
+        if (substr($l['start_time'], 0, 5) <= $start && substr($l['end_time'], 0, 5) > $start) $start = substr($l['end_time'], 0, 5);
+    }
+    return $start;
+}
 // Late check-in. $start = 'HH:MM' (e.g. 11:00). Returns null when on time.
 function ar_late(PDO $pdo, array $m, string $checkIn, string $date, string $start = '11:00'): ?array {
+    if (ar_exempt($pdo, $m)) return null;
+    $start = ar_start_after_leave($pdo, (string)$m['id'], $date, $start); if ($start === null) return null;
     $toMin = fn($t) => (int)substr($t, 0, 2) * 60 + (int)substr($t, 3, 2);
     $late = $toMin($checkIn) - $toMin($start);
     if ($late <= 0) return null;
@@ -185,9 +207,10 @@ function ar_late(PDO $pdo, array $m, string $checkIn, string $date, string $star
 function ar_checkout(PDO $pdo, array $m, string $checkIn, string $checkOut, string $date, array $rules = []): ?array {
     $toMin = fn($t) => (int)substr($t, 0, 2) * 60 + (int)substr($t, 3, 2);
     $worked = $toMin($checkOut) - $toMin($checkIn);
-    if ($worked <= 0) return null;
+    if ($worked <= 0 || ar_exempt($pdo, $m)) return null;
     $short = 480 - $worked;
     if ($short > 0) {
+        if (ar_day_off($date, $rules)) return null;
         // approved Personal Leave that day → already charged when it was approved
         $q = $pdo->prepare("SELECT COUNT(*) FROM leave_requests WHERE team_member_id = ? AND type = 'personal_leave' AND status = 'approved' AND start_date = ?");
         $q->execute([$m['id'], $date]);

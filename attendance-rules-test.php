@@ -11,7 +11,7 @@ $q = $pdo->prepare("SELECT * FROM team_members WHERE LOWER(email) = ?"); $q->exe
 if (!$m) { echo "Give a team member email: php attendance-rules-test.php name@example.com\n"; exit(1); }
 ar_ensure_tables($pdo);                       // (creates the salary-deductions table before the transaction starts)
 $today = (new DateTime('now', new DateTimeZone('Africa/Cairo')))->format('Y-m-d');
-$rules = ['absentDeductDays' => 2];
+$rules = ['absentDeductDays' => 2, 'weekendDays' => []];   // any day of the week can be tested
 $pass = 0; $fail = 0;
 
 $pdo->beginTransaction();
