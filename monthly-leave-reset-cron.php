@@ -23,3 +23,8 @@ $pdo = new PDO(
 $n = $pdo->exec("UPDATE team_members SET wfh_days_used = 0, personal_leave_hours_used = 0");
 if ((int)date('n') === 1) { require_once __DIR__ . '/attendance-rules-lib.php'; echo 'New vacation year started for ' . ar_vac_renew($pdo, (int)date('Y')) . " team member(s).\n"; }
 echo "Reset WFH/personal-leave usage for {$n} team member(s).\n";
+// Holidays: on 1 December the coming year gets the same ones as this year (1 January: once more, in case that run was missed).
+try { require_once __DIR__ . '/holidays-lib.php'; $mo = (int)date('n');
+    if ($mo === 12 || $mo === 1) { $y = (int)date('Y') + ($mo === 12 ? 1 : 0); echo 'Holidays added for ' . $y . ': ' . count(hl_add_year($pdo, $y, true)['added']) . "\n"; }
+    hl_remind($pdo);
+} catch (Throwable $e) { echo 'Holidays: ' . $e->getMessage() . "\n"; }
