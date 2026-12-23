@@ -71,13 +71,22 @@ if ($act === 'wfh_decided') {
     $rq = $pdo->prepare("SELECT * FROM leave_requests WHERE id = ?"); $rq->execute([(string)($in['request_id'] ?? '')]); $req = $rq->fetch(PDO::FETCH_ASSOC);
     if (!$req || $req['type'] !== 'wfh') out(['error' => 'not a WFH request']);
     $mm = ar_member($pdo, $req['team_member_id']); $d = substr((string)$req['start_date'], 0, 10);
+    // Each decision is charged once: calling this again for the same request changes nothing.
+    $lk = $pdo->prepare("SELECT GET_LOCK(?, 5)"); $lk->execute(['wfhdec' . substr(md5((string)$req['id']), 0, 20)]);
+    $chargedBefore = function (string $reason) use ($pdo, $mm, $d): bool {
+        $q = $pdo->prepare("SELECT COUNT(*) FROM leave_credit_events WHERE team_member_id = ? AND work_date = ? AND reason = ?"); $q->execute([$mm['id'], $d, $reason]);
+        return (int)$q->fetchColumn() > 0;
+    };
     if ($req['status'] === 'rejected' && ($req['source'] ?? '') === 'checkin') {
+        if ($chargedBefore('wfh_checkin_rejected')) out(['ok' => true, 'already' => true]);
         $r = ar_charge($pdo, $mm, null, 8, 'wfh_checkin_rejected', $d);
         $pdo->prepare("UPDATE attendance_records SET status = 'leave', note = CONCAT(COALESCE(note,''), ' · WFH rejected — counted as a vacation day') WHERE team_member_id = ? AND work_date = ?")->execute([$mm['id'], $d]);
         out(['ok' => true, 'charged' => $r]);
     }
     if ($req['status'] === 'approved' && !empty($in['overflow_days'])) {
-        $res = []; for ($i = 0; $i < (int)$in['overflow_days']; $i++) $res[] = ar_charge($pdo, $mm, 4, 4, 'wfh_over_quota', $d);
+        if ($chargedBefore('wfh_over_quota')) out(['ok' => true, 'already' => true]);
+        $over = min((int)ceil((float)$in['overflow_days']), max(1, (int)ceil((float)($req['days'] ?? 1))));   // never more days than the request itself
+        $res = []; for ($i = 0; $i < $over; $i++) $res[] = ar_charge($pdo, $mm, 4, 4, 'wfh_over_quota', $d);
         out(['ok' => true, 'charged' => $res]);
     }
     out(['ok' => true]);
@@ -148,7 +157,9 @@ if ($act === 'checkin') {
 }
 if ($act === 'checkout') {
     if (!$row || !$row['check_in']) out(['error' => 'not checked in']);
-    $pdo->prepare("UPDATE attendance_records SET check_out = ? WHERE id = ?")->execute([$hm, $row['id']]);
+    // One check-out a day: a second click / retry must not charge (or credit) the day again.
+    $co = $pdo->prepare("UPDATE attendance_records SET check_out = ? WHERE id = ? AND check_out IS NULL"); $co->execute([$hm, $row['id']]);
+    if ($co->rowCount() === 0) out(['ok' => true, 'already' => true, 'check_out' => $row['check_out'] ?: $hm, 'messages' => ['You already checked out today.']]);
     $r = ar_checkout($pdo, $me, substr((string)$row['check_in'], 0, 5), $hm, $today, $rules);
     out(['ok' => true, 'check_out' => $hm, 'messages' => $r ? [$r['message']] : []]);
 }

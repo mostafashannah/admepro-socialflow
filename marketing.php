@@ -50,7 +50,11 @@ case 'contact_save': {
     if (!$id) gOut(400, ['error' => 'Email or phone required']);
     gOut(200, ['ok' => true, 'id' => $id]);
 }
-case 'contact_delete': { $pdo->prepare("DELETE FROM mkt_contacts WHERE id=?")->execute([(int)($b['id'] ?? 0)]); gOut(200, ['ok' => true]); }
+case 'contact_delete': {
+    // Someone who unsubscribed must stay on the list as unsubscribed: once deleted, the next sync would add them back as subscribed.
+    $u = $pdo->prepare("SELECT unsub_email = 1 OR unsub_wa = 1 FROM mkt_contacts WHERE id=?"); $u->execute([(int)($b['id'] ?? 0)]);
+    if ((int)$u->fetchColumn() === 1) gOut(400, ['error' => 'This person unsubscribed. Keep them here so they are never messaged again.']);
+    $pdo->prepare("DELETE FROM mkt_contacts WHERE id=?")->execute([(int)($b['id'] ?? 0)]); gOut(200, ['ok' => true]); }
 case 'import': {
     // rows: [{email,name,company,phone,tags}], consent: opt_in|lead, note: where they came from (kept as proof of consent)
     $rows = array_slice((array)($b['rows'] ?? []), 0, 5000); $consent = ($b['consent'] ?? '') === 'opt_in' ? 'opt_in' : 'lead';

@@ -24,8 +24,8 @@ function nurture_directors(PDO $pdo): array {
 /** Called by the Pro WhatsApp webhook for a NON-team number. Returns true when it was a lead Karim is following up (handled here). */
 function nurture_on_reply(PDO $pdo, string $from, string $text): bool {
     $d = preg_replace('/\D/', '', $from); if (strlen($d) < 8) return false;
-    $st = $pdo->prepare("SELECT id, name, phone, tags, assigned_to, status FROM leads WHERE REPLACE(REPLACE(REPLACE(phone,'+',''),' ',''),'-','') = ? AND status IN ('no_answer','closed_lost') ORDER BY created_at DESC LIMIT 1");
-    $st->execute([$d]); $lead = $st->fetch(PDO::FETCH_ASSOC);
+    $st = $pdo->prepare("SELECT id, name, phone, tags, assigned_to, status FROM leads WHERE REPLACE(REPLACE(REPLACE(phone,'+',''),' ',''),'-','') LIKE ? AND status IN ('no_answer','closed_lost') ORDER BY created_at DESC LIMIT 1");
+    $st->execute(['%' . substr($d, -9)]); $lead = $st->fetch(PDO::FETCH_ASSOC);
     if (!$lead) return false;
     $tags = nurture_tags($lead);
     try { $pdo->prepare("INSERT INTO customer_messages (client_id, client_name, channel, customer_id, customer_name, direction, message_text, sent_by, thread_status) VALUES ('', 'admepro', 'whatsapp', ?, ?, 'in', ?, 'customer', 'open')")->execute(['+' . $d, $lead['name'], $text]); } catch (Throwable $e) {}

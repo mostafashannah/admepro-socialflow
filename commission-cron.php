@@ -53,37 +53,41 @@ $qStartMonth = intdiv($monthNum - 1, 3) * 3 + 1; // this quarter's start month (
 $thisQuarterStart = new DateTime("{$today->format('Y')}-" . str_pad($qStartMonth, 2, '0', STR_PAD_LEFT) . "-01");
 $prevQuarterStart = (clone $thisQuarterStart)->modify('-3 months');
 
-function client_payments_total(PDO $pdo, string $clientName, DateTime $start, DateTime $end): float {
+/** What this client paid in the period, per currency: ['EGP' => 1000.0, 'USD' => 200.0]. Different currencies are never added together. */
+function client_payments_total(PDO $pdo, string $clientName, DateTime $start, DateTime $end): array {
     $s = $start->format('Y-m-d H:i:s');
     $e = $end->format('Y-m-d H:i:s');
+    $out = [];
+    $add = function ($cur, $amt) use (&$out) { $c = strtoupper(trim((string)$cur)) ?: 'EGP'; $out[$c] = ($out[$c] ?? 0) + (float)$amt; };
 
-    // Invoice payments attributed via invoices.client_name
+    // Invoice payments: by the invoice id, or by its number for old payments without one. Each payment is counted once even when two invoices share a number.
     $stmt = $pdo->prepare(
-        "SELECT COALESCE(SUM(p.amount),0) FROM payments p
-         JOIN invoices i ON i.invoice_number = p.invoice_number
-         WHERE i.client_name = :name AND p.payment_date >= :s AND p.payment_date < :e"
+        "SELECT p.id, MAX(p.amount) AS amount, MAX(COALESCE(NULLIF(i.currency,''),'USD')) AS currency FROM payments p
+         JOIN invoices i ON i.id = p.invoice_id OR ((p.invoice_id IS NULL OR p.invoice_id = '') AND i.invoice_number = p.invoice_number)
+         WHERE i.client_name = :name AND p.payment_date >= :s AND p.payment_date < :e GROUP BY p.id"
     );
     $stmt->execute([':name'=>$clientName, ':s'=>$s, ':e'=>$e]);
-    $total = (float)$stmt->fetchColumn();
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) $add($r['currency'], $r['amount']);
 
     // Subscription payments
     $stmt = $pdo->prepare(
-        "SELECT COALESCE(SUM(amount),0) FROM subscription_payments
+        "SELECT amount, currency FROM subscription_payments
          WHERE client_name = :name AND payment_date >= :s AND payment_date < :e"
     );
     $stmt->execute([':name'=>$clientName, ':s'=>$s, ':e'=>$e]);
-    $total += (float)$stmt->fetchColumn();
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) $add($r['currency'], $r['amount']);
 
-    // Manual client-payment income entries (type='in', category='client_payment')
+    // Manual client-payment income entries (type='in', category='client_payment'). The name may carry a prefix
+    // ("Client payment — X", "Bank transfer — X"): cleaned the same way as the Finance page.
+    $clean = fn($t) => mb_strtolower(trim((string)preg_replace('/^\s*(client\s*payment|bank\s*transfer|cash\s*payment|wire\s*transfer)\s*[—\-:]\s*/iu', '', (string)$t)));
     $stmt = $pdo->prepare(
-        "SELECT COALESCE(SUM(amount),0) FROM expenses
-         WHERE type = 'in' AND category = 'client_payment' AND description = :name
-           AND date >= :s AND date < :e"
+        "SELECT description, amount, currency FROM expenses
+         WHERE type = 'in' AND category = 'client_payment' AND date >= :s AND date < :e"
     );
-    $stmt->execute([':name'=>$clientName, ':s'=>$s, ':e'=>$e]);
-    $total += (float)$stmt->fetchColumn();
+    $stmt->execute([':s'=>$s, ':e'=>$e]);
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) if ($clean($r['description']) === mb_strtolower(trim($clientName))) $add($r['currency'], $r['amount']);
 
-    return $total;
+    return $out;
 }
 
 // Mirrors calcUserPerf/calcAllPerf's scoring formula in app.jsx (task
@@ -170,7 +174,7 @@ $insertEvent = $pdo->prepare(
 );
 $insertExpense = $pdo->prepare(
     "INSERT INTO expenses (id, type, category, description, amount, currency, date, team_member_id, source)
-     VALUES (UUID(), 'out', 'salaries', :desc, :amount, 'EGP', :date, :mid, 'app')"
+     VALUES (UUID(), 'out', 'salaries', :desc, :amount, :cur, :date, :mid, 'app')"
 );
 
 $teamStmt = $pdo->prepare("SELECT id, name, email FROM team_members WHERE id = :id");
@@ -191,9 +195,8 @@ foreach ($clients as $client) {
             ? 'Q' . (intdiv(((int)$start->format('n')) - 1, 3) + 1) . ' ' . $start->format('Y')
             : $start->format('F Y');
 
-        $total = client_payments_total($pdo, $client['name'], $start, $end);
-        $rawCommission = round($total * $pct / 100, 2);
-        if ($rawCommission <= 0) continue;
+        $totals = client_payments_total($pdo, $client['name'], $start, $end);
+        if (!array_filter($totals, fn($t) => $t > 0)) continue;
 
         $teamStmt->execute([':id'=>$managerId]);
         $manager = $teamStmt->fetch(PDO::FETCH_ASSOC);
@@ -201,24 +204,29 @@ foreach ($clients as $client) {
 
         $scoreInfo = calc_am_score($pdo, $managerId, $manager['email'] ?? '');
         $multiplier = commission_multiplier($scoreInfo['score']);
-        $commission = round($rawCommission * $multiplier, 2);
-        if ($commission <= 0) continue; // score at or below 60 — commission not earned this cycle
 
-        $title = "Commission — {$client['name']} ({$cycleLabel})";
-        $eventExists->execute([':mid'=>$managerId, ':title'=>$title]);
-        if ((int)$eventExists->fetchColumn() > 0) continue; // already created — idempotent
+        // One commission per currency the client paid in (normally just EGP).
+        foreach ($totals as $cur => $total) {
+            $rawCommission = round($total * $pct / 100, 2);
+            $commission = round($rawCommission * $multiplier, 2);
+            if ($commission <= 0) continue; // nothing paid, or score at or below 60 — commission not earned this cycle
 
-        $notes = "{$pct}% of EGP " . number_format($total, 2) . " in {$cycleLabel} client payments "
-            . "= EGP " . number_format($rawCommission, 2) . " raw, scaled to " . number_format($multiplier * 100, 0)
-            . "% (score {$scoreInfo['score']}" . ($scoreInfo['overdue'] > 0 ? ", {$scoreInfo['overdue']} overdue task(s)" : "") . ").";
-        $insertEvent->execute([
-            ':mid'=>$managerId, ':mname'=>$manager['name'], ':title'=>$title,
-            ':amount'=>$commission, ':eff'=>$today->format('Y-m-d'), ':notes'=>$notes,
-        ]);
-        $insertExpense->execute([
-            ':desc'=>$title, ':amount'=>$commission, ':date'=>$today->format('Y-m-d'), ':mid'=>$managerId,
-        ]);
-        $created++;
+            $title = "Commission — {$client['name']} ({$cycleLabel})" . ($cur === 'EGP' ? '' : " · {$cur}");
+            $eventExists->execute([':mid'=>$managerId, ':title'=>$title]);
+            if ((int)$eventExists->fetchColumn() > 0) continue; // already created — idempotent
+
+            $notes = "{$pct}% of {$cur} " . number_format($total, 2) . " in {$cycleLabel} client payments "
+                . "= {$cur} " . number_format($rawCommission, 2) . " raw, scaled to " . number_format($multiplier * 100, 0)
+                . "% (score {$scoreInfo['score']}" . ($scoreInfo['overdue'] > 0 ? ", {$scoreInfo['overdue']} overdue task(s)" : "") . ").";
+            $insertEvent->execute([
+                ':mid'=>$managerId, ':mname'=>$manager['name'], ':title'=>$title,
+                ':amount'=>$commission, ':eff'=>$today->format('Y-m-d'), ':notes'=>$notes,
+            ]);
+            $insertExpense->execute([
+                ':desc'=>$title, ':amount'=>$commission, ':cur'=>$cur, ':date'=>$today->format('Y-m-d'), ':mid'=>$managerId,
+            ]);
+            $created++;
+        }
     }
 }
 

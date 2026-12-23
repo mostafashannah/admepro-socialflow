@@ -393,6 +393,7 @@ function upsertAttendanceRow(PDO $pdo, $upsert, ?string $teamMemberId, string $n
 }
 
 $imported = 0; $unmatched = []; $skipped = 0; $daysOffSkipped = 0;
+$fileMin = null; $fileMax = null;   // first / last day that is really in this file
 
 // ── Format detection ──
 $isRawDeviceFormat = isset($colIdx['name']) && isset($colIdx['date']) && !isset($colIdx['status'])
@@ -418,6 +419,8 @@ if ($isRawDeviceFormat) {
         $ts = is_numeric($dateRaw) ? \PhpOffice\PhpSpreadsheet\Shared\Date::excelToTimestamp((float)$dateRaw) : strtotime($dateRaw);
         if (!$ts) { $skipped++; continue; }
         $ymd = date('Y-m-d', $ts);
+        if ($fileMin === null || $ymd < $fileMin) $fileMin = $ymd;
+        if ($fileMax === null || $ymd > $fileMax) $fileMax = $ymd;
         if (!isset($byEmployee[$name])) $byEmployee[$name] = ['dates' => [], 'min' => $ymd, 'max' => $ymd, 'empNo' => $empNoCol !== null ? trim((string)($row[$empNoCol] ?? '')) : ''];
         $byEmployee[$name]['dates'][$ymd] = [
             $cinCol !== null ? trim((string)($row[$cinCol] ?? '')) : null,
@@ -475,6 +478,8 @@ if ($isRawDeviceFormat) {
             ? \PhpOffice\PhpSpreadsheet\Shared\Date::excelToTimestamp((float)$dateRaw) : strtotime($dateRaw);
         if (!$ts) { $skipped++; continue; }
         $workDate = date('Y-m-d', $ts);
+        if ($fileMin === null || $workDate < $fileMin) $fileMin = $workDate;
+        if ($fileMax === null || $workDate > $fileMax) $fileMax = $workDate;
 
         // A weekend/holiday should never count as a day off, even if the
         // sheet explicitly marked it 'absent' by mistake — skip the row
@@ -521,13 +526,15 @@ function logLeaveCreditEvent($pdo, $teamMemberId, $creditType, $amount, $reason,
 // deduction, ever gets created for that date. The UI's own gap display
 // independently fills these in for VIEWING, but that's client-side only
 // and was never persisted or deducted. This pass closes that: for every
-// active member, walk the full company-wide imported date range and
+// active member, walk the date range of the uploaded file and
 // record a real 'absent' row for anything still missing — unless it's
 // not actually a working day for them, or an approved leave/WFH request
 // already covers it — so every upload keeps the whole team's record
 // complete, not just whoever's rows happened to be in this specific file.
 try {
-    $rangeRow = $pdo->query("SELECT MIN(work_date) AS mn, MAX(work_date) AS mx FROM attendance_records")->fetch(PDO::FETCH_ASSOC);
+    // Only the days covered by THIS file. The whole table also holds the daily SocialFlow check-ins, so last month's sheet used to
+    // mark everyone who is not on SocialFlow check-in as absent for this month too (2 vacation days each).
+    $rangeRow = ['mn' => $fileMin, 'mx' => $fileMax !== null ? min($fileMax, date('Y-m-d')) : null];
     if ($rangeRow && $rangeRow['mn'] && $rangeRow['mx']) {
         // Freelance is exempt from the device/time-machine entirely — no
         // absent/late tracking and no vacation/leave deductions apply to

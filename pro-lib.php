@@ -2021,8 +2021,8 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
             return $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
         if ($isAM) {
-            $stmt = $pdo->prepare("SELECT name, industry, status FROM clients WHERE account_manager_id = :id ORDER BY name ASC LIMIT 100");
-            $stmt->execute([':id' => $senderId]);
+            $stmt = $pdo->prepare("SELECT name, industry, status FROM clients WHERE account_manager_id = :id OR account_manager_id LIKE :idl ORDER BY name ASC LIMIT 100");   // one id, or a JSON list of ids
+            $stmt->execute([':id' => $senderId, ':idl' => '%"' . $senderId . '"%']);
             return $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
         return ['error' => 'You do not have permission to list agency clients. Ask about your own assigned tasks instead.'];
@@ -2069,8 +2069,8 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
             if (!empty($input['assigned_to'])) { $sql .= " AND assigned_to LIKE :a"; $params[':a'] = '%' . $input['assigned_to'] . '%'; }
         } elseif ($isAM) {
             // account_manager_id is a JSON array — use JSON_CONTAINS
-            $sql .= " AND client_id IN (SELECT id FROM clients WHERE JSON_CONTAINS(account_manager_id, JSON_QUOTE(:mid)))";
-            $params[':mid'] = $senderId;
+            $sql .= " AND client_id IN (SELECT id FROM clients WHERE account_manager_id = :mid OR account_manager_id LIKE :midl)";
+            $params[':mid'] = $senderId; $params[':midl'] = '%"' . $senderId . '"%';
         } else {
             // Non-admin: show only tasks assigned to this person (match by email)
             if ($senderEmail) {
@@ -2577,8 +2577,8 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                           if ($isAdmin) {
                               $names = $pdo->query("SELECT name FROM clients ORDER BY name ASC")->fetchAll(PDO::FETCH_COLUMN);
                           } else {
-                              $stmt = $pdo->prepare("SELECT name FROM clients WHERE account_manager_id = :aid ORDER BY name ASC");
-                              $stmt->execute([':aid' => $senderId]);
+                              $stmt = $pdo->prepare("SELECT name FROM clients WHERE account_manager_id = :aid OR account_manager_id LIKE :aidl ORDER BY name ASC");
+                              $stmt->execute([':aid' => $senderId, ':aidl' => '%"' . $senderId . '"%']);
                               $names = $stmt->fetchAll(PDO::FETCH_COLUMN);
                           }
                           return $names ? implode(', ', $names) : '(none loaded)';

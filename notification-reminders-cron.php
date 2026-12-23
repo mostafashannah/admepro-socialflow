@@ -127,6 +127,8 @@ $counts = ['task_due_soon'=>0, 'subscription_renewal'=>0, 'daily_digest'=>0];
 if ($mode === 'reminders') {
     // ── Task due soon: fires once, the day before scheduled_date ──
     $tomorrow = (clone $now)->modify('+1 day')->format('Y-m-d');
+    // A task moved to a later date gets its reminder again.
+    $pdo->prepare("UPDATE posts SET due_reminder_sent = 0 WHERE due_reminder_sent = 1 AND scheduled_date > :d")->execute([':d' => $tomorrow]);
     $posts = $pdo->prepare("SELECT * FROM posts WHERE scheduled_date = :d AND stage NOT IN ('published','rejected') AND (due_reminder_sent IS NULL OR due_reminder_sent = 0)");
     $posts->execute([':d' => $tomorrow]);
     $markSent = $pdo->prepare("UPDATE posts SET due_reminder_sent = 1 WHERE id = :id");
@@ -158,6 +160,8 @@ if ($mode === 'reminders') {
 
     // ── Subscription renewal: fires once, 7 days before next_payment_date ──
     $in7 = (clone $now)->modify('+7 days')->format('Y-m-d');
+    // The next payment moved to a new cycle: remind again for that one (this used to be sent once ever).
+    $pdo->prepare("UPDATE subscriptions SET reminder_7_sent = 0 WHERE reminder_7_sent = 1 AND next_payment_date > :d")->execute([':d' => $in7]);
     $subs = $pdo->prepare("SELECT * FROM subscriptions WHERE status = 'active' AND next_payment_date = :d AND (reminder_7_sent IS NULL OR reminder_7_sent = 0)");
     $subs->execute([':d' => $in7]);
     $markSubSent = $pdo->prepare("UPDATE subscriptions SET reminder_7_sent = 1 WHERE id = :id");
@@ -220,25 +224,26 @@ if ($mode === 'digest') {
     $rowsOf = function($sql, $params = []) use ($pdo) { try { $st = $pdo->prepare($sql); $st->execute($params); return $st->fetchAll(PDO::FETCH_ASSOC); } catch (Throwable $e) { return []; } };
 
     // Finance numbers are the same for everyone who sees them — compute lazily, once.
+    // Totals are in EGP: amounts in another currency are left out instead of being added as if they were pounds.
     $financeCache = null;
     $finance = function() use (&$financeCache, $one, $yesterday, $monthStart, $today) {
         if ($financeCache !== null) return $financeCache;
         $inRange = function($from, $to) use ($one) {
-            $a = $one("SELECT COALESCE(SUM(amount),0) FROM payments WHERE LEFT(payment_date,10) BETWEEN :f AND :t", [':f'=>$from, ':t'=>$to]);
-            $b = $one("SELECT COALESCE(SUM(amount),0) FROM subscription_payments WHERE LEFT(payment_date,10) BETWEEN :f AND :t", [':f'=>$from, ':t'=>$to]);
-            $c = $one("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE type = 'in' AND outstanding_kind IS NULL AND LEFT(date,10) BETWEEN :f AND :t", [':f'=>$from, ':t'=>$to]);
+            $a = $one("SELECT COALESCE(SUM(amount),0) FROM payments p WHERE NOT EXISTS (SELECT 1 FROM invoices i WHERE i.id = p.invoice_id AND COALESCE(NULLIF(i.currency,''),'USD') <> 'EGP') AND LEFT(payment_date,10) BETWEEN :f AND :t", [':f'=>$from, ':t'=>$to]);
+            $b = $one("SELECT COALESCE(SUM(amount),0) FROM subscription_payments WHERE (currency IS NULL OR currency IN ('','EGP')) AND LEFT(payment_date,10) BETWEEN :f AND :t", [':f'=>$from, ':t'=>$to]);
+            $c = $one("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE (currency IS NULL OR currency IN ('','EGP')) AND type = 'in' AND outstanding_kind IS NULL AND LEFT(date,10) BETWEEN :f AND :t", [':f'=>$from, ':t'=>$to]);
             return $a + $b + $c;
         };
         $outRange = function($from, $to) use ($one) {
-            $a = $one("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE (type IS NULL OR type = 'out') AND outstanding_kind IS NULL AND LEFT(date,10) BETWEEN :f AND :t", [':f'=>$from, ':t'=>$to]);
-            $b = $one("SELECT COALESCE(SUM(op.amount),0) FROM outstanding_payments op JOIN expenses e ON e.id = op.expense_id WHERE (e.type IS NULL OR e.type = 'out') AND LEFT(op.date,10) BETWEEN :f AND :t", [':f'=>$from, ':t'=>$to]);
+            $a = $one("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE (currency IS NULL OR currency IN ('','EGP')) AND (type IS NULL OR type = 'out') AND outstanding_kind IS NULL AND LEFT(date,10) BETWEEN :f AND :t", [':f'=>$from, ':t'=>$to]);
+            $b = $one("SELECT COALESCE(SUM(op.amount),0) FROM outstanding_payments op JOIN expenses e ON e.id = op.expense_id WHERE (e.currency IS NULL OR e.currency IN ('','EGP')) AND (e.type IS NULL OR e.type = 'out') AND LEFT(op.date,10) BETWEEN :f AND :t", [':f'=>$from, ':t'=>$to]);
             return $a + $b;
         };
         $owed = $one("SELECT COALESCE(SUM(COALESCE(e.outstanding_total_payable, e.amount) - COALESCE(p.paid,0)),0) FROM expenses e
             LEFT JOIN (SELECT expense_id, SUM(amount) paid FROM outstanding_payments GROUP BY expense_id) p ON p.expense_id = e.id
-            WHERE e.outstanding_kind IS NOT NULL AND (e.outstanding_status IS NULL OR e.outstanding_status <> 'settled') AND (e.type IS NULL OR e.type = 'out')");
+            WHERE (e.currency IS NULL OR e.currency IN ('','EGP')) AND e.outstanding_kind IS NOT NULL AND (e.outstanding_status IS NULL OR e.outstanding_status <> 'settled') AND (e.type IS NULL OR e.type = 'out')");
         $inv = $one("SELECT COUNT(*) FROM invoices WHERE status NOT IN ('paid','cancelled','draft') AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < :t", [':t'=>$today]);
-        $invAmt = $one("SELECT COALESCE(SUM(balance_due),0) FROM invoices WHERE status NOT IN ('paid','cancelled','draft') AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < :t", [':t'=>$today]);
+        $invAmt = $one("SELECT COALESCE(SUM(balance_due),0) FROM invoices WHERE currency = 'EGP' AND status NOT IN ('paid','cancelled','draft') AND due_date IS NOT NULL AND due_date <> '' AND LEFT(due_date,10) < :t", [':t'=>$today]);
         return $financeCache = [
             'y_in' => $inRange($today, $today), 'y_out' => $outRange($today, $today),
             'm_in' => $inRange($monthStart, $today),    'm_out' => $outRange($monthStart, $today),
@@ -351,7 +356,7 @@ if ($mode === 'digest') {
             $net = $f['m_in'] - $f['m_out'];
             $body .= $line('This month so far: in '.$b($money($f['m_in'])).' · out '.$b($money($f['m_out'])).' · net <strong style="color:'.($net>=0?'#059669':'#dc2626').'">'.($net<0?'−':'').$money(abs($net)).'</strong>');
             if ($f['owed'] > 0) $body .= $line('Still owed (outstanding): '.$b($money($f['owed'])));
-            if ($f['inv_overdue'] > 0) $body .= $line('<span style="color:#dc2626">'.$f['inv_overdue'].' overdue invoice'.($f['inv_overdue']==1?'':'s').' — '.$money($f['inv_overdue_amt']).'</span>');
+            if ($f['inv_overdue'] > 0) $body .= $line('<span style="color:#dc2626">'.$f['inv_overdue'].' overdue invoice'.($f['inv_overdue']==1?'':'s').($f['inv_overdue_amt'] > 0 ? ' — '.$money($f['inv_overdue_amt']) : '').'</span>');
         }
 
         if ($on('website') && $role === 'admin') {

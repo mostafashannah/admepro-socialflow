@@ -147,6 +147,8 @@ foreach ($rows as $r) {
         $overage = max(0, $overage - floatval($prev->fetchColumn()));
     }
     $deduction = round($overage * ($fullSalary / $dayRate), 2);
+    // Attendance-rule charges that came out of salary that month: same as monthly-payroll-cron.php, otherwise "Run payroll" wiped them.
+    if (!$isFreelance) { require_once __DIR__ . '/attendance-rules-lib.php'; $deduction = round($deduction + ar_salary_deductions_for_month($pdo, $r['team_member_id'], $r['salary_month']), 2); }
     $newNet = max(0, $newBase - $deduction - floatval($r['termination_deduction'] ?? 0));
 
     $update->execute([$newBase, $overage, $deduction, $newNet, $r['id']]);

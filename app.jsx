@@ -1792,6 +1792,11 @@ async function qe(entityName, query={}, sort=null, limit=500) {
   } catch(e) { return {entities:[], ok:false}; }
 }
 
+// A money (or leave) record that could not be saved / deleted: say so. The screens show the change at once, so without this a failed save looked saved.
+// Fired a moment later, after the screen's own "saved" message. App reloads the finance lists so the page shows what is really stored.
+const SF_MONEY = {Expense:"transaction",Payment:"invoice payment",Invoice:"invoice",Subscription:"subscription",SubscriptionPayment:"subscription payment",OutstandingPayment:"payment",PayrollRun:"payroll",TeamMemberEvent:"career event",LeaveRequest:"leave request",Quote:"quotation"};
+const sfSaveFailed = (entityName, what) => { const l=SF_MONEY[entityName]; if(!l) return;
+  setTimeout(()=>{ window.dispatchEvent(new CustomEvent("sf-ai-popup",{detail:`⚠️ The ${l} was NOT ${what}. Check your connection and try again.`})); window.dispatchEvent(new CustomEvent("sf-save-failed",{detail:entityName})); }, 700); };
 // Create one or more records — returns {entities:[created records with real UUIDs]}
 async function ce(entityName, records) {
   try {
@@ -1818,12 +1823,14 @@ async function ce(entityName, records) {
         const errBody = await r.text().catch(()=>"");
         console.warn(`[SB] POST ${tbl} ${r.status}:`, errBody);
         if(entityName!=="ActivityLog") logActivity(`Save Failed: ${entityName}`, "system", `POST ${tbl} → ${r.status}`, "error", errBody.slice(0,500), "system");
+        sfSaveFailed(entityName,"saved");
         results.push({_saveError: true, _status: r.status, _detail: errBody});
       }
     }
     return {entities: results};
   } catch(e) {
     console.error("[SB] ce error:", e);
+    sfSaveFailed(entityName,"saved");
     if(entityName!=="ActivityLog") logActivity(`Save Failed: ${entityName}`, "system", "Network/exception error", "error", String(e?.message||e), "system");
     return {entities: []};
   }
@@ -1844,12 +1851,14 @@ async function ue(entityName, id, updates) {
     });
     if(!r.ok) {
       const errBody = await r.text().catch(()=>"");
+      sfSaveFailed(entityName,"saved");
       if(entityName!=="ActivityLog") logActivity(`Update Failed: ${entityName}`, "system", `PATCH ${tbl} (${id}) → ${r.status}`, "error", errBody.slice(0,500), "system");
       return null;
     }
     const d = await r.json();
     return Array.isArray(d) ? d[0] : d;
   } catch(e) {
+    sfSaveFailed(entityName,"saved");
     if(entityName!=="ActivityLog") logActivity(`Update Failed: ${entityName}`, "system", "Network/exception error", "error", String(e?.message||e), "system");
     return null;
   }
@@ -1866,10 +1875,12 @@ async function de(entityName, id) {
     });
     if(!r.ok) {
       const errBody = await r.text().catch(()=>"");
+      sfSaveFailed(entityName,"deleted");
       if(entityName!=="ActivityLog") logActivity(`Delete Failed: ${entityName}`, "system", `DELETE ${tbl} (${id}) → ${r.status}`, "error", errBody.slice(0,500), "system");
     }
     return r.ok;
   } catch(e) {
+    sfSaveFailed(entityName,"deleted");
     if(entityName!=="ActivityLog") logActivity(`Delete Failed: ${entityName}`, "system", "Network/exception error", "error", String(e?.message||e), "system");
     return false;
   }
@@ -4920,7 +4931,8 @@ function agentHiggsAllowed(who){ const id={yahia:"graphic_designer",ziad:"video_
 function sfAgentPhoto(key){ const c=window.__SF_AI_AGENTS||{}; const map={pro:"pro",sara:"content_creator",yahia:"graphic_designer",mai:"account_executive",nour:"seo_agent",karim:"sales_agent",adam:"dev_agent",ziad:"video_agent"}; let u=(c[map[key]]||{}).avatar_url||sfAgentDefaultPic(map[key]); if(u&&u.startsWith("/")) u=window.location.origin+u; return /^(https?:|data:image\/)/.test(u)?u:""; }
 function sfAgentPhotoBlocks(text, onlyKey){ const t=String(text||""); const asksLook=/شكل|صورت|صورة|ملامح|look|photo|picture|avatar|بتبان|عامل[ةه]? إزاي/i.test(t); if(!asksLook) return [];
   const names={pro:/pro|برو/i,sara:/سارة|ساره|sara/i,yahia:/يحيى|يحيي|yahia/i,mai:/(^|\s)(مي|mai)(\s|$)/i,nour:/نور|nour/i,karim:/كريم|karim/i};
-  let keys=onlyKey?[onlyKey]:Object.keys(names).filter(k=>names[k].test(t)); if(!keys.length) keys=["pro","sara","mai","yahia"]; // "شكلك عامل إزاي" with no name: show the team const out=[];
+  let keys=onlyKey?[onlyKey]:Object.keys(names).filter(k=>names[k].test(t)); if(!keys.length) keys=["pro","sara","mai","yahia"]; // "شكلك عامل إزاي" with no name: show the team
+  const out=[];
   keys.forEach(k=>{ const u=sfAgentPhoto(k); if(u){ out.push({type:"text",text:`[This is ${k==="pro"?"Pro":k[0].toUpperCase()+k.slice(1)}'s own picture from the Agents settings]`}); out.push({type:"image",_url:u}); } });
   return out; }
 // Turn picture links into embedded images (the AI can't open private links); drop any that fail. Max 5s.
@@ -10978,7 +10990,7 @@ function FAB({currentUser,onAddClient,onAddCalendar,onAddTask,onCreateInvoice,on
             <button key={i} onClick={()=>{setOpen(false);item.action();}} style={{
               display:"flex",alignItems:"center",gap:12,width:"100%",
               padding:"12px 16px",textAlign:"left",transition:"background 0.12s",
-              borderBottom:i<(openGroups[groupName]?items.length:1)-1?"1px solid var(--border)":"none",
+              borderBottom:i<items.length-1?"1px solid var(--border)":"none",
             }}
             onMouseEnter={e=>e.currentTarget.style.background="var(--surface2)"}
             onMouseLeave={e=>e.currentTarget.style.background=""}>
@@ -12654,7 +12666,9 @@ function AdminControlCenter({data, setPage, onDecideLeaveRequest, onOpenPost, on
   const slot = (id) => ({id, idx:admOrder.indexOf(id), last:admOrder.length-1, drag:admDrag, over:admOver, setDrag:setAdmDrag, setOver:setAdmOver, onMove:moveSlot, onDrop:dropSlot});
   const {isMobile} = useResponsive();
   const posts = data.posts||[], team = data.team||[], clients = (data.clients||[]).filter(c=>c.status!=="hidden"&&c.status!=="archived");
-  const invoices = data.invoices||[], payments = data.payments||[], subs = data.subscriptions||[], subPays = data.subscriptionPayments||[], expenses = data.expenses||[];
+  const invoices = data.invoices||[], subs = data.subscriptions||[];
+  // The money tiles are in EGP: another currency is left out of them (Finance shows it separately).
+  const payments = (data.payments||[]).filter(p=>sfIsEgp(sfPaymentCurrency(p,invoices))), subPays = (data.subscriptionPayments||[]).filter(p=>sfIsEgp(p.currency)), expenses = (data.expenses||[]).filter(e=>sfIsEgp(e.currency));
   const timeEntries = data.timeEntries||[], integrations = data.integrations||[];
   const num = v => Number(v)||0;
   const today = new Date(); const todayStr = today.toISOString().slice(0,10);
@@ -12751,11 +12765,11 @@ function AdminControlCenter({data, setPage, onDecideLeaveRequest, onOpenPost, on
   const pace = mIn/dayOfMonth*daysInMonth;
   const trend = Array.from({length:6},(_,i)=>{ const d=new Date(today.getFullYear(), today.getMonth()-5+i, 15); const m=lm(d); return {m, l:d.toLocaleDateString(undefined,{month:"short"}), i:sumM(inRows,m), o:sumM(outRows,m)}; });
   const maxT = Math.max(1,...trend.map(t=>Math.max(t.i,t.o)));
-  const owedInv = invoices.filter(i=>i.status!=="cancelled"&&i.status!=="draft").reduce((a,i)=>a+Math.max(0,num(i.balance_due ?? (num(i.total)-num(i.amount_paid)))),0);
-  const owedSubs = overdueSubs.reduce((a,s)=>a+num(s.amount),0);
+  const owedInv = invoices.filter(i=>i.currency==="EGP"&&i.status!=="cancelled"&&i.status!=="draft").reduce((a,i)=>a+Math.max(0,num(i.balance_due ?? (num(i.total)-num(i.amount_paid)))),0);
+  const owedSubs = overdueSubs.filter(s=>sfIsEgp(s.currency)).reduce((a,s)=>a+num(s.amount),0);
   const in7 = new Date(Date.now()+7*864e5).toISOString().slice(0,10);
   const upcoming = subs.filter(s=>s.status==="active" && s.next_payment_date && s.next_payment_date>=todayStr && s.next_payment_date<=in7);
-  const upcomingAmt = upcoming.reduce((a,s)=>a+num(s.amount),0);
+  const upcomingAmt = upcoming.filter(s=>sfIsEgp(s.currency)).reduce((a,s)=>a+num(s.amount),0);
   const catMap = typeof EXPENSE_CAT_MAP!=="undefined" ? EXPENSE_CAT_MAP : {};
   const cats = Object.entries(outRows.filter(r=>lm(r.d)===thisM).reduce((a,r)=>{a[r.k]=(a[r.k]||0)+r.a;return a;},{})).sort((a,b)=>b[1]-a[1]).slice(0,5);
   const maxCat = Math.max(1,...cats.map(c=>c[1]));
@@ -13124,8 +13138,12 @@ function PrayerTimesCard({email, logs=[]}){
     </div>
   );
 }
-function DashboardPage({data,currentUser,setPage,onAddClient,onAddCalendar,onAddTask,onCreateInvoice,onAddProject,onOpenPost,onMarkNotifRead,onSaveInsights,onDecideLeaveRequest,appSettings}) {
-  if(currentUser?.role==="hr") return <HRDashboard team={data.team} perfLogs={data.perfLogs||[]} currentUser={currentUser} setPage={setPage}/>;
+// HR has its own dashboard. Chosen here, outside DashboardPage, so switching to / from an HR user ("view as") never changes the number of hooks inside one component (that crashed the page).
+function DashboardPage(props) {
+  if(props.currentUser?.role==="hr") return <HRDashboard team={props.data.team} perfLogs={props.data.perfLogs||[]} currentUser={props.currentUser} setPage={props.setPage}/>;
+  return <MainDashboardPage {...props}/>;
+}
+function MainDashboardPage({data,currentUser,setPage,onAddClient,onAddCalendar,onAddTask,onCreateInvoice,onAddProject,onOpenPost,onMarkNotifRead,onSaveInsights,onDecideLeaveRequest,appSettings}) {
   const {posts,projects,clients,team,timelogs,notifications} = data;
   const perfLogs = data.perfLogs||[];
   const aiInsights = data.aiInsights||[];
@@ -13488,9 +13506,12 @@ No markdown, no explanation.`;
           )}
 
           {/* Finance Snapshot — admin/accountant only */}
-          {isAdmin&&(invoices.length>0||payments.length>0||(data.expenses||[]).length>0||subscriptions.length>0)&&(()=>{
+          {isAdmin&&(invoices.length>0||payments.length>0||(data.expenses||[]).length>0||subscriptions.length>0)&&((allPayments,allSubPayments,allInvoices)=>{
+            // EGP only; other currencies are written under the balance.
+            const payments = allPayments.filter(p=>sfIsEgp(sfPaymentCurrency(p,allInvoices))), subscriptionPayments = allSubPayments.filter(p=>sfIsEgp(p.currency)), invoices = allInvoices;
+            const otherMoney = sfOtherMoney([...allPayments.map(p=>[sfPaymentCurrency(p,allInvoices),p.amount]), ...allSubPayments.map(p=>[p.currency,p.amount]), ...(data.expenses||[]).filter(e=>!e.outstanding_kind).map(e=>[e.currency,(e.type||"out")==="out"?-Number(e.amount||0):e.amount])]);
             const num = v => { const n = Number(v); return isNaN(n) ? 0 : n; };
-            const expenses = data.expenses||[];
+            const expenses = (data.expenses||[]).filter(e=>sfIsEgp(e.currency));
             const paidSoFarByExpense = {};
             outstandingPayments.forEach(p=>{ paidSoFarByExpense[p.expense_id] = (paidSoFarByExpense[p.expense_id]||0) + Number(p.amount||0); });
             const countableAmount = e => {
@@ -13504,7 +13525,7 @@ No markdown, no explanation.`;
             const totalOut = expenses.filter(e=>(e.type||"out")==="out").reduce((a,e)=>a+countableAmount(e),0);
             const balance = totalIn-totalOut;
             const unpaidInvoices=invoices.filter(i=>i.status!=="paid");
-            const invoicesOutstanding=unpaidInvoices.reduce((a,i)=>a+(i.balance_due||0),0);
+            const invoicesOutstanding=unpaidInvoices.filter(i=>i.currency==="EGP").reduce((a,i)=>a+(i.balance_due||0),0);
             // "Outstanding" on the Finance page is money the company owes out
             // (to team members, Fawry installments, etc.) — an expense with
             // outstanding_kind set that isn't settled yet — not unpaid client
@@ -13557,7 +13578,7 @@ No markdown, no explanation.`;
                 </div>
                 <div className="grid-4" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:12}}>
                   {[
-                    {label:"Balance",value:`${balance>=0?"":"−"}EGP ${Math.round(Math.abs(balance)).toLocaleString()}`,color:balance>=0?"#10b981":"#ef4444",sub:"all-time in − out"},
+                    {label:"Balance",value:`${balance>=0?"":"−"}EGP ${Math.round(Math.abs(balance)).toLocaleString()}`,color:balance>=0?"#10b981":"#ef4444",sub:"all-time in − out"+(otherMoney?` (${otherMoney} apart)`:"")},
                     {label:"This Month In",value:`EGP ${Math.round(monthIn).toLocaleString()}`,color:"#10b981",sub:`since ${monthStart.toLocaleDateString("en-US",{month:"short",day:"numeric"})}`},
                     {label:"This Month Out",value:`EGP ${Math.round(monthOut).toLocaleString()}`,color:"#ef4444",sub:`since ${monthStart.toLocaleDateString("en-US",{month:"short",day:"numeric"})}`},
                     {label:"Outstanding",value:`EGP ${Math.round(outstanding).toLocaleString()}`,color:"#f59e0b",sub:`${unpaidInvoices.length} invoice(s), ${owedExpenses.length} owed`},
@@ -13571,7 +13592,7 @@ No markdown, no explanation.`;
                 </div>
               </div>
             );
-          })()}
+          })(payments,subscriptionPayments,invoices)}
 
           <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(280px,1fr))",gap:14}}>
             {/* Active Team (managers) / My Tasks (individual contributors) */}
@@ -16094,7 +16115,7 @@ function ClientLoginsTab({client,onUpdateClient,canAdd=false,canEdit=false}) {
   );
 }
 
-function ClientDetailPage({client,projects,posts,assets,onBack,onPostClick,onAddProject,onAddPost,onAddCalendar,onAddTask,clientKnowledge,clientDocuments,currentUser,onUploadDoc,onSaveKnowledge,clientIntelligence,onSaveIntelligence,onProjectClick,comments,onUpdateClient,onDeleteClient,onToggleHide,clientMemory,onUpsertMemory,onDeleteMemory,monthlyBriefs=[],onCreateBrief,customerMessages=[],integrations=[],onSendInboxReply,replyBotSettings=[],onSaveReplyBotSettings,onApproveDraft,onDismissDraft,invoices=[],leads=[],onUpdateAsset,onDeleteAsset,onAddAsset,contactReports=[],onSaveContactReport,onDeleteContactReport,leadNotifySettings=[],onSaveLeadNotifySetting,onDeleteLead,team=[],onImpersonateClient,integrationLogs=[],onAddIntegration,onUpdateIntegration,onDeleteIntegration,onRetryIntegration,brandingAssets,deepLinkContactReportId,contactReportActivity=[],clientUsers=[],onStageChange,initialTab}) {
+function ClientDetailPage({client,projects,posts,assets,onBack,onPostClick,onAddProject,onAddPost,onAddCalendar,onAddTask,clientKnowledge,clientDocuments,currentUser,onUploadDoc,onSaveKnowledge,clientIntelligence,onSaveIntelligence,onProjectClick,comments,onUpdateClient,onDeleteClient,onToggleHide,clientMemory,onUpsertMemory,onDeleteMemory,monthlyBriefs=[],onCreateBrief,customerMessages=[],integrations=[],onSendInboxReply,replyBotSettings=[],onSaveReplyBotSettings,onApproveDraft,onDismissDraft,invoices=[],leads=[],onUpdateAsset,onDeleteAsset,onAddAsset,contactReports=[],onSaveContactReport,onDeleteContactReport,leadNotifySettings=[],onSaveLeadNotifySetting,onDeleteLead,team=[],onImpersonateClient,integrationLogs=[],onAddIntegration,onUpdateIntegration,onDeleteIntegration,brandingAssets,deepLinkContactReportId,contactReportActivity=[],clientUsers=[],onStageChange,initialTab}) {
   const {isMobile} = useResponsive();
   // Plain state, not persisted — opening any client should always start on
   // Overview, not silently reopen to whatever tab was last viewed for them —
@@ -16389,7 +16410,7 @@ function ClientDetailPage({client,projects,posts,assets,onBack,onPostClick,onAdd
           )}
           {brainSubTab==="integrations"&&(
             <ClientIntegrationsSubTab client={client} integrations={integrations} integrationLogs={integrationLogs} currentUser={currentUser}
-              onAdd={onAddIntegration} onUpdate={onUpdateIntegration} onDelete={onDeleteIntegration} onRetry={onRetryIntegration}/>
+              onAdd={onAddIntegration} onUpdate={onUpdateIntegration} onDelete={onDeleteIntegration}/>
           )}
           {brainSubTab==="features"&&(
             <ClientFeaturesSubTab client={client} onUpdateClient={onUpdateClient}/>
@@ -21829,7 +21850,7 @@ function IntegErrorBadge({integ, logs, onUpdate}) {
   );
 }
 
-function ClientIntegrationsSubTab({client, integrations, integrationLogs, currentUser, onAdd, onUpdate, onDelete, onRetry}) {
+function ClientIntegrationsSubTab({client, integrations, integrationLogs, currentUser, onAdd, onUpdate, onDelete}) {
   const [showWizard, setShowWizard] = useState(false);
   const [editIntegration, setEditIntegration] = useState(null);
   const [reconnectMode, setReconnectMode] = useState(false);
@@ -21894,11 +21915,6 @@ function ClientIntegrationsSubTab({client, integrations, integrationLogs, curren
                 )}
                 {(isAdmin||canDelete)&&(
                   <>
-                    {isAdmin&&integ.status==="error"&&onRetry&&(
-                      <button onClick={()=>onRetry(integ)} title="Retry" style={{width:30,height:30,borderRadius:8,border:"1px solid var(--border)",background:"var(--surface2)",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}>
-                        <Ico d={Icons.refresh} size={13} stroke="var(--text2)"/>
-                      </button>
-                    )}
                     <button onClick={()=>{ if(window.confirm(`Delete "${integ.name}"?`)) onDelete(integ.id); }} title="Delete" style={{width:30,height:30,borderRadius:8,border:"1px solid #ef444444",background:"#ef444411",display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}>
                       <Ico d={Icons.trash} size={13} stroke="#ef4444"/>
                     </button>
@@ -24202,9 +24218,9 @@ function computeClientPaymentsInRange(clientName, {invoices=[],payments=[],subsc
   const invoiceClientMap = {};
   invoices.forEach(inv=>{ if(inv.invoice_number) invoiceClientMap[inv.invoice_number]=inv.client_name; });
   let total = 0;
-  payments.forEach(p=>{ if(inRange(p.payment_date) && invoiceClientMap[p.invoice_number]===clientName) total += Number(p.amount||0); });
-  subscriptionPayments.forEach(p=>{ if(inRange(p.payment_date) && p.client_name===clientName) total += Number(p.amount||0); });
-  expenses.forEach(e=>{ if((e.type||"out")==="in" && e.category==="client_payment" && e.description===clientName && inRange(e.date)) total += Number(e.amount||0); });
+  payments.forEach(p=>{ if(inRange(p.payment_date) && sfIsEgp(sfPaymentCurrency(p,invoices)) && invoiceClientMap[p.invoice_number]===clientName) total += Number(p.amount||0); });
+  subscriptionPayments.forEach(p=>{ if(inRange(p.payment_date) && sfIsEgp(p.currency) && p.client_name===clientName) total += Number(p.amount||0); });
+  expenses.forEach(e=>{ if((e.type||"out")==="in" && e.category==="client_payment" && sfIsEgp(e.currency) && String(e.description||"").replace(/^\s*(client\s*payment|bank\s*transfer|cash\s*payment|wire\s*transfer)\s*[—\-:]\s*/i,"").trim().toLowerCase()===String(clientName||"").trim().toLowerCase() && inRange(e.date)) total += Number(e.amount||0); });
   return total;
 }
 
@@ -30818,6 +30834,17 @@ const STATUS_QUOTE = {
   rejected: {label:"Rejected", color:"#ef4444"},
 };
 
+// Money in different currencies is never added together: the totals are EGP, anything else is shown beside them ("+ USD 1,200").
+const sfIsEgp = c => !c || String(c).toUpperCase()==="EGP";
+// Payments have no currency of their own: it is their invoice's.
+const sfInvCur = new WeakMap();
+const sfPaymentCurrency = (p, invoices) => {
+  if(!Array.isArray(invoices)) return "EGP";
+  let m = sfInvCur.get(invoices);
+  if(!m){ m = {}; [...invoices].reverse().forEach(i=>{ const c=i.currency||"USD"; if(i.invoice_number) m["n:"+i.invoice_number]=c; m["i:"+i.id]=c; }); sfInvCur.set(invoices,m); }
+  return m["i:"+p.invoice_id] || (p.invoice_number&&m["n:"+p.invoice_number]) || "EGP";
+};
+const sfOtherMoney = (rows) => { const m={}; rows.forEach(([cur,n])=>{ if(!sfIsEgp(cur)&&Number(n)) m[cur]=(m[cur]||0)+Number(n); }); return Object.entries(m).map(([c,n])=>`${n<0?"−":"+"} ${c} ${Math.round(Math.abs(n)).toLocaleString()}`).join(" "); };
 const fmtMoney = (n,cur="USD") => {
   const syms = {USD:"$",EGP:"EGP ",EUR:"€",GBP:"£",SAR:"SAR ",AED:"AED "};
   return `${syms[cur]||""}${Number(n||0).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
@@ -34573,7 +34600,7 @@ function IntegrationWizard({open, onClose, onSave, existingIntegration, currentU
 }
 
 // ── Integrations Page ──
-function IntegrationsPage({integrations, integrationLogs, currentUser, clients=[], onAdd, onUpdate, onDelete, onRetry}) {
+function IntegrationsPage({integrations, integrationLogs, currentUser, clients=[], onAdd, onUpdate, onDelete}) {
   const [showWizard, setShowWizard] = useState(false);
   const [editIntegration, setEditIntegration] = useState(null);
   const [reconnectMode, setReconnectMode] = useState(false);
@@ -34684,9 +34711,6 @@ function IntegrationsPage({integrations, integrationLogs, currentUser, clients=[
                   <button title="View logs" onClick={()=>setSelLogs(selLogs?.id===integ.id?null:integ)} style={{padding:6,borderRadius:6,background:"var(--surface2)",border:"1px solid var(--border)",color:"var(--text2)"}}>
                     <Ico d={Icons.activity} size={13}/>
                   </button>
-                  {integ.status==="error"&&<button title="Retry" onClick={()=>onRetry(integ)} style={{padding:6,borderRadius:6,background:"#f59e0b22",border:"1px solid #f59e0b44",color:"#f59e0b"}}>
-                    <Ico d={Icons.refresh} size={13} stroke="#f59e0b"/>
-                  </button>}
                   {SF_OAUTH_START[integ.app_key]&&<button title="Reconnect (sign in again)" onClick={()=>{ if(sfOpenReconnect(integ.app_key)){ setEditIntegration(integ); setReconnectMode(true); setShowWizard(true); } }} style={{padding:"4px 10px",borderRadius:6,border:"1px solid #3b82f655",background:"#3b82f614",color:"#3b82f6",fontWeight:700,fontSize:11.5,cursor:"pointer"}}>Reconnect</button>}
                   <button title="Edit" onClick={()=>{setEditIntegration(integ);setShowWizard(true);}} style={{padding:6,borderRadius:6,background:"var(--surface2)",border:"1px solid var(--border)",color:"var(--text2)"}}>
                     <Ico d={Icons.edit} size={13}/>
@@ -39054,7 +39078,7 @@ function SeoCard({r,onChange}) {
     </div>);
 }
 
-function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, integrationLogs, onAddIntegration, onUpdateIntegration, onDeleteIntegration, onRetryIntegration, emailSettings, onSaveEmailSettings, team, posts, clients, timelogs, perfLogs, accentColor, brandingAssets, onSaveBrandingAssets, wallpaper, emailLogs, activityLogs, onRefreshLogs, systemSessions, onRefreshSessions, assets, onFindDuplicateAssets, onRemoveDuplicateAssets, onBackfillSaraMemory, backfillRunning}) {
+function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, integrationLogs, onAddIntegration, onUpdateIntegration, onDeleteIntegration, emailSettings, onSaveEmailSettings, team, posts, clients, timelogs, perfLogs, accentColor, brandingAssets, onSaveBrandingAssets, wallpaper, emailLogs, activityLogs, onRefreshLogs, systemSessions, onRefreshSessions, assets, onFindDuplicateAssets, onRemoveDuplicateAssets, onBackfillSaraMemory, backfillRunning}) {
   const [settingsTab, setSettingsTab] = usePersistentState("sf_tab_settings","branding");
   const [f,setF] = useState({
     app_name: appSettings?.app_name||"SocialFlow",
@@ -39268,7 +39292,7 @@ function SettingsPage({appSettings, onSaveSettings, currentUser, integrations, i
           onAdd={onAddIntegration}
           onUpdate={onUpdateIntegration}
           onDelete={onDeleteIntegration}
-          onRetry={onRetryIntegration}
+         
         />
       )}
 
@@ -43333,6 +43357,7 @@ function FinanceForecast({monthlyByCategory, ledger=[], partnerInKeys=[], team=[
   const salariesTotal = payrollMembers.reduce((a,m)=>a+Number(m.salary),0);
   const subsMonthly = (subscriptions||[]).filter(sb=>sb.status==="active").reduce((a,sb)=>{
     const amt = Number(sb.amount)||0, p = String(sb.billing_period||"monthly").toLowerCase();
+    if(!sfIsEgp(sb.currency)) return a;
     return a + (p.startsWith("year")||p==="annual" ? amt/12 : p.startsWith("quart") ? amt/3 : amt);
   },0);
 
@@ -43667,7 +43692,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
   // Unified ledger of every money-in / money-out event
   const ledger = [
     ...payments.filter(p=>inRange(p.payment_date)).map(p=>({
-      id:"pay_"+p.id, type:"in", date:p.payment_date, createdAt:p.created_at, amount:num(p.amount), currency:"USD",
+      id:"pay_"+p.id, type:"in", date:p.payment_date, createdAt:p.created_at, amount:num(p.amount), currency:sfPaymentCurrency(p,invoices),
       label:`Invoice ${p.invoice_number||""}`, sub:p.notes||p.method||"", source:"Invoice payment",
       category:"client_payment", clientName: invoiceClientMap[p.invoice_number]||null,
     })),
@@ -43706,7 +43731,9 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
       };
     }),
   ].sort(sortTxnsRecent);
-  ledger.forEach(l=>{ if(l.countableAmount==null) l.countableAmount = l.amount; });
+  // egpAmount / countableAmount feed the EGP totals and charts; another currency counts 0 there and is listed on its own (otherIn / otherOut below).
+  ledger.forEach(l=>{ if(l.countableAmount==null) l.countableAmount = l.amount; l.foreign = sfIsEgp(l.currency)?0:l.countableAmount; l.egpAmount = l.foreign||!sfIsEgp(l.currency)?0:l.amount; if(!sfIsEgp(l.currency)) l.countableAmount = 0; });
+  const otherIn = sfOtherMoney(ledger.filter(l=>l.type==="in").map(l=>[l.currency,l.foreign])), otherOut = sfOtherMoney(ledger.filter(l=>l.type==="out").map(l=>[l.currency,l.foreign]));
 
   // Matches a transaction search query against anything a person would
   // plausibly search by: label/category, description, reference code,
@@ -43722,9 +43749,9 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
   // this is what the client dropdown/filter/tab are built from.
   const clientTotals = {};
   ledger.filter(l=>l.type==="in"&&l.clientName).forEach(l=>{
-    if(!clientTotals[l.clientName]) clientTotals[l.clientName] = {name:l.clientName, total:0, count:0, lastDate:null};
+    if(!clientTotals[l.clientName]) clientTotals[l.clientName] = {name:l.clientName, total:0, count:0, lastDate:null, other:[]};
     const c = clientTotals[l.clientName];
-    c.total += l.amount; c.count += 1;
+    c.total += l.egpAmount; c.count += 1; if(l.foreign) c.other.push([l.currency,l.amount]);
     if(!c.lastDate || new Date(l.date)>new Date(c.lastDate)) c.lastDate = l.date;
   });
   const paymentClients = Object.values(clientTotals).sort((a,b)=>b.total-a.total);
@@ -43739,8 +43766,8 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
     const withdrawalTxns = ledger.filter(l=>l.type==="out"&&l.category===outKey);
     const contributionTxns = ledger.filter(l=>l.type==="in"&&l.category===inKey);
     const allTxns = [...withdrawalTxns,...contributionTxns];
-    const total = withdrawalTxns.reduce((a,l)=>a+l.amount,0); // gross withdrawn, kept for backward-compat display
-    const contributions = contributionTxns.reduce((a,l)=>a+l.amount,0);
+    const total = withdrawalTxns.reduce((a,l)=>a+l.egpAmount,0); // gross withdrawn, kept for backward-compat display
+    const contributions = contributionTxns.reduce((a,l)=>a+l.egpAmount,0);
     const netBalance = contributions - total; // >0 = partner has put in more than taken out
     const firstDate = allTxns.reduce((min,l)=>(!min||new Date(l.date)<new Date(min))?l.date:min,null);
     let elapsedMonths = 1;
@@ -43772,7 +43799,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
     const name = member?.name || "Other";
     if(!payrollByMember[key]) payrollByMember[key] = {key, memberId, name, title:member?.title||"", total:0, count:0, lastDate:null, txns:[]};
     const p = payrollByMember[key];
-    p.total += l.amount; p.count += 1; p.txns.push(l);
+    p.total += l.egpAmount; p.count += 1; p.txns.push(l);
     if(!p.lastDate || new Date(l.date)>new Date(p.lastDate)) p.lastDate = l.date;
   });
   const payrollRows = Object.values(payrollByMember).sort((a,b)=>{
@@ -43796,19 +43823,20 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
   // ledger entries are excluded from the date-based sum below and replaced
   // with a sum of this month's actual OutstandingPayment rows instead.
   const outstandingTypeById = {};
-  expenses.forEach(e=>{ if(e.outstanding_kind) outstandingTypeById[e.id] = e.type||"out"; });
+  expenses.forEach(e=>{ if(e.outstanding_kind&&sfIsEgp(e.currency)) outstandingTypeById[e.id] = e.type||"out"; });
   const monthOutstandingIn = outstandingPayments.filter(p=>inThisMonth(p.date)&&outstandingTypeById[p.expense_id]==="in").reduce((a,p)=>a+Number(p.amount||0),0);
   const monthOutstandingOut = outstandingPayments.filter(p=>inThisMonth(p.date)&&outstandingTypeById[p.expense_id]==="out").reduce((a,p)=>a+Number(p.amount||0),0);
   const monthIn = ledger.filter(l=>l.type==="in"&&inThisMonth(l.date)&&!l.raw?.outstanding_kind).reduce((a,l)=>a+l.countableAmount,0) + monthOutstandingIn;
   const monthOut = ledger.filter(l=>l.type==="out"&&inThisMonth(l.date)&&!l.raw?.outstanding_kind).reduce((a,l)=>a+l.countableAmount,0) + monthOutstandingOut;
-  const avgTxn = ledger.length ? (totalIn+totalOut)/ledger.length : 0;
+  const egpCount = ledger.filter(l=>sfIsEgp(l.currency)).length;
+  const avgTxn = egpCount ? (totalIn+totalOut)/egpCount : 0;
   const biggestExpense = ledger.filter(l=>l.type==="out").sort((a,b)=>b.countableAmount-a.countableAmount)[0];
 
   // For an outstanding installment, only the paid-so-far portion counts
   // toward a category's total — same paid-so-far logic as the ledger above,
   // computed directly since this reduces over `expenses` rather than `ledger`.
   const byCategory = EXPENSE_CATEGORIES.map(c=>({
-    ...c, total: expenses.filter(e=>(e.type||"out")==="out"&&e.category===c.k&&inRange(e.date)).reduce((a,e)=>{
+    ...c, total: expenses.filter(e=>(e.type||"out")==="out"&&e.category===c.k&&sfIsEgp(e.currency)&&inRange(e.date)).reduce((a,e)=>{
       if(isUnsettledOutstanding(e)) return a + Math.min(outstandingPaidByExpense[e.id]||0, Number(e.outstanding_total_payable ?? e.amount));
       return a + num(e.amount);
     },0),
@@ -43871,12 +43899,12 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
     const paid = Math.min(outstandingPaidByExpense[e.id]||0, total);
     return Math.max(0, total-paid);
   };
-  const totalOutstanding = expenses.filter(isUnsettledOutstanding).reduce((a,e)=>a+outstandingRemainingFor(e),0);
-  const monthOutstanding = expenses.filter(e=>isUnsettledOutstanding(e)&&inThisMonth(e.date)).reduce((a,e)=>a+outstandingRemainingFor(e),0);
+  const totalOutstanding = expenses.filter(e=>isUnsettledOutstanding(e)&&sfIsEgp(e.currency)).reduce((a,e)=>a+outstandingRemainingFor(e),0);
+  const monthOutstanding = expenses.filter(e=>isUnsettledOutstanding(e)&&sfIsEgp(e.currency)&&inThisMonth(e.date)).reduce((a,e)=>a+outstandingRemainingFor(e),0);
 
   const kpis = [
-    {label:"Money In",value:`EGP ${Math.round(totalIn).toLocaleString()}`,color:"#10b981"},
-    {label:"Money Out",value:`EGP ${Math.round(totalOut).toLocaleString()}`,color:"#ef4444"},
+    {label:"Money In",value:`EGP ${Math.round(totalIn).toLocaleString()}${otherIn?" "+otherIn:""}`,color:"#10b981"},
+    {label:"Money Out",value:`EGP ${Math.round(totalOut).toLocaleString()}${otherOut?" "+otherOut:""}`,color:"#ef4444"},
     {label:"Balance",value:`EGP ${Math.round(balance).toLocaleString()}`,color:balance>=0?"#3b82f6":"#ef4444"},
     {label:"Transactions",value:ledger.length,color:"#8b5cf6"},
     {label:"Total Outstanding",value:`EGP ${Math.round(totalOutstanding).toLocaleString()}`,color:"#f59e0b"},
@@ -44202,7 +44230,7 @@ No markdown, no explanation.`;
                     <p style={{fontSize:13,fontWeight:700,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{c.name}</p>
                     <p style={{fontSize:11,color:"var(--text3)"}}>{c.count} payment{c.count!==1?"s":""} · last {fmtDate(c.lastDate)}</p>
                   </div>
-                  <p style={{fontSize:14,fontWeight:800,color:"#10b981",flexShrink:0}}>EGP {Math.round(c.total).toLocaleString()}</p>
+                  <p style={{fontSize:14,fontWeight:800,color:"#10b981",flexShrink:0}}>{c.total||!c.other.length?`EGP ${Math.round(c.total).toLocaleString()}`:""} {sfOtherMoney(c.other)}</p>
                   <Ico d={Icons.chevR} size={14} stroke="var(--text3)"/>
                 </div>
               ))}
@@ -53971,7 +53999,7 @@ RULES:
       }
 
       else if(act==="update_task_caption") {
-        const post = matchPostByTitle(data.posts||[], payload.post_id, payload.post_title, activeClient?.id||selectedClient?.id);
+        const post = matchPostByTitle(data.posts||[], payload.post_id, payload.post_title, null);
         if(!post) { addBotMsg(` Couldn't find a task matching "${payload.post_title||payload.post_id}" — skipped so it doesn't get applied to the wrong post.`,"error"); return; }
         const updates = {};
         if(payload.caption!=null) updates.caption = payload.caption;
@@ -58624,8 +58652,8 @@ function App() {
   const refreshFinance = async () => {
     const [expR,payR,subPayR,noteR] = await Promise.all([
       qe("Expense",{},"-date",5000).catch(()=>({entities:[]})),
-      qe("Payment",{},"payment_date").catch(()=>({entities:[]})),
-      qe("SubscriptionPayment",{},"-payment_date").catch(()=>({entities:[]})),
+      qe("Payment",{},"-payment_date",5000).then(r=>({...r,entities:[...(r.entities||[])].reverse()})).catch(()=>({entities:[]})),
+      qe("SubscriptionPayment",{},"-payment_date",5000).catch(()=>({entities:[]})),
       qe("FinanceClientNote").catch(()=>({entities:[]})),
     ]);
     const got = (r,old) => r?.ok ? r.entities : (old||[]);   // a failed request keeps what is already on screen
@@ -58637,6 +58665,17 @@ function App() {
     }));
   };
 
+  // A money record failed to save: show what is really stored instead of the unsaved change.
+  const refreshFinanceRef = useRef(null); refreshFinanceRef.current = refreshFinance;
+  useEffect(()=>{
+    const h = async (e) => {
+      const one = {Invoice:["invoices","-created_at"], Subscription:["subscriptions","-created_at"], PayrollRun:["payrollRuns","-created_at"], LeaveRequest:["leaveRequests","-created_at"]}[e.detail];
+      if(["Expense","Payment","SubscriptionPayment"].includes(e.detail)) refreshFinanceRef.current?.();
+      const also = e.detail==="Payment"?["Invoice","invoices"]:e.detail==="SubscriptionPayment"?["Subscription","subscriptions"]:one?[e.detail,one[0]]:null;
+      if(also){ const r = await qe(also[0],{},"-created_at",also[0]==="Invoice"?5000:500); if(r?.ok) setData(d=>({...d,[also[1]]:r.entities})); }
+    };
+    window.addEventListener("sf-save-failed",h); return ()=>window.removeEventListener("sf-save-failed",h);
+  },[]);
   // Renames a payment-history client across every manual client_payment
   // expense row that used the old name (invoice/subscription-linked income
   // is managed via their own modules, not here).
@@ -58683,9 +58722,9 @@ function App() {
       // ── Wave 1: critical data needed to show any page (all parallel) ──
       const wave1 = await Promise.allSettled([
         qe("TeamMember"), // 0
-        qe("Post",{},"-created_at"), // 1
-        qe("Project"), // 2
-        qe("Client"), // 3
+        qe("Post",{},"-created_at",2000), // 1 — was 500: older open tasks dropped off
+        qe("Project",{},null,2000), // 2
+        qe("Client",{},null,2000), // 3
         qe("AppSettings"), // 4
         qe("BrandingAssets"), // 5
         qe("Notification",{},"-created_at"), // 6
@@ -58726,23 +58765,24 @@ function App() {
         // pattern as Leads below.
         qe("Comment",{},"-created_at",COMMENTS_MAX), // 0
         qe("Asset",{},"-created_at",5000), // 1 — default limit(500), unsorted, silently dropped the newest uploads once the library grew past 500
-        qe("TimeLog"), // 2
+        qe("TimeLog",{},null,5000), // 2
         qe("Template"), // 3
-        qe("Quote",{},"-created_at"), // 4
+        qe("Quote",{},"-created_at",2000), // 4
         qe("Lead",{},"-created_at",5000), // 5 — default limit(500) was cutting off the Leads Bank once it grew past 500 imported leads
-        qe("LeadActivity",{},"created_at"), // 6
-        qe("Invoice",{},"-created_at"), // 7
-        qe("Payment",{},"payment_date"), // 8
+        // The newest are asked for, then put back in oldest-first order (what the screens expect): asking oldest-first lost everything new after 500.
+        qe("LeadActivity",{},"-created_at",5000).then(r=>({...r,entities:[...(r.entities||[])].reverse()})), // 6
+        qe("Invoice",{},"-created_at",5000), // 7
+        qe("Payment",{},"-payment_date",5000).then(r=>({...r,entities:[...(r.entities||[])].reverse()})), // 8
         qe("Integration",{},"-created_at"), // 9
         qe("IntegrationLog",{},"-created_at"), // 10
         qe("Subscription",{},"-created_at"), // 11
-        qe("SubscriptionPayment",{},"-payment_date"),// 12
+        qe("SubscriptionPayment",{},"-payment_date",5000),// 12
         qe("EmailSettings"), // 13
         qe("ClientKnowledge",{},"-last_analyzed"), // 14
         qe("ClientDocument",{},"-created_at"), // 15
-        qe("PerformanceLog",{},"-completed_at"), // 16
+        qe("PerformanceLog",{},"-completed_at",5000), // 16
         qe("AIInsight",{},"-generated_at"), // 17
-        qe("TimeEntry",{},"-created_at"), // 18
+        qe("TimeEntry",{},"-created_at",5000), // 18
         qe("ScheduleOverride",{},"-created_at"), // 19
         qe("ClientContract"), // 20
         qe("UserInvitation",{},"-created_at"), // 21
@@ -58754,7 +58794,7 @@ function App() {
         qe("ActivityLog",{},"-performed_at",500), // 27
         qe("NotificationPrefs",{},null,2000), // 28
         qe("ClientTask",{},"-created_at"), // 29
-        qe("ClientMemory",{},"-updated_at"), // 30
+        qe("ClientMemory",{},"-updated_at",3000), // 30
         qe("GeneratedLead",{},"-created_at"), // 31
         qe("LeadAgentConfig"), // 32
         qe("AgentConfig",{},"-created_at"), // 33
@@ -60854,8 +60894,9 @@ Write in the main language of the files. Return ONLY valid JSON, no markdown:
     await ue("ContactReport", report.id, {client_comments: JSON.stringify(next)}).catch(()=>{});
     ce("ContactReportActivity",[{report_id:report.id, action:"client_comment", actor_name:client?.name||"Client", detail:text.slice(0,300)}]).catch(()=>{});
     setData(d=>({...d,contactReportActivity:[...(d.contactReportActivity||[]),{id:uid(), report_id:report.id, action:"client_comment", actor_name:client?.name||"Client", detail:text.slice(0,300), created_at:new Date().toISOString()}]}));
-    const am = (data.team||[]).find(t=>t.id===client?.account_manager_id);
-    const recipients = am ? [am] : (data.team||[]).filter(t=>t.role==="admin");
+    const amIds = getAccountManagerIds(client);   // one or several account managers
+    const ams = (data.team||[]).filter(t=>amIds.includes(t.id)&&t.status!=="inactive");
+    const recipients = ams.length ? ams : (data.team||[]).filter(t=>t.role==="admin");
     for(const r of recipients) {
       if(!r.email) continue;
       ce("Notification",[{recipient_email:r.email, title:"Client commented on a contact report", message:`${client?.name||"A client"}: "${text.slice(0,200)}"`, type:"info", is_read:false, link_type:"page", link_id:"client_"+client?.id}]).catch(()=>{});
@@ -60992,8 +61033,26 @@ Write in the main language of the files. Return ONLY valid JSON, no markdown:
     setToast(st==="applied"?`Termination deduction EGP ${amt.toLocaleString()} applied`:"Termination deduction skipped");
   };
 
+  const payrollBusy = useRef(new Set());
   const decidePayrollRun = async (run, decision) => {
+    if(payrollBusy.current.has(run.id)) return;   // double click
+    payrollBusy.current.add(run.id);
+    try { await decidePayrollRunOnce(run, decision); } finally { payrollBusy.current.delete(run.id); }
+  };
+  const decidePayrollRunOnce = async (run0, decision) => {
     const status = decision==="approve" ? "approved" : "rejected";
+    // Read it again: someone else may have decided it already, or "Run payroll" may have changed the amount.
+    const now = await qe("PayrollRun",{id:run0.id},null,1);
+    if(!now.ok) { setToast("Could not reach the server. Nothing was changed, try again."); return; }
+    const run = now.entities[0];
+    if(!run || run.status!=="pending") {
+      setData(d=>({...d,payrollRuns:run?d.payrollRuns.map(r=>r.id===run.id?{...r,...run}:r):d.payrollRuns.filter(r=>r.id!==run0.id)}));
+      setToast(run?`This salary was already ${run.status}`:"This payroll line no longer exists"); return;
+    }
+    if(Math.abs(Number(run.net_amount)-Number(run0.net_amount))>0.5) {
+      setData(d=>({...d,payrollRuns:d.payrollRuns.map(r=>r.id===run.id?{...r,...run}:r)}));
+      setToast(`The amount changed to EGP ${Math.round(Number(run.net_amount)).toLocaleString()}. Check it, then decide again.`); return;
+    }
     if(decision==="approve") {
       const member = data.team.find(t=>t.id===run.team_member_id);
       const monthLabel = new Date(run.salary_month+"-01").toLocaleDateString("en-US",{month:"long",year:"numeric"});
@@ -61009,15 +61068,16 @@ Write in the main language of the files. Return ONLY valid JSON, no markdown:
       };
       const res = await ce("Expense",[expPayload]).catch(()=>null);
       const realExpense = res?.entities?.[0];
-      if(realExpense?.id) {
-        setData(d=>({...d,expenses:[realExpense,...d.expenses]}));
-      }
-      await ue("PayrollRun", run.id, {status, decided_by:currentUser?.email||"admin", decided_at:new Date().toISOString(), expense_id:realExpense?.id||null}).catch(()=>{});
+      if(!realExpense?.id) { setToast(`${run.member_name}: the salary could not be added to Outstanding, so it was NOT approved. Try again.`); return; }
+      const saved = await ue("PayrollRun", run.id, {status, decided_by:currentUser?.email||"admin", decided_at:new Date().toISOString(), expense_id:realExpense.id});
+      if(!saved) { await de("Expense", realExpense.id); setToast(`${run.member_name}: the approval could not be saved, so nothing was added. Try again.`); return; }
+      setData(d=>({...d,expenses:[realExpense,...d.expenses]}));
       setData(d=>({...d,payrollRuns:d.payrollRuns.map(r=>r.id===run.id?{...r,status,expense_id:realExpense?.id||null}:r)}));
       logActivity("Payroll Approved","finance",`${run.member_name} — ${monthLabel} — EGP ${run.net_amount}`,"success","",currentUser?.email||"admin");
       setToast("Payroll approved and added to Outstanding");
     } else {
-      await ue("PayrollRun", run.id, {status, decided_by:currentUser?.email||"admin", decided_at:new Date().toISOString()}).catch(()=>{});
+      const saved = await ue("PayrollRun", run.id, {status, decided_by:currentUser?.email||"admin", decided_at:new Date().toISOString()});
+      if(!saved) { setToast("The decision could not be saved. Try again."); return; }
       setData(d=>({...d,payrollRuns:d.payrollRuns.map(r=>r.id===run.id?{...r,status}:r)}));
       setToast("Payroll run rejected");
     }
@@ -61083,20 +61143,6 @@ Write in the main language of the files. Return ONLY valid JSON, no markdown:
     de("Integration", integId).catch(()=>{});
     logActivity("Integration Removed","integrations",integ?.name||integId,"warning","",currentUser?.email||"admin");
     setToast("Integration removed");
-  };
-
-  const retryIntegration = async (integ) => {
-    setData(d=>({...d, integrations:d.integrations.map(i=>i.id===integ.id?{...i,status:"testing",last_run_status:"pending"}:i)}));
-    await new Promise(r=>setTimeout(r,1500));
-    const success = Math.random()>0.3;
-    const updated = {...integ, status:success?"active":"error", last_run_status:success?"success":"failed",
-      last_run_at:new Date().toISOString(),
-      last_run_message:success?"Retry successful — connection restored":"Retry failed — check credentials",
-      error_count:success?0:(integ.error_count||0)+1,
-    };
-    setData(d=>({...d, integrations:d.integrations.map(i=>i.id===integ.id?updated:i)}));
-    logActivity("Integration Retry", "integrations", integ.name, success?"success":"error", success?"":"Retry failed — check credentials", currentUser?.email||"admin");
-    setToast(success?` "${integ.name}" reconnected`:` "${integ.name}" still failing`);
   };
 
   // ── SUBSCRIPTION HANDLERS ──
@@ -63352,7 +63398,6 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
               onAddIntegration={addIntegration}
               onUpdateIntegration={updateIntegration}
               onDeleteIntegration={deleteIntegration}
-              onRetryIntegration={retryIntegration}
               invoices={data.invoices||[]}
               leads={data.leads||[]}
               onBack={()=>{ try{ window.history.back(); }catch(e){ setSelectedClientId(null); } }} onPostClick={setSelectedPost}
@@ -63653,7 +63698,6 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
             onAddIntegration={addIntegration}
             onUpdateIntegration={updateIntegration}
             onDeleteIntegration={deleteIntegration}
-            onRetryIntegration={retryIntegration}
             emailSettings={emailSettings}
             onSaveEmailSettings={saveEmailSettings}
             team={data.team}
