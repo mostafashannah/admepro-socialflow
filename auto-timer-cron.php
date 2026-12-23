@@ -5,6 +5,8 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVE
  * and pauses it when the slot ends (or the task moves on). Nobody has to press Start or even have the app open.
  * Task-based: one queue per person (overdue → due today → no due time). A timer runs until the task leaves their phase,
  * then the next task starts. Auto timers stop at 19:00, any timer at 23:00.
+ * People who use SocialFlow check-in: nothing starts before they check in that day; their first task starts as soon as they do
+ * (also before the timeline day begins). Everyone else (attendance from the sheet, exempt) starts at the timeline day start.
  * Never starts a second timer for someone who already has one running, and never restarts a task they already
  * started/paused today. Run every minute:
  *   * * * * * /usr/bin/php /var/www/socialflow/auto-timer-cron.php >> /var/www/socialflow/auto-timer-cron.log 2>&1
@@ -40,6 +42,19 @@ foreach ($pdo->query("SELECT id, email, name, role, employment_type, work_days F
     $allMembers[strtolower($m['email'])] = $m;
     if (isset($OWNED[$m['role']])) $members[strtolower($m['email'])] = $m;
 }
+
+// Check-in rule. $needsCheckin: emails on the SocialFlow check-in list. $checkedIn: those who have checked in today.
+// If the list cannot be read, nobody is held back (timers work as before).
+$needsCheckin = []; $checkedIn = [];
+try {
+    foreach ((json_decode((string)$pdo->query("SELECT v FROM sf_attendance_cfg WHERE k = 'members'")->fetchColumn(), true) ?: []) as $__e) $needsCheckin[strtolower(trim((string)$__e))] = 1;
+    if ($needsCheckin) {
+        $__cq = $pdo->prepare("SELECT team_member_id FROM attendance_records WHERE work_date = ? AND check_in IS NOT NULL AND status NOT IN ('leave','absent')");
+        $__cq->execute([$today]); $__in = array_flip(array_filter($__cq->fetchAll(PDO::FETCH_COLUMN)));
+        foreach ($allMembers as $__e => $__m) if (isset($__in[$__m['id']])) $checkedIn[$__e] = 1;
+    }
+} catch (Throwable $e) { $needsCheckin = []; error_log('[auto-timer-cron] check-in list: ' . $e->getMessage()); }
+$waiting = fn(string $email) => isset($needsCheckin[strtolower($email)]) && !isset($checkedIn[strtolower($email)]);
 
 // Today's tasks per owner, laid out exactly like the Timeline: highest priority first, each anchored at
 // (due_time - estimate), and a task that collides with one already placed is pushed to start right after it.
@@ -149,6 +164,7 @@ foreach ($pdo->query("SELECT * FROM time_entries WHERE status = 'active'")->fetc
     $auto = (int)$e['auto_started'] === 1;
     if ($nowMins >= $WORK_END) { $pauseRow($e); continue; }                                   // nothing runs past 23:00
     if ($auto && $nowMins >= $AUTO_END) { $pauseRow($e); continue; }                         // auto timers end with the office day
+    if ($auto && $waiting((string)$e['user_email'])) { $pauseRow($e); continue; }            // not checked in today: no automatic timer
     if ($auto && !isset($ownerOf[$e['post_id']])) { $pauseRow($e); continue; }               // task left their phase / on hold / not theirs any more
     if (isset($doneKeys[strtolower((string)$e['user_email']) . '|' . $e['post_id']])) { $pauseRow($e); continue; }   // done with their part (even a timer started by hand)
     $cw = $cowWin[strtolower((string)$e['user_email']) . '|' . $e['post_id']] ?? null;
@@ -157,13 +173,15 @@ foreach ($pdo->query("SELECT * FROM time_entries WHERE status = 'active'")->fetc
         if ($auto && $em0 === strtolower((string)$e['user_email']) && $pid0 !== $e['post_id'] && $nowMins >= $a0 && $nowMins < $b0) { $pauseRow($e); continue 2; } } // their shared-task window is open: switch to it
 }
 
-// 2) Anyone with no running timer gets the next task in their queue (during working hours).
+// 2) Anyone with no running timer gets the next task in their queue: from their check-in, or from the timeline day start if they don't use check-in.
 $hasActive = $pdo->prepare("SELECT 1 FROM time_entries WHERE user_email = ? AND status = 'active' LIMIT 1");
 $lastEntry = $pdo->prepare("SELECT id, status, auto_started FROM time_entries WHERE user_email = ? AND post_id = ? AND date = ? ORDER BY created_at DESC LIMIT 1");
 $ins = $pdo->prepare("INSERT INTO time_entries (id, post_id, post_title, user_email, user_name, started_at, date, status, total_seconds, project_id, auto_started) VALUES (UUID(), ?, ?, ?, ?, ?, ?, 'active', 0, ?, 1)");
-if ($nowMins >= $WORK_START && $nowMins < $AUTO_END) {
+if ($nowMins < $AUTO_END) {
     foreach ($byOwner as $email => $list) {
         $m = $list[0]['_member'];
+        if ($waiting($email)) { $dbg("{$m['name']}: waiting for check-in"); continue; }
+        if (!isset($needsCheckin[$email]) && $nowMins < $WORK_START) continue;
         $hasActive->execute([$m['email']]); if ($hasActive->fetchColumn()) { $dbg("{$m['name']}: timer already running"); continue; }
         foreach ($list as $p) {
             // a routine task only starts at its own time
@@ -216,7 +234,7 @@ try {
         $p = $slot['post']; $m = $slot['member'];
         $dueMins = (int)$p['_due'];
         $kinds = [];
-        if ($nowMins >= $slot['start'] && $nowMins < $slot['end']) $kinds[] = 'start';
+        if ($nowMins >= $slot['start'] && $nowMins < $slot['end']) { if (!$waiting($m['email'])) $kinds[] = 'start'; }   // "your timer is running" is only true after check-in
         if (!empty($p['due_time']) && $nowMins >= $dueMins - 5 && $nowMins < $dueMins) $kinds[] = 'due5';
         foreach ($kinds as $kind) {
             if (!alertPrefsAllow($pdo, $m['email'])) continue;
