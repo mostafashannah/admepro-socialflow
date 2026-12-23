@@ -685,6 +685,8 @@ function firstFreeSlot(allPosts, userEmail, estMins, earliestDate) {
   return {date: sfLocalDay(new Date(earliestDate)), time: "17:00"};
 }
 function estimateDuration(post) {
+  // Sent back for a fix: this round's own length (coworker_since._fix), without touching the task's original estimate.
+  if(post.coworker_since && (typeof post.coworker_since==="string"?post.coworker_since.includes('"_fix"'):post.coworker_since._fix)) { const x=Number(sfCs(post)._fix); if(x>0) return x; }
   // An explicit estimate set on the task always wins — the guess below (by
   // whichever of the three methods is configured) is only a fallback for
   // tasks nobody has given a real duration.
@@ -733,6 +735,11 @@ function minsToAmPm(mins) {
   return `${h12}:${String(m).padStart(2,'0')} ${ampm}`;
 }
 
+// Work sent on BEFORE its planned slot: the block sits where it was really done (ending when it was sent, as long as the timer ran), and the slot is free.
+function sfWorkedMins(postId, email, date, fallback){
+  const m=Math.round((window.__sfData?.timeEntries||window.__sfTE||[]).filter(t=>t&&t.post_id===postId&&t.user_email===email&&t.started_at&&sfLocalDay(parseSqlUtc(t.started_at))===date).reduce((a,t)=>a+(Number(t.total_seconds)||0),0)/60);
+  return Math.max(15, m>0?m:fallback);
+}
 // ── TIMELINE RULES (the "Timeline rules" button on the page shows them in plain words: TIMELINE_RULES) ──
 // One source for everybody: the lane, booking, drag, hold, send-back and auto-timer-cron.php follow the same rules.
 //  1. due_time is the END of a task; the block is [due - estimate, due].
@@ -796,7 +803,7 @@ function sfFreezeWork(post, team){
   const days=[...new Set([post.due_date?String(post.due_date).slice(0,10):null, post.leader_review_at?sfLocalDay(parseSqlUtc(post.leader_review_at)):null, cs._hold?.day, ...Object.values(cs._done||{}).map(x=>sfLocalDay(new Date(x)))].filter(Boolean))];
   people.forEach(e=>{ const role=(T.find(m=>m.email===e)||{}).role; days.forEach(d=>{ try{
     generateDailySchedule([post], e, d, role).filter(x=>x.completed_today&&!x.hist&&!x.frozen&&!(x.held&&cs._hold?.worker===e)).forEach(x=>add(e,d,x.start_mins,x.end_mins,x.held?"held":"done")); }catch(_){} }); });
-  delete cs._hold; delete cs._done; delete cs._sent; if(list.length) cs._slots=list;
+  delete cs._hold; delete cs._done; delete cs._sent; delete cs._fix; delete cs._base; delete cs._push; if(list.length) cs._slots=list;
   return {coworker_since:JSON.stringify(cs), task_steps:JSON.stringify(steps.map(x=>x.status==="submitted"?{...x,fz:1}:x))};
 }
 // One lane per person. Finished blocks keep their place; late work comes first, then tasks by their own time, then tasks with no time, then tasks waiting on hold.
@@ -822,18 +829,68 @@ function sfLaneLayout(slots, posts, date){
   });
   return {slots:out.sort((a,b)=>a.start_mins-b.start_mins), rest};
 }
+// "Right after the current task": where a sent-back task would go, and which open tasks move later to make room.
+// Routines, shared tasks, late and finished work never move. Null = no room today.
+function sfPushPlan(who, postId, dur){
+  const D=window.__sfData||{}, today=sfLocalDay(), B=WORKING_END*60, now=sfDayMins(new Date()), r15=x=>Math.ceil(x/15)*15; let posts=(D.posts||[]).filter(p=>p.id!==postId);
+  const role=((D.team||[]).find(m=>m.email===who)||{}).role, slots=generateDailySchedule(posts, who, today, role).filter(x=>!x.ghost), P=id=>posts.find(p=>p.id===id)||{};
+  const run=(D.timeEntries||[]).find(t=>t.user_email===who&&t.status==="active"&&t.post_id!==postId), open=x=>!x.completed_today&&!x.snapshot;
+  const cur=(run&&slots.find(x=>x.post_id===run.post_id&&open(x)))||slots.find(x=>open(x)&&x.start_mins<=now&&x.end_mins>now)||null;
+  let start=Math.max(WORKING_START*60, r15(now));
+  if(cur){ if(cur.start_mins<=now) start=Math.max(start,cur.end_mins); else { const t=postTimerInfo(P(cur.post_id)); start=r15(now+Math.max(15,Math.round((t?t.remaining:estimateDuration(P(cur.post_id))*60)/60))); } }
+  const can=x=>{ const p=P(x.post_id); return x!==cur&&open(x)&&!x.coworker&&!x.step_id&&!x.carried&&!p.is_routine&&!!p.due_time&&!parseJ(p.assigned_to_extra||"[]").length&&x.end_mins>start; };
+  const move=slots.filter(can).sort((a,b)=>a.start_mins-b.start_mins), busy=slots.filter(x=>!can(x)&&(P(x.post_id).due_time||!open(x))).map(x=>[x.start_mins,x.end_mins]);
+  const at=sfGap(busy,dur,start,B); if(at==null) return null; busy.push([at,at+dur]);
+  const moves=[]; move.forEach(x=>{ const p=P(x.post_id), d=x.end_mins-x.start_mins, st=sfGap(busy,d,x.start_mins,B); let u;
+    if(st===x.start_mins){ busy.push([st,st+d]); return; }
+    if(st!=null){ busy.push([st,st+d]); u={due_date:today,due_time:minsToHHMM(st+d)}; } else { const n=firstFreeSlot(posts, who, d, new Date(Date.now()+864e5)); u={due_date:n.date,due_time:n.time}; }
+    posts=posts.map(q=>q.id===p.id?{...q,...u}:q);
+    moves.push({id:p.id,title:p.title,client:p.client_name||"",was:minsToAmPm(x.end_mins),now:minsToAmPm(timeToMins(u.due_time)),day:u.due_date===today?"":u.due_date,am:sfHoldOwner(p),...u}); });
+  return {start:at, due:at+dur, after:cur?P(cur.post_id).title:"", moves};
+}
+// Account managers who must agree before these tasks move. Admins and account directors decide for everyone.
+function sfPushAsk(plan, user, agreed={}){ if(["admin","account_director"].includes(user?.role)) return []; return [...new Set((plan?.moves||[]).map(m=>m.am).filter(e=>e&&e!==user?.email&&!agreed[e]))]; }
+function PushMoves({plan}){
+  return <div style={{fontSize:12.5,lineHeight:1.55}}>{plan.moves.length?<><b>These tasks move later:</b><ul style={{margin:"4px 0 0",paddingLeft:18}}>{plan.moves.map(m=><li key={m.id}>{m.title}{m.client?` (${m.client})`:""}: due {m.was} → <b>{m.day?`${fmtDate(m.day)}, `:""}{m.now}</b>{m.day?" ⚠ doesn't fit today":""}</li>)}</ul></>:"No other task has to move."}</div>;
+}
+// Requests from a team leader to do a fix right after the current task, waiting for this account manager.
+function PushRequests({posts, team, currentUser, onOpen, only}){
+  const [busy,setBusy]=useState(""), me=currentUser||{}, boss=["admin","account_director"].includes(me.role);
+  const list=(posts||[]).filter(p=>(!only||p.id===only)&&String(typeof p.coworker_since==="string"?p.coworker_since:JSON.stringify(p.coworker_since||"")).includes("_push")).map(p=>({p,r:sfCs(p)._push})).filter(x=>x.r&&["design","content_creation"].includes(x.p.stage)&&(boss||(x.r.need||[]).includes(me.email)||(only&&x.r.by===me.email)));
+  if(!list.length) return null; const nm=e=>(team||[]).find(m=>m.email===e)?.name?.split(" ")[0]||"the account manager";
+  return <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderLeft:"4px solid #f97316",borderRadius:12,padding:14,display:"flex",flexDirection:"column",gap:12}}>
+    {list.map(({p,r})=>{ const who=p.stage==="design"?(p.design_assigned_to||p.assigned_to):(p.content_assigned_to||p.assigned_to), plan=sfPushPlan(who,p.id,Number(r.dur)||30), may=boss||(r.need||[]).includes(me.email);
+      const go=async ok=>{ setBusy(p.id); try{ await window.__sfDecidePush?.(p.id, ok); }finally{ setBusy(""); } };
+      return <div key={p.id} style={{display:"flex",flexDirection:"column",gap:8}}>
+        <p style={{fontSize:13.5,lineHeight:1.5}}><b>{nm(r.by)}</b> asks to fix <button onClick={()=>onOpen&&onOpen(p)} style={{background:"none",border:"none",padding:0,font:"inherit",fontWeight:800,textDecoration:onOpen?"underline":"none",color:"var(--text)",cursor:onOpen?"pointer":"default"}}>{p.title}</button> right after {nm(who)}'s current task{plan?` (${minsToAmPm(plan.start)}–${minsToAmPm(plan.due)})`:""}.</p>
+        {plan?<PushMoves plan={plan}/>:<p style={{fontSize:12.5}}>There is no room for it today any more.</p>}
+        {may?<div style={{display:"flex",gap:8,flexWrap:"wrap"}}><Btn size="sm" disabled={!plan||!!busy} onClick={()=>go(true)}>Agree</Btn><Btn size="sm" variant="secondary" disabled={!!busy} onClick={()=>go(false)}>Keep the plan as it is</Btn></div>
+          :<p style={{fontSize:12.5,color:"var(--text2)"}}>Waiting for {(r.need||[]).map(nm).join(", ")}. Until then it stays in its free slot.</p>}
+      </div>; })}
+  </div>;
+}
+// Work waiting for a team leader: a badge next to their name (not blocks on the lane). Waiting time counts working hours only.
+const sfToApprove = (posts, email) => (posts||[]).filter(p=>p.leader_review_status==="pending"&&p.leader_reviewer===email&&["design","content_creation"].includes(p.stage)).map(p=>({p,mins:p.leader_review_at?Math.round(workingDelaySecs(parseSqlUtc(p.leader_review_at).getTime(),Date.now())/60):0})).sort((a,b)=>b.mins-a.mins);
+const sfHM = m => m>=60?`${Math.floor(m/60)}h${m%60?` ${m%60}m`:""}`:`${m}m`;
+function ApproveBadge({posts, team, member, onOpen}){
+  const [open,setOpen]=useState(false), list=sfToApprove(posts, member.email); if(!list.length) return null; const red=list[0].mins>60;
+  return <><button onClick={e=>{e.stopPropagation();setOpen(true);}} title="Work waiting for this person's approval" style={{marginTop:3,padding:"2px 8px",borderRadius:7,border:"none",fontSize:10.5,fontWeight:800,cursor:"pointer",textAlign:"left",lineHeight:1.35,whiteSpace:"normal",background:red?"#FDE8E5":"#FFF3D9",color:red?"#b01400":"#7a5200"}}>{list.length} to approve · oldest {sfHM(list[0].mins)}</button>
+    {open&&<Modal open onClose={()=>setOpen(false)} title={`Waiting for ${member.name.split(" ")[0]}'s approval`} width={520}><div style={{display:"flex",flexDirection:"column",gap:8}}>{list.map(({p,mins})=>{ const w=(team||[]).find(m=>m.email===((p.stage==="design"?p.design_assigned_to:p.content_assigned_to)||p.assigned_to));
+      return <button key={p.id} onClick={()=>{setOpen(false);onOpen&&onOpen(p);}} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",borderRadius:10,border:"1px solid var(--border)",background:"var(--surface2)",color:"var(--text)",cursor:"pointer",textAlign:"left"}}><span style={{flex:1,minWidth:0}}><b style={{display:"block",fontSize:13.5}}>{p.title}</b><span style={{fontSize:12,color:"var(--text2)"}}>{[w?.name,p.client_name].filter(Boolean).join(" · ")}</span></span><b style={{fontSize:12.5,color:mins>60?"#b01400":"#7a5200",whiteSpace:"nowrap"}}>{sfHM(mins)}</b></button>; })}</div></Modal>}</>;
+}
 const TIMELINE_RULES = [
   ["One lane each", ["Every person has one lane, and blocks never sit on top of each other.","The due time is when a task must be finished. Its block ends at the due time.","Late work comes first, then tasks by their due time, then tasks with no time.","If a task can't be ready on time, its block keeps its full length and shows the real due time with ⚠.","A new task can't be booked on top of another one. The first free time is suggested."]],
-  ["Finished work stays", ["A finished task stays green in its slot, on its day.","If it is sent back from review, the green slot stays and the person chosen gets a new slot."]],
+  ["Finished work stays", ["A finished task stays green in its slot, on its day.","Work finished early shows at the time it was really done, and its planned slot becomes free.","If it is sent back from review, the green slot stays and the person chosen gets a new slot."]],
+  ["Team leader approval", ["When work is sent to the team leader, the designer's part is done: green, \"Done · waiting for …\". They go on with the next task.","The leader sees a badge with how many tasks are waiting and for how long, not blocks on the lane. After 1 working hour they are reminded, after 2 the account manager is told.","Sent back: the leader picks how long the fix takes and when. The next free time moves nothing.","Right after the current task moves the following tasks later, so their account managers must agree first. Until then the fix stays in its free slot."]],
   ["Hold", ["Putting a task on hold ends its block at that moment (green, \"Held\") and frees the rest of the time.","It stays orange on the account manager's lane every day until it is resumed. It has no timer and doesn't block their time.","Resuming it needs a person and a new free slot. The old slot stays."]],
   ["Account managers", ["Their lane shows tasks in Brief, their own open step in a shared task, and tasks they have on hold.","When a task moves to Content or Design it leaves their lane, and someone must be chosen to do it."]],
   ["Shared tasks", ["Each person has their own block and finishes their own part.","With steps, step 2 waits for step 1. Steps with the same number run together.","Not finished that day? It carries over to today for everyone who still has work on it."]],
-  ["Colours", ["Blue = open · Red = late · Green = finished or held · Yellow = waiting for the team leader · Orange = on hold with the account manager."]],
+  ["Colours", ["Blue = open · Red = late · Green = finished, held or waiting for the team leader · Orange = on hold with the account manager."]],
 ];
 // What a block means, in words.
 function sfSlotNote(sl, sep=" — "){
   const out=[];
-  if(sl.waiting) out.push("On hold — resume it to give it a new slot"); else if(sl.held) out.push("Held"); else if(sl.worked) out.push("Worked, then moved"); else if(sl.sent) out.push("Waiting for the team leader"); else if(sl.completed_today) out.push("Done");
+  if(sl.waiting) out.push("On hold — resume it to give it a new slot"); else if(sl.held) out.push("Held"); else if(sl.worked) out.push("Worked, then moved"); else if(sl.sent) out.push(`Done · waiting for ${sl.sent}`); else if(sl.completed_today) out.push("Done");
   if(sl.step_n!=null&&sl.step_part) out.push(`Step ${sl.step_n}: ${sl.step_part}`);
   if(sl.step_wait!=null&&!sl.completed_today) out.push(`waiting for step ${sl.step_wait}`);
   if(sl.due_mins!=null) out.push(`due ${minsToAmPm(sl.due_mins)}${sl.misses?" ⚠ can't be ready on time":""}`);
@@ -897,10 +954,10 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     // completion record exists yet). Shown on its due day, or on the day it was submitted if it has none.
     if (!p.is_routine && p.leader_review_status === "pending") {
       const sub = p.stage==="design" ? (p.design_assigned_to||p.assigned_to) : p.stage==="content_creation" ? (p.content_assigned_to||p.assigned_to) : p.assigned_to;
-      const subDay = p.leader_review_at ? new Date(parseSqlUtc(p.leader_review_at).getTime()+2*3600000).toISOString().slice(0,10) : null;
+      const subDay = p.leader_review_at ? sfLocalDay(parseSqlUtc(p.leader_review_at)) : null, dueD = p.due_date ? String(p.due_date).slice(0,10) : null;
       if (p.leader_reviewer === userEmail && sub !== userEmail) return false; // the approving leader never gets it on her lane
       const inIt = sub === userEmail || parseJ(p.assigned_to_extra||"[]").includes(userEmail) || parseJ(p.task_steps||"[]").some(st=>st&&st.email===userEmail);
-      if (inIt && (subDay === date || (p.due_date && String(p.due_date).slice(0,10) === date))) { awaitingIds.add(p.id); return true; }   // the day they submitted it AND its due day
+      if (inIt && (subDay === date || (dueD === date && (!subDay || subDay > dueD)))) { awaitingIds.add(p.id); return true; }   // the day they sent it; also its due day when it was sent late
       return false;
     }
     // Not finished on its day: it carries over to today for everyone who still has work on it.
@@ -1127,7 +1184,8 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
       }catch(_){}
     }
     // Waiting for the team leader: the block ends when it was sent to them.
-    if(awaitingIds.has(post.id) && post.leader_review_status==="pending" && post.leader_review_at){ const _r=parseSqlUtc(post.leader_review_at); if(sfLocalDay(_r)===date){ const _m=sfDayMins(_r)-cursor; if(_m>0) dur=Math.min(dur,Math.max(15,_m)); } }
+    if(awaitingIds.has(post.id) && post.leader_review_status==="pending" && post.leader_review_at){ const _r=parseSqlUtc(post.leader_review_at); if(sfLocalDay(_r)===date){ const _at=Math.max(WORKING_START*60+15,Math.min(WORKING_END*60,sfDayMins(_r))), _own=!post.due_date||String(post.due_date).slice(0,10)===date;
+      if(_own && _at>cursor) dur=Math.min(dur,Math.max(15,_at-cursor)); else { dur=Math.min(sfWorkedMins(post.id,userEmail,date,est), _at-WORKING_START*60); cursor=_at-dur; } } }
     // A FROZEN historical snapshot wins over both the live estimate AND the
     // real-elapsed override above, UNLESS this is that same fresh (<=2h)
     // live completion the override just handled — leave that one alone so
@@ -1152,8 +1210,8 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
       // to Client Approval, waiting on someone else entirely), it's no
       // longer their unfinished work and shouldn't read as if they're
       // still behind on it.
-      overdue: isOverduePost(post),
-      sent: awaitingIds.has(post.id) && post.leader_review_status==="pending",   // waiting for the team leader
+      overdue: isOverduePost(post) && !awaitingIds.has(post.id),   // handed over: no longer theirs to finish
+      sent: awaitingIds.has(post.id) && post.leader_review_status==="pending" ? (((window.__sfData?.team||[]).find(m=>m.email===post.leader_reviewer)||{}).name||"the team leader").split(" ")[0] : false,   // waiting for the team leader
     });
   }
   // Tasks actually finished today (moved out of Design/Content, e.g. to
@@ -1170,10 +1228,12 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
       let hist = []; try { hist = Array.isArray(p[_field]) ? p[_field] : JSON.parse(p[_field]); } catch(e) { hist = []; }
       hist.forEach(h=>{
         if(!h || typeof h!=="object" || !h.due_date || String(h.due_date).slice(0,10)!==date || h.by!==userEmail) return;
+        const _ad = h.at && !isNaN(new Date(h.at)) ? sfLocalDay(new Date(h.at)) : String(h.date||"").slice(0,10);
+        if(_ad && _ad < date) return;   // finished on an earlier day: it shows there, and this day's slot is free
         let st = h.start_mins, en = h.end_mins;
         if(st==null || en==null) { const dur = Number(h.duration_mins)>0 ? Number(h.duration_mins) : 60; const dm = timeToMins(p.due_time); st = Math.max(WORKING_START*60, Math.min((dm==null?WORKING_START*60+dur:dm)-dur, WORKING_END*60-dur)); en = st+dur; }
         // Finished EARLY on its own day: the block ends at the moment it was sent on (not the planned end).
-        if(h.at && String(h.date||"").slice(0,10)===date){ const _a=new Date(h.at); if(!isNaN(_a)){ const _am=_a.getHours()*60+_a.getMinutes(); if(_am>st && _am<en) en=Math.max(st+15,_am); } }
+        if(h.at && String(h.date||"").slice(0,10)===date){ const _a=new Date(h.at); if(!isNaN(_a)){ const _am=_a.getHours()*60+_a.getMinutes(); if(_am>st && _am<en) en=Math.max(st+15,_am); else if(_am<=st && _ad===date){ const _len=en-st; en=Math.max(WORKING_START*60+15,_am); st=Math.max(WORKING_START*60, en-sfWorkedMins(p.id,userEmail,date,Number(h.duration_mins)||_len)); } } }
         // Delivered on a later day than it was due: that day's block stretches to where the delay froze (9 PM), since it stayed late all day.
         const _lateDelivery = h.date && String(h.date).slice(0,10) > String(h.due_date).slice(0,10) && en < DELAY_WINDOW.to*60;
         slots.push({post_id:p.id, start_mins:st, end_mins:en, start_time:minsToAmPm(st), end_time:minsToAmPm(en), duration_mins:en-st, completed_today:true, overdue:false, snapshot:true, hist:true, stretch_to:_lateDelivery ? DELAY_WINDOW.to*60 : null});
@@ -5458,6 +5518,7 @@ function postTimerInfo(post) {
     if(t.status==="active") { running = true; who = t.user_name||who; tracked += Math.max(0, Math.floor((Date.now()-parseSqlUtc(t.started_at).getTime())/1000)); }
   });
   const est = estimateDuration(post)*60;
+  tracked = Math.max(0, tracked-(Number(sfCs(post)._base)||0));   // a fix round counts from when it was sent back
   return {tracked, running, who, remaining: est - tracked};
 }
 // The delay counter only runs inside working hours (11:00–21:00, Sun–Thu): it freezes at 9 PM (the block stays red) and resumes at 11 AM the next work day.
@@ -7784,22 +7845,38 @@ function PostFinalPreview({post}) {
 
 // Task title edits in place (click it, type, Enter or click away to save, Esc to cancel) — like Trello.
 // Resume a held task, or send one back: a person and a new free slot. Blocks already worked stay on the timeline (sfFreezeWork).
-function SfResumeModal({post, team, onCancel, onResume, toStageOverride, title}){
+const sfTrackedTotal = id => Math.round((window.__sfData?.timeEntries||[]).filter(t=>t.post_id===id).reduce((a,t)=>a+(Number(t.total_seconds)||0)+(t.status==="active"?Math.max(0,(Date.now()-parseSqlUtc(t.started_at).getTime())/1000):0),0));
+function SfResumeModal({post, team, onCancel, onResume, toStageOverride, title, currentUser, leader}){
   const h = sfCs(post)._hold||{}, back = !!toStageOverride && post.stage!=="on_hold"; const toStage = toStageOverride || (h.stage && h.stage!=="on_hold" ? h.stage : "planning");
-  const making = ["design","content_creation"].includes(toStage), dur = Number(h.est)||estimateDuration(post);
+  const making = ["design","content_creation"].includes(toStage), full = Number(h.est)||(back?Number(post.estimated_minutes)||estimateDuration({...post,coworker_since:null}):estimateDuration(post));
+  const [fix,setFix]=useState(back&&leader?Math.min(30,full):full), dur = back?fix:full, [when,setWhen]=useState("next");
   // Only people whose timeline shows this stage (never the account team for Content / Design), so the task can't end up on nobody's lane.
   const people=eligibleAssignees(toStage, team).filter(m=>m.role!=="client" && !(making && SF_ACCT_ROLES.includes(m.role)));
   const steps = back ? [] : sfSteps(post).filter(x=>x.status!=="submitted");
   const [who,setWho]=useState(()=>[!back&&h.worker, toStage==="design"?post.design_assigned_to:toStage==="content_creation"?post.content_assigned_to:null, post.assigned_to].find(e=>e&&people.some(m=>m.email===e))||"");
   const [date,setDate]=useState(sfLocalDay()); const [time,setTime]=useState("");
   // Suggest the first free slot of that person on that day.
-  const free = useMemo(()=>{ if(!who||!date) return null; const D=window.__sfData||{}; return sfFreeStart(D.posts, D.team, who, date, dur, post.id); },[who,date]);
-  useEffect(()=>{ setTime(free==null?"":minsToHHMM(free+dur)); },[free]);
+  const D=window.__sfData||{}, free = useMemo(()=>!who||!date?null:sfFreeStart(D.posts, D.team, who, date, dur, post.id),[who,date,dur]);
+  useEffect(()=>{ setTime(free==null?"":minsToHHMM(free+dur)); },[free,dur]);
+  // Sent back: ready-made choices. "after" moves other tasks, so it may need the account managers' yes.
+  const opt = useMemo(()=>{ if(!back||!who) return null; const rest=(D.posts||[]).filter(p=>p.id!==post.id), next=firstFreeSlot(rest, who, dur, new Date()), t=addWorkingDays(new Date(),1), tom=firstFreeSlot(rest, who, dur, t); return {next, tom, after:sfPushPlan(who, post.id, dur)}; },[back,who,dur]);
+  const ask = when==="after"&&opt?.after ? sfPushAsk(opt.after, currentUser) : [];
+  const soon = useMemo(()=>{ const o={}; if(back) people.forEach(x=>{ const f=sfFreeStart(D.posts, D.team, x.email, sfLocalDay(), dur, post.id); o[x.email]=f==null?"no time today":"free "+minsToAmPm(f); }); return o; },[back,dur]);
   const go=()=>{
+    if(back && who && when!=="pick" && opt){
+      const plan=when==="after"?opt.after:null; if(when==="after"&&!plan){ alert("There is no room today. Pick another choice."); return; }
+      const direct=plan&&!ask.length, s=direct?{date:sfLocalDay(),time:minsToHHMM(plan.due)}:when==="tom"?opt.tom:opt.next, c=JSON.parse(sfFreezeWork(post, team).coworker_since);
+      if(!direct && sfOverlapBlocked(who, s.date, s.time, dur, post.id)) return;
+      if(dur<full){ c._fix=dur; } c._base=sfTrackedTotal(post.id);
+      if(ask.length) c._push={by:currentUser?.email||"",at:new Date().toISOString(),dur,need:ask,ok:{}};
+      onResume({assigned_to:who, due_date:s.date, due_time:s.time, coworker_since:JSON.stringify(c), task_steps:"[]", assigned_to_extra:"[]", _picked:true, ...(toStage==="design"?{design_assigned_to:who}:{}), ...(toStage==="content_creation"?{content_assigned_to:who}:{})}, toStage, {moves:direct?plan.moves:[], ask});
+      return;
+    }
     if(!date||!time||!who){ alert("Pick the new due date, time and person."); return; }
     if(date<sfLocalDay() || (date===sfLocalDay() && timeToMins(time)<=sfDayMins(new Date()))){ alert("That time has already passed. Pick a later one."); return; }
     if(!steps.length && sfOverlapBlocked(who, date, time, dur, post.id)) return;
     const fz=sfFreezeWork(post, team), ov={assigned_to:who, due_date:date, due_time:time, coworker_since:fz.coworker_since, task_steps:"[]", assigned_to_extra:"[]", _picked:true};
+    if(back){ const c=JSON.parse(ov.coworker_since); if(dur<full) c._fix=dur; c._base=sfTrackedTotal(post.id); ov.coworker_since=JSON.stringify(c); }
     if(!back){
       if(steps.length){ // open steps keep their order and move together so the last one ends at the new due time
         const shift=timeToMins(time)-Math.max(...steps.map(x=>timeToMins(x.to)||0));
@@ -7820,17 +7897,21 @@ function SfResumeModal({post, team, onCancel, onResume, toStageOverride, title})
   };
   const lab={fontSize:12,fontWeight:600,color:"var(--text2)",display:"block",marginBottom:6};
   return ReactDOM.createPortal(<div onClick={onCancel} style={{position:"fixed",inset:0,background:"rgba(0,0,0,.5)",zIndex:9999,display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
-    <div onClick={e=>e.stopPropagation()} style={{width:"min(440px,100%)",background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:20,display:"flex",flexDirection:"column",gap:14}}>
+    <div onClick={e=>e.stopPropagation()} style={{width:"min(460px,100%)",maxHeight:"92vh",overflowY:"auto",background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:20,display:"flex",flexDirection:"column",gap:14}}>
       <div><p style={{fontWeight:800,fontSize:17,margin:0}}>{title||"Resume task"}</p><p style={{fontSize:12.5,color:"var(--text3)",margin:"4px 0 0"}}>It goes back to {STAGE_MAP[toStage]?.label||toStage} with a new slot. The time already worked stays on the timeline.</p></div>
-      <div style={{display:"flex",gap:10}}>
+      <div><label style={lab}>Assign to</label><select value={who} onChange={e=>setWho(e.target.value)} style={inputSt}>
+        <option value="">Choose who…</option>{people.map(m=><option key={m.email} value={m.email}>{m.name}{m.email===h.worker?" (was working on it)":""}{soon[m.email]?` · ${soon[m.email]}`:""}</option>)}</select></div>
+      {back&&<div><label style={lab}>How long is the fix?</label><div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{[...new Set([15,30,60].filter(x=>x<full).concat(full))].map(x=><button key={x} type="button" onClick={()=>setFix(x)} aria-pressed={fix===x} style={{padding:"8px 14px",borderRadius:9,fontSize:13,fontWeight:700,cursor:"pointer",border:`1px solid ${fix===x?"#000":"var(--border2)"}`,background:fix===x?"#000":"var(--surface)",color:fix===x?"#fff":"var(--text)"}}>{x===full?`Full time (${sfHM(x)})`:sfHM(x)}</button>)}</div></div>}
+      {back&&who&&opt&&<div><label style={lab}>When?</label><div style={{display:"flex",flexDirection:"column",gap:6}}>
+        {[["next","Next free time",`${fmtDate(opt.next.date)}, due ${minsToAmPm(timeToMins(opt.next.time))}. Nothing else moves.`],["after","Right after the current task",opt.after?`Today, ${minsToAmPm(opt.after.start)}–${minsToAmPm(opt.after.due)}`:"No room today",!opt.after],["tom","Next working day",`${fmtDate(opt.tom.date)}, due ${minsToAmPm(timeToMins(opt.tom.time))}`],["pick","Pick a time",""]].map(([k,t,d,off])=><button key={k} type="button" disabled={off} onClick={()=>setWhen(k)} aria-pressed={when===k} style={{textAlign:"left",padding:"9px 12px",borderRadius:10,cursor:off?"not-allowed":"pointer",opacity:off?0.5:1,color:"var(--text)",border:`${when===k?2:1}px solid ${when===k?"#000":"var(--border2)"}`,background:"var(--surface)"}}><b style={{fontSize:13.5}}>{t}</b>{d&&<span style={{display:"block",fontSize:12,color:"var(--text2)"}}>{d}</span>}</button>)}</div></div>}
+      {when==="after"&&opt?.after&&<div style={{padding:"10px 12px",borderRadius:10,background:"#FFF3D9",border:"1px solid #FBE0A6",color:"#000"}}><PushMoves plan={opt.after}/>{ask.length>0&&<p style={{fontSize:12.5,marginTop:6}}><b>{ask.map(e=>(team||[]).find(x=>x.email===e)?.name?.split(" ")[0]||"The account manager").join(" and ")} must agree first.</b> Until then it waits in the next free time ({fmtDate(opt.next.date)}, due {minsToAmPm(timeToMins(opt.next.time))}).</p>}</div>}
+      {(!back||when==="pick")&&<div style={{display:"flex",gap:10}}>
         <div style={{flex:1}}><label style={lab}>New due date</label><input type="date" value={date} onChange={e=>setDate(e.target.value)} style={inputSt}/></div>
         <div style={{flex:1}}><label style={lab}>Due time</label><input type="time" value={time} onChange={e=>setTime(e.target.value)} style={inputSt}/></div>
-      </div>
-      <div><label style={lab}>Assign to</label><select value={who} onChange={e=>setWho(e.target.value)} style={inputSt}>
-        <option value="">Choose who…</option>{people.map(m=><option key={m.email} value={m.email}>{m.name}{m.email===h.worker?" (was working on it)":""}</option>)}</select></div>
+      </div>}
       <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
         <Btn variant="secondary" onClick={onCancel}>Cancel</Btn>
-        <Btn onClick={go}>{back||post.stage!=="on_hold"?"Give this slot":"Resume"}</Btn>
+        <Btn onClick={go}>{back||post.stage!=="on_hold"?(ask.length?"Send back and ask":"Give this slot"):"Resume"}</Btn>
       </div>
     </div></div>, document.body);
 }
@@ -7845,10 +7926,8 @@ function SfEditableTitle({post, canEdit, onSave}){
     onKeyDown={e=>{ if(e.key==="Enter"&&!e.shiftKey){ e.preventDefault(); save(); } if(e.key==="Escape"){ setV(post.title||""); setEd(false); } }}
     style={{...st,width:"100%",resize:"none",border:"1px solid var(--border2)",borderRadius:6,background:"var(--surface)",color:"var(--text)",padding:"2px 6px",margin:"0 -6px",outline:"none",overflow:"hidden"}}/>;
 }
-// ── New task card (private preview) ── opened with ?newcard=1 by an admin, kept in that browser only (localStorage sf_new_card: "1" new, "0" old).
-// Same buttons and checks as the old card; only the layout changes. To publish it to everyone: make sfNewCard() return true.
-const sfNewCard = () => { try{ return localStorage.getItem("sf_new_card")==="1"; }catch(_){ return false; } };
-const sfNewCardTester = () => { try{ return localStorage.getItem("sf_new_card")!==null; }catch(_){ return false; } };
+// ── Task card layout ── true = the new card for everyone; false = the old layout (same buttons and checks in both).
+const sfNewCard = () => true;
 // Shows its children in the fixed bar at the bottom of the card, or in place on the old card.
 function NcSlot({on, el, children}){ return on ? (el ? ReactDOM.createPortal(children, el) : null) : children; }
 // Late, worked and the timer button in one row.
@@ -8564,7 +8643,7 @@ function PostDetail({post,project,projects=[],team,comments,onClose,onStageChang
     await onAddComment(post.id, clientComment.trim()||"📎 Attachment", currentUser, clientCommentAttachment, "client");
     setClientComment(""); setClientCommentAttachment(null); setClientSending(false);
   };
-  const [nc,setNc] = useState(sfNewCard), [ncFoot,setNcFoot] = useState(null);
+  const [nc] = useState(sfNewCard), [ncFoot,setNcFoot] = useState(null);
   const internalComments = postComments.filter(c=>c.audience!=="client");
   const clientComments = postComments.filter(c=>c.audience==="client");
   const [activityTab, setActivityTab] = useState("internal"); // "internal" | "client" | "insights" | "mai"
@@ -8665,7 +8744,7 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
     )}>
       <div style={{display:isMobile?"flex":"grid",flexDirection:isMobile?"column":undefined,gridTemplateColumns:isMobile?undefined:"2fr 1fr",gap:20,alignItems:"start"}}>
       <div style={{display:"flex",flexDirection:"column",gap:18}}>
-        {sfNewCardTester()&&<button onClick={()=>{ try{ localStorage.setItem("sf_new_card", nc?"0":"1"); }catch(_){} setNc(!nc); }} title="Only you see the new card" style={{alignSelf:"flex-start",padding:"5px 11px",borderRadius:7,fontSize:12,fontWeight:700,background:"#000",color:"#fff",border:"none"}}>{nc?"New card preview · see the old one":"Old card · see the new one"}</button>}
+
         {resumeOpen&&<SfResumeModal post={post} team={team} onCancel={()=>setResumeOpen(false)} onResume={(ov, toStage)=>{ setResumeOpen(false); onStageChange(post, toStage, ov); onClose(); }}/>}
         {/* Header: title first, then project + platform/type/priority right
             under it, then a details strip for due date / assignee / time —
@@ -9262,6 +9341,7 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
           /></FoldCard>
         )}
 
+        <PushRequests posts={[post]} only={post.id} team={team} currentUser={currentUser}/>
         {/* Waiting for the team leader */}
         {post.leader_review_status==="pending" && (()=>{
           const lead = (team||[]).find(m=>m.email===post.leader_reviewer);
@@ -13710,6 +13790,7 @@ No markdown, no explanation.`;
           {["account_manager","account_executive"].includes(currentUser?.role)&&<MyClientHealthBoard clients={clients} posts={posts} integrations={data.integrations||[]} currentUser={currentUser} team={team} setPage={setPage}/>}
           {!isAdmin&&currentUser?.role!=="account_director"&&<WeekendApprovals/>}
           <LeaderApprovals posts={data.posts} team={team} currentUser={currentUser} onOpen={onOpenPost}/>
+          <PushRequests posts={data.posts} team={team} currentUser={currentUser} onOpen={onOpenPost}/>
           <TeamLeaderInsights data={data} team={team} currentUser={currentUser} onOpen={onOpenPost} setPage={setPage}/>
           {/* A vacation/WFH/personal-leave request used to only ever surface
               via the manager's WhatsApp/email/notification-bell ping and
@@ -47795,6 +47876,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
   return (
     <div style={{display:"flex",flexDirection:"column",gap:20,maxWidth:"100%"}}>
       <LeaderApprovals posts={postsRaw} team={team} currentUser={currentUser} onOpen={onPostClickRaw}/>
+      <PushRequests posts={postsRaw} team={team} currentUser={currentUser} onOpen={onPostClickRaw}/>
       <NobodyWorking posts={postsRaw} team={team} currentUser={currentUser} onOpen={onPostClickRaw}/>
       {nbOn()&&<NbHeaderSlot>
         {canViewOthers&&<select value={combinedView?"__all":viewUser?viewUser.email:""} onChange={e=>{ const v=e.target.value; if(v==="__all"){ setCombinedView(true); } else if(!v){ setCombinedView(false); setViewUser(null); } else { setCombinedView(false); setViewUser(timelineMembers.find(m=>m.email===v)||null); } }}
@@ -47920,7 +48002,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                 <div style={{width:nameColW,flexShrink:0,position:"sticky",left:0,marginLeft:-16,paddingLeft:16,alignSelf:"stretch",zIndex:4,display:"flex",alignItems:"center",gap:8,background:"var(--surface)",zIndex:3}}>
                   <span style={{fontSize:11,color:"var(--text3)",width:12}}>▸</span>
                   <Avatar name={member.name} size={22} role={member.role} photoUrl={member.avatar_url}/>
-                  <p style={{fontSize:12,fontWeight:700,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{member.name}</p>
+                  <p style={{fontSize:12,fontWeight:700,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{member.name}{sfToApprove(postsRaw,member.email).length?` · ${sfToApprove(postsRaw,member.email).length} to approve`:""}</p>
                 </div>
                 <div style={{position:"relative",flex:1,height:10,background:"var(--surface2)",borderRadius:5}}>
                   {lanedSlots.map(slot=>{ const l=Math.max(0,(slot.start_mins-WORKING_START*60)/WORKING_MINS*100), w=Math.max(0.8,(slot.end_mins-slot.start_mins)/WORKING_MINS*100); const pp=posts.find(x=>x.id===slot.post_id); return <div key={`${slot.post_id}-${slot.snapshot?"done":slot.ghost?"ghost":"live"}-${slot.start_mins}`} style={{position:"absolute",left:`${l}%`,width:`${w}%`,top:1,bottom:1,borderRadius:4,background:slot.waiting?"#f97316":slot.overdue?"#ef4444":slot.completed_today?"#22c55e":((pp&&STAGE_MAP[pp.stage]?.color)||"var(--accent)"),opacity:0.85}}/>; })}
@@ -47948,6 +48030,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                       const plan=memberSlots.filter(sl=>!sl.ghost && !sl.waiting).reduce((a,sl)=>a+Math.max(0,sl.end_mins-sl.start_mins),0)/60;
                       const trk=(timeEntries||[]).filter(t=>t.user_email===member.email && String(t.date||"").slice(0,10)===dateStr).reduce((a,t)=>a+(Number(t.total_seconds)||0)+(t.status==="active"&&t.started_at?Math.max(0,(Date.now()-parseSqlUtc(t.started_at).getTime())/1000):0),0)/3600;
                       return <p style={{fontSize:10,fontWeight:700,whiteSpace:"normal",lineHeight:1.3,color:plan>8?"#E11900":"var(--text2)"}} title="Planned = time blocks on the timeline · Tracked = timer time">Planned {plan.toFixed(1)}h{plan>8?" · overbooked":""} · Tracked {trk.toFixed(1)}h</p>; })()}
+                    <ApproveBadge posts={postsRaw} team={team} member={member} onOpen={onPostClickRaw}/>
                     {laneRest.length>0&&<p title={laneRest.map(x=>posts.find(p=>p.id===x.post_id)?.title||"").join("\n")} style={{fontSize:10,fontWeight:800,color:"#c2410c",whiteSpace:"normal",lineHeight:1.3}}>+{laneRest.length} more don't fit{laneRest.every(x=>x.waiting)?" · on hold":""}</p>}
                   </div>
                   <button onClick={(e)=>{e.stopPropagation();toggleRow(member.email);}} title="Stack (collapse) this timeline" style={{marginLeft:"auto",flexShrink:0,width:22,height:22,borderRadius:6,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text3)",cursor:"pointer",fontSize:11,lineHeight:1}}>▾</button>
@@ -48084,7 +48167,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                           setCopiedTask({postId:post.id, durationMins: slot.end_mins-slot.start_mins});
                           setToast(` "${post.title}" copied — right-click a free slot (any day) to move it there`);
                         }:undefined}
-                        data-tone={slot.waiting?"orange":(slot.held||slot.frozen||slot.worked||slot.hist)?"green":(post?.leader_review_status==="pending"&&!slot.ghost)?"amber":(slot.overdue||(!slot.completed_today&&!slot.snapshot&&!slot.held&&post&&postDelayInfo(post,dateStr)))?"red":slot.completed_today?"green":"blue"} className="nb-tlb" style={{...(post?.projected?{opacity:0.55,outline:"2px dashed rgba(255,255,255,0.7)",outlineOffset:-3}:{}),position:"absolute",zIndex:2,left:`${leftPct}%`,width:`${_pastDayStretch?_stretchedPct:widthPct}%`,top:slot.lane*(laneH+3)+3,height:laneH-6,background:slot.waiting?"#f97316":(slot.held||slot.frozen||slot.worked||slot.hist)?"#22c55e":(post?.leader_review_status==="pending"&&!slot.ghost)?"#eab308":(slot.overdue||(!slot.completed_today&&!slot.snapshot&&!slot.held&&post&&postDelayInfo(post,dateStr)))?"#ef4444":slot.completed_today?"#22c55e":(stage?.color||"var(--accent)"),borderRadius:8,backgroundImage:"linear-gradient(180deg, rgba(255,255,255,0.16), rgba(0,0,0,0.08))",boxShadow:(slot.overdue||(!slot.waiting&&!slot.completed_today&&!slot.snapshot&&!slot.held&&post&&postDelayInfo(post,dateStr)))?"0 0 0 1.5px #b91c1c inset, 0 2px 6px rgba(0,0,0,0.2)":"0 2px 6px rgba(0,0,0,0.18)",cursor:post?(canMove?"grab":"pointer"):"default",display:"flex",flexDirection:"column",justifyContent:"center",overflow:"hidden",padding:"0 8px"}}>
+                        data-tone={slot.waiting?"orange":(slot.held||slot.frozen||slot.worked||slot.hist||slot.sent)?"green":(post?.leader_review_status==="pending"&&!slot.ghost)?"amber":(slot.overdue||(!slot.completed_today&&!slot.snapshot&&!slot.held&&post&&postDelayInfo(post,dateStr)))?"red":slot.completed_today?"green":"blue"} className="nb-tlb" style={{...(post?.projected?{opacity:0.55,outline:"2px dashed rgba(255,255,255,0.7)",outlineOffset:-3}:{}),position:"absolute",zIndex:2,left:`${leftPct}%`,width:`${_pastDayStretch?_stretchedPct:widthPct}%`,top:slot.lane*(laneH+3)+3,height:laneH-6,background:slot.waiting?"#f97316":(slot.held||slot.frozen||slot.worked||slot.hist||slot.sent)?"#22c55e":(post?.leader_review_status==="pending"&&!slot.ghost)?"#eab308":(slot.overdue||(!slot.completed_today&&!slot.snapshot&&!slot.held&&post&&postDelayInfo(post,dateStr)))?"#ef4444":slot.completed_today?"#22c55e":(stage?.color||"var(--accent)"),borderRadius:8,backgroundImage:"linear-gradient(180deg, rgba(255,255,255,0.16), rgba(0,0,0,0.08))",boxShadow:(slot.overdue||(!slot.waiting&&!slot.completed_today&&!slot.snapshot&&!slot.held&&post&&postDelayInfo(post,dateStr)))?"0 0 0 1.5px #b91c1c inset, 0 2px 6px rgba(0,0,0,0.2)":"0 2px 6px rgba(0,0,0,0.18)",cursor:post?(canMove?"grab":"pointer"):"default",display:"flex",flexDirection:"column",justifyContent:"center",overflow:"hidden",padding:"0 8px"}}>
                         <div style={{display:"flex",alignItems:"center",gap:6,minWidth:0}}>
                           {post&&<TaskThumb post={post} team={team} size={34}/>}
                           <div style={{display:"flex",flexDirection:"column",minWidth:0,flex:1,lineHeight:1.2,gap:2}}>
@@ -61867,15 +61950,41 @@ Return ONLY valid JSON (no markdown, no explanation):
     try { ["task","page","app"].forEach(k=>q.delete(k)); const rest=q.toString(); history.replaceState(null,"",window.location.pathname+(rest?"?"+rest:"")+window.location.hash); } catch(e) {}
   },[currentUser, loading, data.posts]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Private preview of the new task card: an admin opens /?newcard=1 (or =0 to leave the preview). Stored in this browser only.
-  useEffect(()=>{ if(currentUser?.role!=="admin") return; try{ const q=new URLSearchParams(window.location.search), v=q.get("newcard"); if(v===null) return;
-      if(v==="0") localStorage.removeItem("sf_new_card"); else localStorage.setItem("sf_new_card","1");
-      q.delete("newcard"); const r=q.toString(); history.replaceState(null,"",window.location.pathname+(r?"?"+r:"")+window.location.hash);
-      setToast(v==="0"?" New task card preview is off":" New task card is on — only in this browser"); }catch(_){} },[currentUser?.role]);
   // Admin / account team: a task was pushed to Review / Design Review before the
   // work was actually finished. Put it straight back where it was, as if it was
   // never pushed: same owner, same due date/time/duration, no "done" credit for
   // that push, no revision/rejection counted, nobody notified.
+  const pushNote = (to, title, message, id) => { if(to && to!==currentUser?.email) ce("Notification",[{recipient_email:to, title, message, type:"info", is_read:false, link_type:"post", link_id:id}]).catch(()=>{}); };
+  // Tasks moved later to make room for a fix: new due times (so no delay for the designer), and their account managers are told.
+  const applyMoves = (moves, who, forTitle) => {
+    if(!moves.length) return; const name=(data.team||[]).find(m=>m.email===who)?.name||"the designer";
+    setData(d=>({...d, posts:d.posts.map(p=>{ const m=moves.find(x=>x.id===p.id); return m?{...p,due_date:m.due_date,due_time:m.due_time}:p; })}));
+    moves.forEach(m=>{ ue("Post", m.id, {due_date:m.due_date, due_time:m.due_time}).catch(()=>{}); pushNote(m.am, "Task moved later", `"${m.title}" is now due ${m.day?`${m.day} `:""}${m.now} (was ${m.was}), to make room for a fix on "${forTitle}".`, m.id); });
+    pushNote(who, "Your timeline changed", `Fix "${forTitle}" right after your current task. ${moves.length} task${moves.length===1?"":"s"} moved later, with new due times.`, moves[0].id);
+    logActivity("Tasks moved for a fix","tasks",`${moves.length} task(s) of ${name} moved later for "${forTitle}"`,"success","",currentUser?.email);
+  };
+  const afterSendBack = (post, ov, {moves=[], ask=[]}) => {
+    applyMoves(moves, ov.assigned_to, post.title); const who=(data.team||[]).find(m=>m.email===ov.assigned_to)?.name||"the designer";
+    ask.forEach(e=>pushNote(e, "Can your task move later?", `${currentUser?.name||"The team leader"} asks to fix "${post.title}" right after ${who}'s current task. One or more of your tasks would move later. Open it to agree or keep the plan.`, post.id));
+    if(ask.length) setToast(" Sent back. The account manager was asked about moving it earlier.");
+  };
+  // Account manager's answer. The plan is worked out again now, because time has passed since it was asked.
+  const decidePush = async (postId, ok) => {
+    const post=(data.posts||[]).find(p=>p.id===postId), cs=sfCs(post), r=cs._push; if(!post||!r) return;
+    const boss=["admin","account_director"].includes(currentUser?.role); if(!boss && !(r.need||[]).includes(currentUser?.email)) return;
+    const save=async(patch)=>{ setData(d=>({...d, posts:d.posts.map(p=>p.id===postId?{...p,...patch}:p)})); setSelectedPost(sp=>sp&&sp.id===postId?{...sp,...patch}:sp); await ue("Post", postId, patch); };
+    const who=post.stage==="design"?(post.design_assigned_to||post.assigned_to):(post.content_assigned_to||post.assigned_to), drop=()=>{ const c={...cs}; delete c._push; return JSON.stringify(c); };
+    if(!ok){ await save({coworker_since:drop()}); pushNote(r.by, "The plan stays as it is", `${currentUser?.name} kept the other tasks in place. "${post.title}" stays in its slot.`, postId); setToast(" The plan stays as it is"); return; }
+    if((data.timeEntries||[]).some(t=>t.post_id===postId&&t.status==="active")){ await save({coworker_since:drop()}); setToast(" The fix has already started, so nothing had to move"); return; }
+    const plan=sfPushPlan(who, postId, Number(r.dur)||30); if(!plan){ alert("There is no room for it today any more. It stays in its slot."); return; }
+    const agreed={...(r.ok||{}),[currentUser.email]:true}, need=sfPushAsk(plan, currentUser, agreed);
+    if(need.length){ await save({coworker_since:JSON.stringify({...cs,_push:{...r,ok:agreed,need}})}); need.filter(e=>!(r.need||[]).includes(e)).forEach(e=>pushNote(e, "Can your task move later?", `A fix on "${post.title}" would move one of your tasks later. Open it to agree or keep the plan.`, postId)); setToast(` Thanks. Waiting for ${need.map(e=>(data.team||[]).find(m=>m.email===e)?.name?.split(" ")[0]||e).join(", ")} too`); return; }
+    const due=minsToHHMM(plan.due), today=sfLocalDay();
+    if(String(post.due_date||"").slice(0,10)===today && post.due_time && timeToMins(post.due_time)<=plan.due){ await save({coworker_since:drop()}); setToast(" It already starts at that time or sooner, so nothing had to move"); return; }
+    await save({coworker_since:drop(), due_date:today, due_time:due}); applyMoves(plan.moves, who, post.title);
+    pushNote(r.by, "Agreed: the fix goes next", `${currentUser?.name} agreed. "${post.title}" is due ${minsToAmPm(plan.due)}.`, postId); setToast(" Done. The fix goes right after the current task");
+  };
+  window.__sfDecidePush = decidePush;
   const leaderDecide = async (post, approve, note="", ov=null) => {
     if(post.leader_review_status!=="pending") return;
     // Not approved: the submitted block stays green, and the person chosen gets a new slot.
@@ -62558,6 +62667,7 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       if(row) ue("TaskLog",row.id,{opened_at:new Date().toISOString()}).catch(()=>{}); }).catch(()=>{});
   },[selectedPost?.id]);
   const handleEditPost = (updatedPost0) => { let updatedPost = updatedPost0;
+    { const b=data.posts.find(p=>p.id===updatedPost.id), c=sfCs(updatedPost); if(b && c._fix && Number(b.estimated_minutes||0)!==Number(updatedPost.estimated_minutes||0)){ delete c._fix; updatedPost={...updatedPost, coworker_since:JSON.stringify(c)}; } }
     // Held to make room for a coworker or a step: same record as the Hold button, and its running timers stop.
     { const b=data.posts.find(p=>p.id===updatedPost.id);
       if(b && updatedPost.stage==="on_hold" && b.stage!=="on_hold") {
@@ -64300,7 +64410,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
     {reconInteg&&<IntegrationWizard open reconnect existingIntegration={reconInteg} currentUser={currentUser} clients={data.clients||[]}
       onClose={()=>setReconInteg(null)}
       onSave={async(d)=>{ await updateIntegration({...reconInteg, ...d, status:"active"}); setReconInteg(null); setToast(" Reconnected"); }}/>}
-    {backPick&&<SfResumeModal post={backPick.post} team={data.team} toStageOverride={backPick.newStage} title={backPick.leader!==undefined?"Send back — new slot":`${backPick.back===false?"Move":"Send back"} to ${STAGE_MAP[backPick.newStage]?.label||backPick.newStage}`} onCancel={()=>setBackPick(null)} onResume={(ov,toStage)=>{ const bp=backPick; setBackPick(null); bp.leader!==undefined?leaderDecide(bp.post, false, bp.leader, ov):handleStageChange(bp.post, toStage, ov); }}/>}
+    {backPick&&<SfResumeModal post={backPick.post} team={data.team} toStageOverride={backPick.newStage} title={backPick.leader!==undefined?"Send back — new slot":`${backPick.back===false?"Move":"Send back"} to ${STAGE_MAP[backPick.newStage]?.label||backPick.newStage}`} currentUser={currentUser} leader={backPick.leader!==undefined} onCancel={()=>setBackPick(null)} onResume={async(ov,toStage,push)=>{ const bp=backPick; setBackPick(null); await (bp.leader!==undefined?leaderDecide(bp.post, false, bp.leader, ov):handleStageChange(bp.post, toStage, ov)); if(push) afterSendBack(bp.post, ov, push); }}/>}
 
     {/* AI Chatbot — global floating bubble; hidden on home page where the full Pro workspace already shows */}
     {!isMobile && page!=="home" && !sidebarOpen && !nbOn() && <Chatbot

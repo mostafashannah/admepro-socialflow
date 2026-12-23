@@ -95,7 +95,7 @@ foreach ($todayPosts->fetchAll(PDO::FETCH_ASSOC) as $p) {
     // queue order: overdue → due today (by time) → no due time (by priority)
     $p['_rank'] = [$overdue ? 0 : ($due !== null ? 1 : 2), $overdue ? 0 : ($due ?? 0), -($prio[$p['priority']] ?? 1)];
     $p['_due'] = $due ?? $AUTO_END;
-    $p['_est'] = (int)$p['estimated_minutes'] > 0 ? (int)$p['estimated_minutes'] : 60;
+    $p['_est'] = (int)($cs0['_fix'] ?? 0) ?: ((int)$p['estimated_minutes'] > 0 ? (int)$p['estimated_minutes'] : 60);   // _fix: length of a sent-back round
     $p['_member'] = $m;
     $byOwner[strtolower($m['email'])][] = $p;
     $ownerOf[$p['id']] = strtolower($m['email']);
@@ -272,4 +272,38 @@ try {
         }
     }
 } catch (Throwable $e) { error_log('[auto-timer-cron] alerts: ' . $e->getMessage()); $dbg('alerts error: ' . $e->getMessage()); }
+// 4) Team-leader approvals waiting too long: after 1 working hour the leader is reminded, after 2 the account manager is told (in the app, once each).
+//    Only working time counts (timeline day start to the end of the office day, no weekend / holiday).
+try {
+    if (!$__companyOff && $nowMins >= $WORK_START && $nowMins < $AUTO_END) {
+        $tz = new DateTimeZone('Africa/Cairo'); $weekend = array_map(fn($d) => (int)$d % 7, (array)($__rules['weekendDays'] ?? [5, 6]));
+        $hol = array_map(fn($h) => is_array($h) ? ($h['date'] ?? '') : $h, $__rules['holidays'] ?? []);
+        $worked = function (string $utc) use ($now, $tz, $WORK_START, $AUTO_END, $weekend, $hol): int {
+            $a = new DateTime($utc, new DateTimeZone('UTC')); $a->setTimezone($tz); $mins = 0; $day = (clone $a)->setTime(0, 0);
+            for ($i = 0; $i < 60 && $day <= $now; $i++, $day->modify('+1 day')) {
+                if (in_array((int)$day->format('w'), $weekend, true) || in_array($day->format('Y-m-d'), $hol, true)) continue;
+                $from = $day->format('Y-m-d') === $a->format('Y-m-d') ? (int)$a->format('H') * 60 + (int)$a->format('i') : 0;
+                $to = $day->format('Y-m-d') === $now->format('Y-m-d') ? (int)$now->format('H') * 60 + (int)$now->format('i') : 1440;
+                $mins += max(0, min($to, $AUTO_END) - max($from, $WORK_START));
+            }
+            return $mins;
+        };
+        $names = []; $roles = []; $ids = [];
+        foreach ($pdo->query("SELECT id, email, name, role FROM team_members WHERE status = 'active'")->fetchAll(PDO::FETCH_ASSOC) as $m) { $names[$m['email']] = $m['name']; $roles[$m['email']] = $m['role']; $ids[$m['id']] = $m['email']; }
+        $mark = $pdo->prepare("INSERT IGNORE INTO task_alert_log (id, post_id, user_email, kind, alert_date) VALUES (UUID(), ?, ?, ?, ?)");
+        $note = $pdo->prepare("INSERT INTO notifications (id, recipient_email, title, message, type, is_read, link_type, link_id) VALUES (UUID(), ?, ?, ?, 'info', 0, 'post', ?)");
+        foreach ($pdo->query("SELECT id, title, client_id, created_by_email, leader_reviewer, leader_review_at FROM posts WHERE leader_review_status = 'pending' AND leader_reviewer <> '' AND leader_review_at IS NOT NULL AND stage IN ('design','content_creation')")->fetchAll(PDO::FETCH_ASSOC) as $p) {
+            $at = substr(str_replace('T', ' ', rtrim((string)$p['leader_review_at'], 'Z')), 0, 19); $w = $worked($at); if ($w < 60 || !isset($names[$p['leader_reviewer']])) continue;
+            $sentDay = substr($at, 0, 10); $tag = substr(md5($at), 0, 6);   // one reminder per time it was sent
+            $mark->execute([$p['id'], $p['leader_reviewer'], 'lead1' . $tag, $sentDay]);
+            if ($mark->rowCount()) $note->execute([$p['leader_reviewer'], 'Waiting for your approval', '"' . $p['title'] . '" has been waiting for ' . intdiv($w, 60) . 'h ' . ($w % 60) . 'm.', $p['id']]);
+            if ($w < 120) continue;
+            $acct = ['account_manager', 'account_director', 'account_executive']; $am = in_array($roles[$p['created_by_email'] ?? ''] ?? '', $acct, true) ? $p['created_by_email'] : null;
+            if (!$am && $p['client_id']) { $q = $pdo->prepare('SELECT account_manager_id FROM clients WHERE id = ?'); $q->execute([$p['client_id']]); $v = (string)$q->fetchColumn(); $l = json_decode($v, true); foreach (is_array($l) ? $l : [$v] as $x) if (isset($ids[$x])) { $am = $ids[$x]; break; } }
+            if (!$am) continue;
+            $mark->execute([$p['id'], $am, 'lead2' . $tag, $sentDay]);
+            if ($mark->rowCount()) $note->execute([$am, 'Approval is taking long', '"' . $p['title'] . '" has been waiting for ' . $names[$p['leader_reviewer']] . '\'s approval for ' . intdiv($w, 60) . 'h ' . ($w % 60) . 'm.', $p['id']]);
+        }
+    }
+} catch (Throwable $e) { error_log('[auto-timer-cron] approvals: ' . $e->getMessage()); $dbg('approvals error: ' . $e->getMessage()); }
 echo json_encode(['started' => $started, 'paused' => $paused, 'alerts' => $sentAlerts, 'at' => $now->format('H:i')]) . "\n";

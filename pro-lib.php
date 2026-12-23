@@ -2105,7 +2105,7 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
         $ownedStage = proOwnedStage((string)$member['role']);
 
         $sql = "SELECT id, title, stage, post_type, priority, client_name,
-                       due_date, due_time, scheduled_date, scheduled_time, estimated_minutes, is_routine
+                       due_date, due_time, scheduled_date, scheduled_time, estimated_minutes, is_routine, coworker_since
                 FROM posts
                 WHERE (assigned_to = :e1 OR content_assigned_to = :e2 OR design_assigned_to = :e3
                        OR JSON_CONTAINS(COALESCE(assigned_to_extra, '[]'), JSON_QUOTE(:e4)))
@@ -2129,7 +2129,8 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
         $fmt = fn($m) => sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
         $blocks = [];
         foreach ($tasks as &$t) {
-            $dur = (int)($t['estimated_minutes'] ?? 0) > 0 ? (int)$t['estimated_minutes'] : 60;
+            $fix = (int)((json_decode((string)($t['coworker_since'] ?? ''), true) ?: [])['_fix'] ?? 0); unset($t['coworker_since']);   // length of a sent-back round
+            $dur = $fix > 0 ? $fix : ((int)($t['estimated_minutes'] ?? 0) > 0 ? (int)$t['estimated_minutes'] : 60);
             $t['duration_minutes'] = $dur;
             if (!empty($t['due_time']) && preg_match('/^(\d{1,2}):(\d{2})/', $t['due_time'], $mm)) {
                 $end = min($WE, max($WS + $dur, (int)$mm[1] * 60 + (int)$mm[2]));
