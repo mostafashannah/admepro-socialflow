@@ -48,6 +48,43 @@ function ar_log(PDO $pdo, array $m, string $type, float $amount, string $reason,
 function ar_hm(float $hours): string { $min = max(0, (int)round($hours * 60)); $h = intdiv($min, 60); $mm = $min % 60;
     if ($h === 0) return $mm . 'm'; return $h . 'h' . ($mm ? sprintf(' %02dm', $mm) : ''); }
 
+// ── Vacation credit runs by calendar year (1 January – 31 December) ──
+// On 1 January everyone's used days go back to 0 (monthly-leave-reset-cron.php). The closing number of the old year is kept as a
+// 'vacation_year_close' event: December's payroll and late December charges (the sheet is uploaded in January) still belong to it.
+function ar_vac_close(PDO $pdo, string $mid, string $year): ?array {
+    $q = $pdo->prepare("SELECT id, amount FROM leave_credit_events WHERE team_member_id = ? AND credit_type = 'vacation_year_close' AND month_key = ? LIMIT 1"); $q->execute([$mid, $year . '-12']);
+    return $q->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+/** Used vacation days of the year $date is in. */
+function ar_vac_used(PDO $pdo, array $m, string $date): float {
+    $c = substr($date, 0, 4) < date('Y') ? ar_vac_close($pdo, (string)$m['id'], substr($date, 0, 4)) : null;
+    return $c ? (float)$c['amount'] : (float)($m['vacation_days_used'] ?? 0);
+}
+/** Adds (or with a minus gives back) used vacation days, in the year the day belongs to. */
+function ar_vac_add(PDO $pdo, string $mid, float $days, string $date): void {
+    $c = substr($date, 0, 4) < date('Y') ? ar_vac_close($pdo, $mid, substr($date, 0, 4)) : null;
+    if ($c) $pdo->prepare("UPDATE leave_credit_events SET amount = amount + ? WHERE id = ?")->execute([$days, $c['id']]);
+    else $pdo->prepare("UPDATE team_members SET vacation_days_used = COALESCE(vacation_days_used,0) + ? WHERE id = ?")->execute([$days, $mid]);
+}
+/** Starts the new vacation year for everybody still working here. Safe to run again: each person is renewed once a year. Returns how many were renewed. */
+function ar_vac_renew(PDO $pdo, int $newYear): int {
+    $jan1 = $newYear . '-01-01'; $n = 0;
+    foreach ($pdo->query("SELECT id, vacation_days_used, COALESCE(start_date, DATE(created_at)) AS st FROM team_members WHERE status IS NULL OR status <> 'inactive'")->fetchAll(PDO::FETCH_ASSOC) as $m) {
+        if (($m['st'] ?? '') >= $jan1 || ar_vac_close($pdo, (string)$m['id'], (string)($newYear - 1))) continue;
+        // Vacation already approved for the new year was counted when it was approved: it moves to the new year.
+        $ahead = 0.0; $q = $pdo->prepare("SELECT start_date, COALESCE(end_date, start_date) AS e FROM leave_requests WHERE team_member_id = ? AND type = 'vacation' AND status = 'approved' AND COALESCE(end_date, start_date) >= ?"); $q->execute([$m['id'], $jan1]);
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $ahead += (int)round((strtotime(substr($r['e'], 0, 10)) - strtotime(max($jan1, substr($r['start_date'], 0, 10)))) / 86400) + 1;
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare("INSERT INTO leave_credit_events (id, team_member_id, credit_type, amount, month_key, work_date, reason) VALUES (UUID(), ?, 'vacation_year_close', ?, ?, ?, 'year_renewal')")
+                ->execute([$m['id'], (float)$m['vacation_days_used'] - $ahead, ($newYear - 1) . '-12', ($newYear - 1) . '-12-31']);
+            $pdo->prepare("UPDATE team_members SET vacation_days_used = ? WHERE id = ?")->execute([$ahead, $m['id']]);
+            $pdo->commit(); $n++;
+        } catch (Throwable $e) { $pdo->rollBack(); error_log('[vacation-year] ' . $m['id'] . ': ' . $e->getMessage()); }
+    }
+    return $n;
+}
+
 // Balances for the popup.
 function ar_balances(PDO $pdo, array $m): array {
     $m = ar_member($pdo, $m['id']);
@@ -74,11 +111,11 @@ function ar_charge(PDO $pdo, array $m, ?float $plHours, float $vacHours, string 
     }
     $probation = ar_on_probation($m, $date);
     if (!$probation) {
-        $vacLeft = (float)($m['vacation_days_total'] ?? 30) - (float)($m['vacation_days_used'] ?? 0);
+        $vacLeft = (float)($m['vacation_days_total'] ?? 30) - ar_vac_used($pdo, $m, $date);
         $vacLeftH = max(0, $vacLeft * 8);
         $fromVac = min($vacHours, $vacLeftH);
         if ($fromVac > 0) {
-            $pdo->prepare("UPDATE team_members SET vacation_days_used = COALESCE(vacation_days_used,0) + ? WHERE id = ?")->execute([$fromVac / 8, $m['id']]);
+            ar_vac_add($pdo, $m['id'], $fromVac / 8, $date);
             ar_log($pdo, $m, 'vacation_days', $fromVac / 8, $reason, $date);
         }
         $rest = $vacHours - $fromVac;
@@ -100,7 +137,7 @@ function ar_salary_charge(PDO $pdo, array $m, float $hours, string $reason, stri
 
 // Extra time → added to Vacation credit (8 h = 1 day).
 function ar_credit_extra(PDO $pdo, array $m, float $hours, string $date): array {
-    $pdo->prepare("UPDATE team_members SET vacation_days_used = COALESCE(vacation_days_used,0) - ? WHERE id = ?")->execute([$hours / 8, $m['id']]);
+    ar_vac_add($pdo, $m['id'], -$hours / 8, $date);
     ar_log($pdo, $m, 'vacation_days', -$hours / 8, 'extra_time', $date);
     $b = ar_balances($pdo, $m);
     return ['hours' => $hours, 'text' => ar_hm($hours) . ' extra added to your Vacation credit (+' . round($hours / 8, 2) . ' day). New balance: ' . $b['vac_left'] . ' days'];
@@ -142,7 +179,7 @@ function ar_checkout(PDO $pdo, array $m, string $checkIn, string $checkOut, stri
         return ['message' => 'You are checking out ' . ar_hm($short / 60) . ' early. ' . $r['text'] . '.'] + $r;
     }
     $extra = $worked - 480;
-    if ($extra >= 60) {
+    if ($extra >= 15) {   // counted from 15 minutes over the 8 hours (was one hour)
         $r = ar_credit_extra($pdo, $m, $extra / 60, $date);
         return ['message' => 'You worked ' . ar_hm($worked / 60) . ' today: ' . $r['text'] . '.'] + $r;
     }

@@ -201,7 +201,8 @@ foreach ($members as $m) {
     // accruing it in the first place, see attendance-import.php, but this
     // is the payroll-side backstop).
     $isFreelance = ($m['employment_type'] ?? '') === 'freelance' || !empty($m['attendance_policy_exempt']);
-    $used = $isFreelance ? 0 : floatval($m['vacation_days_used'] ?? 0);
+    require_once __DIR__ . '/attendance-rules-lib.php';
+    $used = $isFreelance ? 0 : ar_vac_used($pdo, ['id' => $m['id'], 'vacation_days_used' => $m['vacation_days_used'] ?? 0], $lastMonth . '-01');   // vacation runs by calendar year: December uses the closed year
     $total = floatval($m['vacation_days_total'] ?? 30);
     $overage = $isFreelance ? 0 : max(0, $used - $total);
     // Owners/admins are not on the vacation-deduction policy.
@@ -209,8 +210,8 @@ foreach ($members as $m) {
     // Only charge overage not already charged in earlier (approved/pending) payroll rows —
     // vacation_days_used is a running total, so without this the same days repeat every month.
     if ($overage > 0) {
-        $prev = $pdo->prepare("SELECT COALESCE(SUM(vacation_overage_days),0) FROM payroll_runs WHERE team_member_id = ? AND status IN ('approved','pending') AND salary_month < ?");
-        $prev->execute([$m['id'], $lastMonth]);
+        $prev = $pdo->prepare("SELECT COALESCE(SUM(vacation_overage_days),0) FROM payroll_runs WHERE team_member_id = ? AND status IN ('approved','pending') AND salary_month < ? AND salary_month >= ?");
+        $prev->execute([$m['id'], $lastMonth, substr($lastMonth, 0, 4) . '-01']);
         $overage = max(0, $overage - floatval($prev->fetchColumn()));
     }
     $deduction = round($overage * ($fullSalary / $dayRate), 2);

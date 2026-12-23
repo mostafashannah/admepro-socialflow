@@ -136,14 +136,15 @@ foreach ($rows as $r) {
     $newBase = proratedMonthlySalary($fullSalary, $events, $year, $month, $startDay, $endDay, $daysInMonth, $probationEndDate, $probationSalary, $ext);
 
     $isFreelance = ($r['employment_type'] ?? '') === 'freelance' || !empty($r['attendance_policy_exempt']);
-    $used = $isFreelance ? 0 : floatval($r['vacation_days_used'] ?? 0);
+    require_once __DIR__ . '/attendance-rules-lib.php';
+    $used = $isFreelance ? 0 : ar_vac_used($pdo, ['id' => $r['team_member_id'], 'vacation_days_used' => $r['vacation_days_used'] ?? 0], $r['salary_month'] . '-01');   // vacation runs by calendar year: December uses the closed year
     $total = floatval($r['vacation_days_total'] ?? 30);
     $overage = $isFreelance ? 0 : max(0, $used - $total);
     if (strtolower((string)($r['role'] ?? '')) === 'admin') $overage = 0; // owners/admins exempt
     if (($r['overage_status'] ?? '') === 'postponed') $overage = 0; // postponed to next month
     if ($overage > 0) { // don't re-charge overage already charged in earlier approved/pending rows
-        $prev = $pdo->prepare("SELECT COALESCE(SUM(vacation_overage_days),0) FROM payroll_runs WHERE team_member_id = ? AND status IN ('approved','pending') AND salary_month < ?");
-        $prev->execute([$r['team_member_id'], $r['salary_month']]);
+        $prev = $pdo->prepare("SELECT COALESCE(SUM(vacation_overage_days),0) FROM payroll_runs WHERE team_member_id = ? AND status IN ('approved','pending') AND salary_month < ? AND salary_month >= ?");
+        $prev->execute([$r['team_member_id'], $r['salary_month'], substr($r['salary_month'], 0, 4) . '-01']);
         $overage = max(0, $overage - floatval($prev->fetchColumn()));
     }
     $deduction = round($overage * ($fullSalary / $dayRate), 2);

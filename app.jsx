@@ -23126,7 +23126,7 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
   onInviteUser, onCancelInvitation, onApproveRequest, onRejectRequest,
   onAddClientUser, onUpdateClientUser, onDeleteClientUser, onResendInvitation, onGenerateClientActivationLink, onActivateInvitation,
   rolePerms, onUpdateTeamMember, onRemoveMember, onToggleRolePermission, onAddExpense, leaveRequests, onDecideLeaveRequest, attendanceRecords, onUpdateAttendance, onBackfillApprovedVacation, onRefundStaleAbsencePenalty,
-  posts, onImpersonate, appSettings, brandingAssets, onSaveSettings, expenses, onDeclareCompanyDayOff, invoices, payments, subscriptionPayments, activityLogs=[], perfLogs=[], maiReportSessions=[], leaveCreditEvents=[], payrollRuns=[], onDecidePayrollRun}) {
+  posts, onImpersonate, appSettings, brandingAssets, onSaveSettings, expenses, onDeclareCompanyDayOff, invoices, payments, subscriptionPayments, activityLogs=[], perfLogs=[], maiReportSessions=[], leaveCreditEvents=[], payrollRuns=[], onDecidePayrollRun, onAttendanceRecord}) {
   const [tab, setTab] = usePersistentState("sf_tab_users","team");
   const {isMobile:umMobile} = useResponsive();   // phone-only layout tweaks below; desktop is unchanged
   const [memberStatusFilter, setMemberStatusFilter] = useState("active");
@@ -23362,7 +23362,7 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
       )}
 
       {tab==="leave"&&(
-        <LeaveRequestsTab requests={leaveRequests||[]} canDecide={canApproveLeave} onDecide={onDecideLeaveRequest}/>
+        <LeaveRequestsTab requests={leaveRequests||[]} canDecide={canApproveLeave} onDecide={onDecideLeaveRequest} isAdmin={currentUser?.role==="admin"} onRecord={onAttendanceRecord}/>
       )}
 
       {tab==="roles"&&canManageRoles&&(
@@ -23573,6 +23573,13 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
 // numerically earlier than check_in's.
 // "2h / 4h" normally; once a prize adds hours the stored "used" goes negative, so say it plainly: "0h / 4h + 4h bonus".
 const fmtPersonalLeave = (used, total) => { const u = Number(used||0), t = Number(total??4); return u < 0 ? `0h / ${t}h + ${-u}h bonus` : `${u}h / ${t}h`; };
+// Someone who joined during this year earns their days evenly over the months left in it: 15 days from July = 2.5 a month. null = here since before this year.
+function sfVacationEarned(member) {
+  const sd = String(member?.start_date||member?.created_date||member?.created_at||"").slice(0,10), now = new Date();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(sd) || Number(sd.slice(0,4))!==now.getFullYear()) return null;
+  const m0 = Number(sd.slice(5,7)), total = Number(member.vacation_days_total??21), per = total/(13-m0), months = Math.max(0, now.getMonth()+1-m0+1);
+  return {perMonth:+per.toFixed(2), earned:+Math.min(total,per*months).toFixed(2), from:new Date(2000,m0-1,1).toLocaleDateString("en-US",{month:"long"})};
+}
 function workedHoursFor(checkIn, checkOut) {
   if(!checkIn || !checkOut) return null;
   const toMin = (t) => { const [h,m] = t.split(":").map(Number); return h*60+(m||0); };
@@ -24652,7 +24659,7 @@ function PwResetBox({member, onClose, entity="TeamMember"}) {
   );
 }
 
-function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, attendanceRecords, onUpdateAttendance, onBackfillApprovedVacation, onRefundStaleAbsencePenalty, expenses, invoices, payments, subscriptionPayments, canEdit, canEditSalary, onBack, onEdit, onDelete, onSelectMember, currentUser, onImpersonate, onUpdateTeamMember, onAddExpense, appSettings, brandingAssets, perfLogs=[], maiReportSessions=[], leaveCreditEvents=[], payrollRuns=[], onDecidePayrollRun}) {
+function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, attendanceRecords, onUpdateAttendance, onBackfillApprovedVacation, onRefundStaleAbsencePenalty, expenses, invoices, payments, subscriptionPayments, canEdit, canEditSalary, onBack, onEdit, onDelete, onSelectMember, currentUser, onImpersonate, onUpdateTeamMember, onAddExpense, appSettings, brandingAssets, perfLogs=[], maiReportSessions=[], leaveCreditEvents=[], payrollRuns=[], onDecidePayrollRun, onAttendanceRecord}) {
   const [editingAttendanceId,setEditingAttendanceId] = useState(null);
   const [attendanceEditDraft,setAttendanceEditDraft] = useState({});
   const startEditAttendance = (a) => { setEditingAttendanceId(a.id); setAttendanceEditDraft({status:a.status||"present", check_in:a.check_in||"", check_out:a.check_out||""}); };
@@ -24958,6 +24965,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
     acc[mk][e.credit_type] = (acc[mk][e.credit_type]||0) + Number(e.amount||0);
     return acc;
   }, {});
+  const [dayInfo] = useAttendanceDays(member.id);
   const allMyAttendance = (attendanceRecords||[]).filter(a=>a.team_member_id===member.id || a.member_name===member.name).sort((a,b)=>new Date(b.work_date)-new Date(a.work_date));
   const overtime = calcExtraHours(allMyAttendance);
   // Mirror of calcExtraHours above, but for the shortfall on a day someone
@@ -25577,8 +25585,6 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
                   </div>
                   {g.rows.map((a,i)=>{
                     const worked = workedHoursFor(a.check_in, a.check_out);
-                    const extra = worked!=null ? Math.max(0, worked-9) : 0;
-                    const shortfall = (a.status==="present" && worked!=null) ? shortfallHoursFor(worked) : 0;
                     const isDayOff = a.status==="weekend" || a.status==="holiday";
                     const isEditingThis = editingAttendanceId===a.id;
                     if(isEditingThis) return (
@@ -25606,8 +25612,10 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
                       <div key={a.id} style={{padding:"10px 18px",borderBottom:i<g.rows.length-1?"1px solid var(--border)":"none",display:"flex",alignItems:"center",gap:12,opacity:isDayOff?0.6:1}}>
                         <span style={{fontSize:13,flex:1}}>{a.work_date?new Date(a.work_date).toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"}):""}</span>
                         {a.check_in&&<span style={{fontSize:12,color:"var(--text3)"}}>{a.check_in}{a.check_out?` – ${a.check_out}`:""}{worked!=null?` (${worked.toFixed(1)}h)`:""}</span>}
-                        {extra>0&&<span style={{fontSize:11,fontWeight:700,color:"#f59e0b"}}>+{extra.toFixed(1)}h</span>}
-                        {shortfall>0&&<span style={{fontSize:11,fontWeight:700,color:"#ef4444"}}>-{shortfall.toFixed(1)}h</span>}
+                        {(()=>{ const day=dayInfo.days?.[String(a.work_date).slice(0,10)], cost=sfDayCost(day), ex=day?.extra||0, sx=ex||a._synthetic?0:sfSheetExtra(a); return <>
+                          {ex>0?<span style={{fontSize:11,fontWeight:700,color:"#10b981"}}>Extra + {sfHm(ex)}</span>:sx>0&&<span title="Worked over 8 hours, but not added to the vacation credit" style={{fontSize:11,color:"var(--text3)"}}>Extra {sfHm(sx)} (not credited)</span>}
+                          {cost&&<span style={{fontSize:11,fontWeight:700,color:"#ef4444"}}>Deducted − {cost}</span>}
+                        </>; })()}
                         <span style={{textTransform:a.status==="wfh"?"uppercase":"capitalize",fontSize:11,fontWeight:600,padding:"3px 10px",borderRadius:6,background:isDayOff?"var(--accentbg)":(a.status==="absent"?"#ef444422":"var(--surface2)"),color:isDayOff?"var(--accent)":(a.status==="absent"?"#ef4444":"var(--text2)")}}>{a.status==="absent"?"Absent (No Request)":a.status}</span>
                         {canEdit&&onUpdateAttendance&&<button onClick={()=>startEditAttendance(a)} title="Edit time/status" style={{fontSize:11,fontWeight:600,color:"var(--text3)",padding:"3px 6px",borderRadius:6,border:"1px solid var(--border)",background:"var(--surface)"}}>Edit</button>}
                       </div>
@@ -25656,7 +25664,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
         </div>
         <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:20}}>
           <h3 style={{fontWeight:700,fontSize:14,marginBottom:8}}>Leave & WFH Credits</h3>
-          {row("Vacation Days", `${Number(member.vacation_days_used||0)} used / ${Number(member.vacation_days_total??21)} total`+(()=>{ const sd=String(member.start_date||member.created_date||member.created_at||"").slice(0,10); if(!/^\d{4}-\d{2}-\d{2}$/.test(sd)) return ""; const now=new Date(); let end=new Date(now.getFullYear()+"-"+sd.slice(5)+"T12:00"); if(end<=now) end.setFullYear(end.getFullYear()+1); return ` · year ends ${end.toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})}`; })())}
+          {row("Vacation Days", `${Number(member.vacation_days_used||0)} used / ${Number(member.vacation_days_total??21)} total · year ${new Date().getFullYear()}, renews 1 January`+(()=>{ const e=sfVacationEarned(member); return e?` · earned so far ${e.earned} (${e.perMonth} a month)`:""; })())}
           {row("WFH Days (this month)", `${Number(member.wfh_days_used||0)} used / ${Number(member.wfh_days_total??2)} total`)}
           {row("Personal Leave Hours (this month)", Number(member.personal_leave_hours_used||0) < 0 ? `0 used / ${Number(member.personal_leave_hours_total??4)} total + ${-Number(member.personal_leave_hours_used)}h bonus` : `${Number(member.personal_leave_hours_used||0)} used / ${Number(member.personal_leave_hours_total??4)} total`)}
         </div>
@@ -26231,7 +26239,92 @@ function EditMemberModal({member, team, canEditSalary, onSave, onClose}) {
   );
 }
 
-function LeaveRequestsTab({requests, canDecide, onDecide}) {
+// ── Attendance day: what it really cost / added, and the employee's appeal (attendance-appeal.php) ──
+const sfAppealCall = async (qs, body) => {
+  try{ const r = await fetch("/attendance-appeal.php"+(qs||""), body?{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{credentials:"include",cache:"no-store"});
+    const d = await r.json(); return r.ok ? d : {error:d.error||"Something went wrong, try again."}; }catch(e){ return {error:"Could not reach the server, try again."}; }
+};
+function useAttendanceDays(memberId){
+  const [d,setD] = useState({days:{},appeals:[],ready:false});
+  const load = async () => { if(!memberId) return; const r = await sfAppealCall("?member="+encodeURIComponent(memberId)); if(!r.error) setD(r); };
+  useEffect(()=>{ load(); },[memberId]); // eslint-disable-line react-hooks/exhaustive-deps
+  return [d,load];
+}
+const sfHm = h => { const m=Math.round(Number(h||0)*60), H=Math.floor(m/60), M=m%60; return H?`${H}h${M?` ${String(M).padStart(2,"0")}m`:""}`:`${M}m`; };
+const sfDayCost = x => !x ? "" : [x.pl>0&&`${sfHm(x.pl)} Personal Leave`, x.vac>0&&`${+Number(x.vac).toFixed(2)} vacation day${x.vac>1?"s":""}`, x.sal>0&&`${sfHm(x.sal)} salary`].filter(Boolean).join(" + ");
+// Extra time over the 8 hours, counted from 15 minutes. Used only for days the system did not credit itself (attendance sheet).
+const sfSheetExtra = a => { const w=workedHoursFor(a.check_in,a.check_out); return w!=null&&w-8>=0.25&&w<20 ? w-8 : 0; };
+const APPEAL_COLORS = {pending:"#B7791F",approved:"#05944F",rejected:"#E11900"};
+function AppealModal({record, day, onClose, onSent}) {
+  const cost = sfDayCost(day);
+  const [kind,setKind] = useState(cost?"deduction":"time");
+  const [ci,setCi] = useState(String(record.check_in||"").slice(0,5)), [co,setCo] = useState(String(record.check_out||"").slice(0,5));
+  const [reason,setReason] = useState(""), [busy,setBusy] = useState(false), [err,setErr] = useState("");
+  const send = async () => { setBusy(true); setErr(""); const r = await sfAppealCall("",{action:"create",record_id:record.id,kind,check_in:ci,check_out:co,reason}); setBusy(false); if(r.error) setErr(r.error); else { onSent(); onClose(); } };
+  const opt = (k,t,s) => <button type="button" onClick={()=>setKind(k)} aria-pressed={kind===k} style={{flex:"1 1 180px",textAlign:"left",padding:"10px 12px",borderRadius:10,cursor:"pointer",background:"var(--surface2)",color:"var(--text)",border:`2px solid ${kind===k?"var(--accent)":"var(--border)"}`}}><b style={{fontSize:13}}>{t}</b><br/><span style={{fontSize:11.5,color:"var(--text3)"}}>{s}</span></button>;
+  return (
+    <Modal open onClose={onClose} title={`Appeal ${new Date(record.work_date+"T12:00").toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"})}`} width={460}
+      footer={<Btn onClick={send} disabled={busy||reason.trim().length<5||(kind==="time"&&(!ci||(ci===String(record.check_in||"").slice(0,5)&&co===String(record.check_out||"").slice(0,5))))} style={{width:"100%"}}>{busy?"Sending…":"Send to admin"}</Btn>}>
+      <div style={{display:"flex",flexDirection:"column",gap:14}}>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+          {cost&&opt("deduction","Remove the deduction",`The time is right (${cost} deducted)`)}
+          {opt("time","The time is wrong","Send the correct check-in and check-out")}
+        </div>
+        {kind==="time"&&<div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+          <Field label="Correct check-in" required><input type="time" value={ci} onChange={e=>setCi(e.target.value)} style={inputSt}/></Field>
+          <Field label="Correct check-out"><input type="time" value={co} onChange={e=>setCo(e.target.value)} style={inputSt}/></Field>
+        </div>}
+        <Field label="Reason" required><textarea value={reason} onChange={e=>setReason(e.target.value)} rows={4} maxLength={1000} dir="auto" placeholder="What happened that day?" style={{...inputSt,width:"100%",resize:"vertical",fontFamily:"inherit"}}/></Field>
+        {err&&<p role="alert" style={{fontSize:12.5,color:"#E11900",fontWeight:600}}>{err}</p>}
+      </div>
+    </Modal>
+  );
+}
+// Admin: decide on appeals.
+function AppealsList({onRecord}) {
+  const [d,setD] = useState(null), [busy,setBusy] = useState(""), [note,setNote] = useState({}), [msg,setMsg] = useState("");
+  const load = async () => setD(await sfAppealCall("?list=1"));
+  useEffect(()=>{ load(); },[]);
+  if(!d) return <div style={{padding:30,textAlign:"center"}}><Spinner size={18}/></div>;
+  if(d.error||!d.ready) return <div style={{padding:30,textAlign:"center",color:"var(--text2)",fontSize:13}}>{d.error||"Appeals need one setup command on the server first."}</div>;
+  const decide = async (a,decision) => { setBusy(a.id); setMsg(""); const r = await sfAppealCall("",{action:"decide",id:a.id,decision,note:note[a.id]||""}); setBusy(""); setMsg(r.error||r.warning||`${a.member_name}: ${decision==="approve"?"approved. "+(r.result||""):"rejected."}`); if(r.record) onRecord&&onRecord(r.record); load(); };
+  const t5 = t => t?String(t).slice(0,5):"—";
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:10}}>
+      {msg&&<div role="status" style={{padding:"10px 14px",borderRadius:10,background:"var(--surface2)",border:"1px solid var(--border)",fontSize:13,fontWeight:600}}>{msg}</div>}
+      {d.appeals.length===0&&<div style={{textAlign:"center",padding:40,color:"var(--text2)"}}>No appeals yet.</div>}
+      {d.appeals.map(a=>{ const o=a.old_values||{}; return (
+        <div key={a.id} style={{background:"var(--surface)",borderRadius:12,padding:"14px 18px",border:"1px solid var(--border)",display:"flex",flexDirection:"column",gap:8}}>
+          <div style={{display:"flex",gap:12,alignItems:"flex-start"}}>
+            <div style={{flex:1,minWidth:0}}>
+              <p style={{fontSize:14,fontWeight:700}}>{a.member_name} — {new Date(a.work_date+"T12:00").toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"})}</p>
+              <p style={{fontSize:12.5,color:"var(--text2)",marginTop:3}}>{a.kind==="time"
+                ?<>Change {t5(o.check_in)} – {t5(o.check_out)} ({o.status||"—"}) to <b>{t5(a.check_in)} – {t5(a.check_out)}</b></>
+                :<>Remove the deduction (times {t5(o.check_in)} – {t5(o.check_out)})</>} · Deducted: {o.deduction||"no deduction"}</p>
+              <p dir="auto" style={{fontSize:13,marginTop:6,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>“{a.reason}”</p>
+              {a.status!=="pending"&&(a.result||a.decision_note)&&<p style={{fontSize:12,color:"var(--text3)",marginTop:4}}>{a.result} {a.decision_note&&`Note: ${a.decision_note}`}</p>}
+            </div>
+            <span style={{fontSize:12,fontWeight:700,textTransform:"capitalize",color:APPEAL_COLORS[a.status]}}>{a.status}</span>
+          </div>
+          {a.status==="pending"&&<div style={{display:"flex",gap:8,flexWrap:"wrap",borderTop:"1px solid var(--border)",paddingTop:10}}>
+            <input value={note[a.id]||""} onChange={e=>setNote(n=>({...n,[a.id]:e.target.value}))} placeholder="Note to the employee (optional)" aria-label="Note to the employee" style={{...inputSt,flex:"1 1 200px"}}/>
+            <Btn size="sm" disabled={!!busy} onClick={()=>decide(a,"approve")}>{busy===a.id?"Saving…":"Approve"}</Btn>
+            <Btn size="sm" variant="secondary" disabled={!!busy} onClick={()=>decide(a,"reject")}>Reject</Btn>
+          </div>}
+        </div>); })}
+    </div>
+  );
+}
+// WFH / Personal Leave / Vacations tabs, used on the team page and in My Work.
+const LEAVE_TABS = [["wfh","WFH"],["personal_leave","Personal Leave"],["vacation","Vacations"]];
+const sfLeaveTab = r => r.type==="wfh"?"wfh":r.type==="personal_leave"?"personal_leave":"vacation";
+function LeaveTabs({requests, value, onChange, extra=[]}) {
+  return <div role="tablist" style={{display:"flex",gap:6,flexWrap:"wrap"}}>{[...LEAVE_TABS,...extra].map(([k,l])=>{ const n=k==="appeals"?0:requests.filter(r=>sfLeaveTab(r)===k&&r.status==="pending").length, on=value===k; return (
+    <button key={k} role="tab" aria-selected={on} onClick={()=>onChange(k)} style={{padding:"7px 16px",borderRadius:99,fontSize:13,fontWeight:700,cursor:"pointer",background:on?"var(--accent)":"var(--surface2)",color:on?"#fff":"var(--text2)",border:`1px solid ${on?"var(--accent)":"var(--border2)"}`}}>{l}{n?` (${n})`:""}</button>); })}</div>;
+}
+function LeaveRequestsTab({requests: allRequests, canDecide, onDecide, isAdmin=false, onRecord}) {
+  const [kind, setKind] = useState(()=>(LEAVE_TABS.find(([k])=>allRequests.some(r=>r.status==="pending"&&sfLeaveTab(r)===k))||LEAVE_TABS[0])[0]);   // opens on a type that is waiting
+  const requests = allRequests.filter(r=>sfLeaveTab(r)===kind);
   const pending = requests.filter(r=>r.status==="pending").sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
   const decided = requests.filter(r=>r.status!=="pending").sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,30);
   const [noteFor, setNoteFor] = useState(null);
@@ -26268,7 +26361,9 @@ function LeaveRequestsTab({requests, canDecide, onDecide}) {
 
   return (
     <div style={{display:"flex",flexDirection:"column",gap:10}}>
-      {pending.length===0&&decided.length===0&&<div style={{textAlign:"center",padding:40,color:"var(--text2)"}}>No leave/WFH requests yet.</div>}
+      <LeaveTabs requests={allRequests} value={kind} onChange={setKind} extra={isAdmin?[["appeals","Attendance appeals"]]:[]}/>
+      {kind==="appeals"&&<AppealsList onRecord={onRecord}/>}
+      {kind!=="appeals"&&pending.length===0&&decided.length===0&&<div style={{textAlign:"center",padding:40,color:"var(--text2)"}}>No {LEAVE_TABS.find(t=>t[0]===kind)?.[1]} requests yet.</div>}
       {pending.map(r=><Row key={r.id} r={r}/>)}
       {decided.length>0&&(
         <div style={{marginTop:pending.length?16:0}}>
@@ -40283,6 +40378,7 @@ function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange
     {key:"notifications", label:"Notifications", ico:Icons.bell2},
     ...(teamMember ? [{key:"work", label:"Attendance & Leave", ico:Icons.calendar||Icons.clock}] : []),
     ...(teamMember ? [{key:"salary", label:"Salary & career", ico:Icons.receipt||Icons.briefcase}] : []),
+    ...(currentUser?.role!=="client"?[{key:"apps",label:"App connections",ico:Icons.link||Icons.settings}]:[]),
   ];
 
   return (
@@ -40489,8 +40585,7 @@ function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange
 
       {/* ─── ATTENDANCE & LEAVE TAB ─── */}
       {tab==="work"&&teamMember&&<MyWorkTab member={teamMember} attendanceRecords={attendanceRecords} leaveRequests={leaveRequests} onSubmit={onSubmitLeaveRequest}/>}
-      {currentUser?.role!=="client"&&<MacIslandKeyCard/>}
-      {currentUser?.role!=="client"&&<ClaudeMcpCard/>}
+      {tab==="apps"&&currentUser?.role!=="client"&&<><MacIslandKeyCard/><ClaudeMcpCard/></>}
     </div>
   );
 }
@@ -40580,6 +40675,9 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
   const [startTime, setStartTime] = React.useState("");
   const [reason, setReason] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
+  const [dayInfo, reloadDays] = useAttendanceDays(member.id);
+  const [appealFor, setAppealFor] = React.useState(null);
+  const [reqKind, setReqKind] = React.useState("wfh");
 
   // A day with a clock-in is never an absence (old imports sometimes stored it that way).
   const attStatus = a => (String(a.status||"").toLowerCase()==="absent" && a.check_in) ? "present" : String(a.status||"").toLowerCase();
@@ -40644,11 +40742,11 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
           <div>
             <p style={{fontSize:11,color:"var(--text3)"}}>Vacation Days</p>
             <p style={{fontSize:14,fontWeight:700}}>{Number(member.vacation_days_used||0)} / {Number(member.vacation_days_total??21)}</p>
-            {(()=>{ // vacation year runs from the joining anniversary; shows when the current year ends
-              const sd=String(member.start_date||member.created_date||member.created_at||"").slice(0,10); if(!/^\d{4}-\d{2}-\d{2}$/.test(sd)) return null;
-              const now=new Date(); let end=new Date(now.getFullYear()+"-"+sd.slice(5)+"T12:00"); if(end<=now) end.setFullYear(end.getFullYear()+1);
-              const days=Math.ceil((end-now)/86400000);
-              return <p style={{fontSize:11.5,color:"var(--text3)",marginTop:2}}>Ends on {end.toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})} · {days} day{days===1?"":"s"} left · {Math.max(0,Number(member.vacation_days_total??21)-Number(member.vacation_days_used||0))} remaining</p>; })()}
+            {(()=>{ // vacation runs by calendar year and renews on 1 January
+              const now=new Date(), y=now.getFullYear(), total=Number(member.vacation_days_total??21), used=Number(member.vacation_days_used||0), e=sfVacationEarned(member);
+              const days=Math.ceil((new Date(y,11,31,23,59)-now)/86400000);
+              return <><p style={{fontSize:11.5,color:"var(--text3)",marginTop:2}}>Year {y} · renews 1 Jan {y+1} ({days} day{days===1?"":"s"} left) · {+Math.max(0,total-used).toFixed(2)} remaining</p>
+                {e&&<p style={{fontSize:11.5,color:"var(--text3)",marginTop:2}}>Earned so far: {e.earned} of {total} ({e.perMonth} a month, {e.from} to December)</p>}</>; })()}
           </div>
           <div>
             <p style={{fontSize:11,color:"var(--text3)"}}>WFH Days (this month)</p>
@@ -40667,11 +40765,12 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
       {/* My requests */}
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:24,display:"flex",flexDirection:"column",gap:12}}>
         <p style={{fontSize:11,fontWeight:800,color:"var(--accent)",letterSpacing:"0.08em",textTransform:"uppercase"}}>My Requests</p>
-        {myRequests.length===0?(
-          <p style={{fontSize:13,color:"var(--text2)"}}>No requests yet.</p>
+        <LeaveTabs requests={myRequests} value={reqKind} onChange={setReqKind}/>
+        {!myRequests.some(r=>sfLeaveTab(r)===reqKind)?(
+          <p style={{fontSize:13,color:"var(--text2)"}}>No {LEAVE_TABS.find(t=>t[0]===reqKind)?.[1]} requests yet.</p>
         ):(
           <div style={{display:"flex",flexDirection:"column",gap:8}}>
-            {myRequests.map(r=>(
+            {myRequests.filter(r=>sfLeaveTab(r)===reqKind).map(r=>(
               <div key={r.id} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 14px",background:"var(--surface2)",borderRadius:10}}>
                 <div style={{flex:1,minWidth:0}}>
                   <p style={{fontSize:13,fontWeight:700}}>{r.type==="vacation"?"Vacation":r.type==="personal_leave"?"Personal Leave":"WFH"} — {r.start_date===r.end_date?r.start_date:`${r.start_date} → ${r.end_date}`}</p>
@@ -40713,8 +40812,8 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
                 {stat("Avg check-in",hhmm(avgIn))}{stat("Avg hours/day",avgH==null?"—":avgH.toFixed(1))}{missingOut?stat("No check-out",missingOut,"#B7791F"):null}
               </div>
               <div style={{overflowX:"auto"}}>
-                <table style={{width:"100%",borderCollapse:"collapse",minWidth:420}}>
-                  <thead><tr>{["Date","Check in","Check out","Hours","Status"].map(h=><th key={h} style={{textAlign:"left",padding:"6px 10px",fontSize:11,color:"var(--text3)",borderBottom:"1px solid var(--border)"}}>{h}</th>)}</tr></thead>
+                <table style={{width:"100%",borderCollapse:"collapse",minWidth:720}}>
+                  <thead><tr>{["Date","Check in","Check out","Hours","Status","Deduction","Extra time",...(dayInfo.ready?["Appeal"]:[])].map(h=><th key={h} style={{textAlign:"left",padding:"6px 10px",fontSize:11,color:"var(--text3)",borderBottom:"1px solid var(--border)"}}>{h}</th>)}</tr></thead>
                   <tbody>{rows.map(a=>{ const s2=attStatus(a); const i=toMin(a.check_in), o=toMin(a.check_out);
                     const col=s2==="absent"?"#E11900":s2==="present"||s2==="late"?"#05944F":"var(--text2)";
                     return <tr key={a.id}>
@@ -40723,6 +40822,14 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
                       <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}}>{a.check_out?String(a.check_out).slice(0,5):"—"}</td>
                       <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}}>{i!=null&&o!=null&&o>i?((o-i)/60).toFixed(1):"—"}</td>
                       <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)",fontWeight:600,color:col,textTransform:s2==="wfh"?"uppercase":"capitalize"}}>{s2||"—"}</td>
+                      {(()=>{ const day=dayInfo.days?.[String(a.work_date).slice(0,10)], cost=sfDayCost(day), ex=day?.extra||0, sx=ex?0:sfSheetExtra(a), ap=(dayInfo.appeals||[]).find(x=>x.record_id===a.id); const td={padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}; return <>
+                        <td style={{...td,color:cost?"#E11900":"var(--text3)",fontWeight:cost?600:400}}>{cost?`− ${cost}`:"—"}</td>
+                        <td style={{...td,color:ex?"#05944F":"var(--text3)",fontWeight:ex?600:400}} title={sx?"Worked over 8 hours, but not added to the vacation credit":undefined}>{ex?`+ ${sfHm(ex)}`:sx?`${sfHm(sx)} (not credited)`:"—"}</td>
+                        {dayInfo.ready&&<td style={td}>
+                          {ap&&<span title={[ap.reason,ap.result,ap.decision_note].filter(Boolean).join(" · ")} style={{fontWeight:700,color:APPEAL_COLORS[ap.status],textTransform:"capitalize",marginRight:8}}>{ap.status==="pending"?"Waiting":ap.status}</span>}
+                          {(!ap||ap.status==="rejected")&&<button onClick={()=>setAppealFor(a)} style={{fontSize:12,fontWeight:700,padding:"4px 10px",borderRadius:7,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",cursor:"pointer"}}>Appeal</button>}
+                        </td>}
+                      </>; })()}
                     </tr>; })}</tbody>
                 </table>
               </div>
@@ -40730,6 +40837,7 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
           </div>; })}
       </div>
 
+      {appealFor&&<AppealModal record={appealFor} day={dayInfo.days?.[String(appealFor.work_date).slice(0,10)]} onClose={()=>setAppealFor(null)} onSent={reloadDays}/>}
       <Modal open={showRequest} onClose={()=>{setShowRequest(false);resetForm();}} title="Request Time Off" width={460}
         footer={<Btn onClick={handleSubmit} disabled={submitting||!canSubmit} style={{width:"100%"}}>{submitting?<><Spinner size={14}/> Submitting…</>:"Submit Request"}</Btn>}>
         <div style={{display:"flex",flexDirection:"column",gap:14}}>
@@ -63008,7 +63116,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
       {impersonatorUser&&(
         <div style={{position:"fixed",top:0,left:0,right:0,zIndex:99999,background:"#111827",color:"#fff",padding:"10px 16px",display:"flex",alignItems:"center",justifyContent:"center",gap:12,fontSize:13,fontWeight:600,minHeight:44,boxSizing:"border-box"}}>
           <span>Viewing as <strong>{clientRecord?.name}</strong> (Client Portal)</span>
-          <button onClick={stopImpersonating} style={{background:"#fff",color:"#111827",border:"none",borderRadius:6,padding:"6px 14px",fontWeight:700,fontSize:12,cursor:"pointer",minHeight:32}}>Return to my account</button>
+          <button onClick={stopImpersonating} style={{background:"#fdfdfd",color:"#111827",border:"none",borderRadius:6,padding:"6px 14px",fontWeight:700,fontSize:12,cursor:"pointer",minHeight:32}}>Return to my account</button>
         </div>
       )}
       <div style={impersonatorUser?{marginTop:48}:{}}>
@@ -63122,7 +63230,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
     {impersonatorUser&&(
       <div style={{position:"fixed",top:0,left:0,right:0,zIndex:99999,background:"#111827",color:"#fff",padding:"10px 16px",display:"flex",alignItems:"center",justifyContent:"center",gap:12,fontSize:13,fontWeight:600,minHeight:44,boxSizing:"border-box"}}>
         <span>Viewing as <strong>{currentUser?.name}</strong> ({ROLES[currentUser?.role]?.label||currentUser?.role})</span>
-        <button onClick={stopImpersonating} style={{background:"#fff",color:"#111827",border:"none",borderRadius:6,padding:"6px 14px",fontWeight:700,fontSize:12,cursor:"pointer",minHeight:32}}>Return to my account</button>
+        <button onClick={stopImpersonating} style={{background:"#fdfdfd",color:"#111827",border:"none",borderRadius:6,padding:"6px 14px",fontWeight:700,fontSize:12,cursor:"pointer",minHeight:32}}>Return to my account</button>
       </div>
     )}
     <div className="app-shell" style={{display:"flex",position:"relative",overflow:"hidden",...(impersonatorUser?{marginTop:48,height:"calc(var(--app-height, 100dvh) - 48px)"}:{})}}>
@@ -63580,6 +63688,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
             perfLogs={data.perfLogs||[]}
             maiReportSessions={data.maiReportSessions||[]}
             leaveCreditEvents={data.leaveCreditEvents||[]}
+            onAttendanceRecord={rec=>setData(d=>({...d,attendanceRecords:(d.attendanceRecords||[]).map(a=>a.id===rec.id?{...a,...rec}:a)}))}
             payrollRuns={data.payrollRuns||[]}
             onDecidePayrollRun={decidePayrollRun}
           />

@@ -3,8 +3,8 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVE
 /**
  * monthly-leave-reset-cron.php — WFH days (2/month) and Personal Leave
  * hours (4/month) are both non-shiftable: whatever's unused at month-end
- * is simply lost, not carried into the next month. Vacation days are
- * NOT touched here — those remain an annual pool.
+ * is simply lost, not carried into the next month. Vacation days follow
+ * the calendar year: on 1 January the used days start again from 0.
  *
  * Run once, right after midnight on the 1st of each month:
  *   5 0 1 * * /usr/bin/php /var/www/socialflow/monthly-leave-reset-cron.php >> /var/www/socialflow/monthly-leave-reset-cron.log 2>&1
@@ -21,4 +21,5 @@ $pdo = new PDO(
 );
 
 $n = $pdo->exec("UPDATE team_members SET wfh_days_used = 0, personal_leave_hours_used = 0");
+if ((int)date('n') === 1) { require_once __DIR__ . '/attendance-rules-lib.php'; echo 'New vacation year started for ' . ar_vac_renew($pdo, (int)date('Y')) . " team member(s).\n"; }
 echo "Reset WFH/personal-leave usage for {$n} team member(s).\n";

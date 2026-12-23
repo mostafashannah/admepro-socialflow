@@ -26,6 +26,7 @@
 // ================================================================
 require_once 'config.php';
 require_once __DIR__ . '/auth-lib.php';
+require_once __DIR__ . '/attendance-rules-lib.php';
 header("Content-Type: application/json");
 header("Access-Control-Allow-Origin: *");
 header("Access-Control-Allow-Methods: POST, OPTIONS");
@@ -372,6 +373,12 @@ function memberIsFreelance(PDO $pdo, string $teamMemberId): bool {
     return isset($cache[$teamMemberId]);
 }
 
+function fixedByAppeal(PDO $pdo, string $recordId): bool {
+    static $ids = null;
+    if ($ids === null) { try { $ids = array_flip($pdo->query("SELECT record_id FROM sf_attendance_appeals WHERE status = 'approved'")->fetchAll(PDO::FETCH_COLUMN)); } catch (Throwable $e) { $ids = []; } }
+    return isset($ids[$recordId]);
+}
+
 function upsertAttendanceRow(PDO $pdo, $upsert, ?string $teamMemberId, string $name, string $ymd, string $status, ?string $cin, ?string $cout, ?string $note) {
     if ($teamMemberId) {
         if (memberIsFreelance($pdo, $teamMemberId)) return;
@@ -384,6 +391,7 @@ function upsertAttendanceRow(PDO $pdo, $upsert, ?string $teamMemberId, string $n
         $existing = $pdo->prepare("SELECT id FROM attendance_records WHERE team_member_id = :tid AND work_date = :wdate LIMIT 1");
         $existing->execute([':tid' => $teamMemberId, ':wdate' => $ymd]);
         if ($existingId = $existing->fetchColumn()) {
+            if (fixedByAppeal($pdo, (string)$existingId)) return;   // the admin approved a correction: a new sheet must not undo it
             $pdo->prepare("UPDATE attendance_records SET member_name = :name, status = :status, check_in = :cin, check_out = :cout, note = :note WHERE id = :id")
                 ->execute([':name' => $name, ':status' => $status, ':cin' => $cin, ':cout' => $cout, ':note' => $note, ':id' => $existingId]);
             return;
@@ -682,7 +690,7 @@ try {
             $checkStmt->execute([$row['team_member_id'], $row['work_date'], $row['work_date']]);
             $covered = $checkStmt->fetchColumn() > 0;
             if (!$covered) {
-                $pdo->prepare("UPDATE team_members SET vacation_days_used = COALESCE(vacation_days_used,0) + ? WHERE id = ?")->execute([$deductDays, $row['team_member_id']]);
+                ar_vac_add($pdo, (string)$row['team_member_id'], $deductDays, substr((string)$row['work_date'], 0, 10));   // December's sheet uploaded in January counts in the old year
                 logLeaveCreditEvent($pdo, $row['team_member_id'], 'vacation_days', $deductDays, 'unapproved_absence', $row['work_date']);
                 $rulesDeducted['absent']++;
             }
