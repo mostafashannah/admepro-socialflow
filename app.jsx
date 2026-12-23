@@ -874,7 +874,7 @@ const sfToApprove = (posts, email) => (posts||[]).filter(p=>p.leader_review_stat
 const sfHM = m => m>=60?`${Math.floor(m/60)}h${m%60?` ${m%60}m`:""}`:`${m}m`;
 function ApproveBadge({posts, team, member, onOpen}){
   const [open,setOpen]=useState(false), list=sfToApprove(posts, member.email); if(!list.length) return null; const red=list[0].mins>60;
-  return <><button onClick={e=>{e.stopPropagation();setOpen(true);}} title="Work waiting for this person's approval" style={{marginTop:3,padding:"2px 8px",borderRadius:7,border:"none",fontSize:10.5,fontWeight:800,cursor:"pointer",textAlign:"left",lineHeight:1.35,whiteSpace:"normal",background:red?"#FDE8E5":"#FFF3D9",color:red?"#b01400":"#7a5200"}}>{list.length} to approve · oldest {sfHM(list[0].mins)}</button>
+  return <><button data-nohover="" onClick={e=>{e.stopPropagation();setOpen(true);}} title="Work waiting for this person's approval" style={{marginTop:3,padding:"2px 8px",borderRadius:7,border:"none",fontSize:10.5,fontWeight:800,cursor:"pointer",textAlign:"left",lineHeight:1.35,whiteSpace:"normal",background:red?"#FDE8E5":"#FFF3D9",color:red?"#b01400":"#7a5200"}}>{list.length} to approve · oldest {sfHM(list[0].mins)}</button>
     {open&&<Modal open onClose={()=>setOpen(false)} title={`Waiting for ${member.name.split(" ")[0]}'s approval`} width={520}><div style={{display:"flex",flexDirection:"column",gap:8}}>{list.map(({p,mins})=>{ const w=(team||[]).find(m=>m.email===((p.stage==="design"?p.design_assigned_to:p.content_assigned_to)||p.assigned_to));
       return <button key={p.id} onClick={()=>{setOpen(false);onOpen&&onOpen(p);}} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",borderRadius:10,border:"1px solid var(--border)",background:"var(--surface2)",color:"var(--text)",cursor:"pointer",textAlign:"left"}}><span style={{flex:1,minWidth:0}}><b style={{display:"block",fontSize:13.5}}>{p.title}</b><span style={{fontSize:12,color:"var(--text2)"}}>{[w?.name,p.client_name].filter(Boolean).join(" · ")}</span></span><b style={{fontSize:12.5,color:mins>60?"#b01400":"#7a5200",whiteSpace:"nowrap"}}>{sfHM(mins)}</b></button>; })}</div></Modal>}</>;
 }
@@ -47484,7 +47484,9 @@ function MemberHoverCard({member, slots:allSlots=[], dateStr, members=[], style,
         </>}
       </div>, document.body);
   }
-  return <div style={style} onMouseEnter={show} onMouseLeave={()=>setPos(null)}>{children}{card}</div>;
+  // The card opens over the name only: not over a button marked data-nohover, and not over a window opened from it.
+  const over = e => { if(!e.currentTarget.contains(e.target) || e.target.closest?.("[data-nohover]")) { if(pos) setPos(null); } else if(!pos) show(e); };
+  return <div style={style} onMouseOver={over} onMouseLeave={()=>setPos(null)}>{children}{card}</div>;
 }
 
 // Team leader dashboard: a live, colourful read on the people they lead.
