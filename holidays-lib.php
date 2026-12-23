@@ -25,10 +25,11 @@ function hl_add_year(PDO $pdo, int $year, bool $save): array {
     foreach ($list as $h) {
         if (substr($h['date'], 0, 4) !== (string)($year - 1)) continue; $d = null;
         foreach (HL_ISLAMIC as $n => [$hm, $hd]) if (stripos((string)$h['name'], $n) === 0) { $d = hl_islamic($year, $hm, $hd); break; }
+        if (!$d && preg_match('/m[aou]+l[ie]d|مولد/iu', (string)$h['name'])) $d = hl_islamic($year, 3, 12);   // typed by hand as "Moled Nabawy"
         if (!$d && in_array(substr($h['date'], 5), HL_FIXED, true)) $d = $year . substr($h['date'], 4);
         if (!$d) { $skipped[] = "{$h['date']} {$h['name']}"; continue; }                       // a one-time day off of that year is not repeated
-        if (in_array($d, $have, true) || in_array("$year|{$h['name']}", $names, true)) continue;   // already there (or its date was corrected by hand)
-        $have[] = $d; $added[] = ['date' => $d, 'name' => $h['name']];
+        if (in_array($d, $have, true) || in_array("$year|{$h['name']}", $names, true) || in_array("$year|{$h['name']} (estimated)", $names, true)) continue;   // already there (or its date was corrected by hand)
+        $have[] = $d; $added[] = ['date' => $d, 'name' => $h['name'] . (preg_match('/m[aou]+l[ie]d|مولد/iu', (string)$h['name']) && stripos((string)$h['name'], 'estimated') === false ? ' (estimated)' : '')];
     }
     if ($save && $added) { $list = array_merge($list, $added); usort($list, fn($a, $b) => strcmp($a['date'], $b['date'])); $rules['holidays'] = $list;
         $pdo->prepare("UPDATE app_settings SET attendance_rules = ? WHERE id = ?")->execute([json_encode($rules, JSON_UNESCAPED_UNICODE), $row['id']]); }
