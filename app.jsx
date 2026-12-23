@@ -12714,8 +12714,8 @@ function AdminControlCenter({data, setPage, onDecideLeaveRequest, onOpenPost, on
     leaves.length && {k:"leaves", n:leaves.length, l:"leave / WFH request"+(leaves.length>1?"s":""), c:"#3b82f6", ico:Icons.calendar,
       tip:"Decide these first — the team is waiting to plan around them.",
       buttons:[{l:bulkBusy?"Approving…":"Approve all", primary:true, fn:approveAllLeaves}, {l:"Open team", fn:()=>setPage("users")}]},
-    appeals.length && {k:"appeals", n:appeals.length, l:(appeals.every(a=>a.kind==="weekend")?"weekend work request":appeals.some(a=>a.kind==="weekend")?"attendance request":"attendance appeal")+(appeals.length>1?"s":""), c:"#d97706", ico:Icons.calendar,
-      tip:"Approving changes the day by itself: an appeal corrects its deduction, weekend work is added as extra time.",
+    appeals.length && {k:"appeals", n:appeals.length, l:(appeals.every(a=>a.kind==="weekend")?"day-off work request":appeals.some(a=>a.kind==="weekend")?"attendance request":"attendance appeal")+(appeals.length>1?"s":""), c:"#d97706", ico:Icons.calendar,
+      tip:"Approving changes the day by itself: an appeal corrects its deduction, work on a day off is added as extra time.",
       buttons:viewer?.role==="admin"?[{l:"Open appeals", primary:true, fn:openAppeals}]:[]},
     newApps.length && {k:"apps", n:newApps.length, l:"new job application"+(newApps.length>1?"s":"")+" to review", c:"#0ea5e9", ico:Icons.briefcase,
       tip:`Oldest has waited ${daysAgo(newApps[newApps.length-1]?.created_date)??0} day(s). Shortlist or reject so candidates aren't left hanging.`,
@@ -26330,8 +26330,8 @@ const sfDayCost = x => !x ? "" : [x.pl>0&&`${sfHm(x.pl)} Personal Leave`, (x.vac
 // Saved extra time is kept as days with 2 decimals (up to 2 minutes off): show the exact minutes of the day when they match it.
 const sfDayExtra = (day,a) => { const ex=day?.extra||0, w=sfSheetExtra(a); return ex&&w&&Math.abs(ex-w)<=0.05 ? w : ex; };
 // Extra time over the 8 hours, counted from 15 minutes. Used only for days the system did not credit itself (attendance sheet).
-// On a weekend day (Friday / Saturday) everything worked is extra time, from 25 December 2026 (the server uses the same rule: ar_extra_minutes).
-const sfIsWeekendWork = d => { const x=String(d||"").slice(0,10); if(!(x>="2026-12-25")) return false; const r=pointsBridge.appSettings?.attendance_rules, w=(typeof r==="string"?parseMaybeJson(r,{}):r)?.weekendDays; return (Array.isArray(w)?w:[5,6]).map(n=>Number(n)%7).includes(new Date(x+"T12:00").getDay()); };
+// On a day off (Friday, Saturday, official holiday) everything worked is extra time, from 25 December 2026 (the server uses the same rule: ar_extra_minutes).
+const sfIsWeekendWork = d => { const x=String(d||"").slice(0,10); if(!(x>="2026-12-25")) return false; const r=pointsBridge.appSettings?.attendance_rules, c=(typeof r==="string"?parseMaybeJson(r,{}):r)||{}, w=c.weekendDays; return (Array.isArray(w)?w:[5,6]).map(n=>Number(n)%7).includes(new Date(x+"T12:00").getDay()) || (Array.isArray(c.holidays)?c.holidays:[]).some(h=>(h?.date||h)===x); };
 const sfSheetExtra = a => { const w=workedHoursFor(a.check_in,a.check_out); return w==null||w>=20 ? 0 : sfIsWeekendWork(a.work_date) ? w : w-8>=0.25 ? w-8 : 0; };
 const APPEAL_COLORS = {pending:"#B7791F",approved:"#05944F",rejected:"#E11900"};
 function AppealModal({record, day, onClose, onSent}) {
@@ -26369,16 +26369,16 @@ function usePendingAppeals(on){
   return list;
 }
 const sfAppealsChanged = () => { try{ window.dispatchEvent(new Event("sf-appeals")); }catch(e){} };
-const sfAppealWhat = a => a.kind==="weekend" ? "weekend work" : "attendance appeal";
+const sfAppealWhat = a => a.kind==="weekend" ? "work on a day off" : "attendance appeal";
 const sfAppealHours = a => sfHm(workedHoursFor(a.check_in,a.check_out)||0);
 const sfAppealAsks = a => { if(a.kind==="weekend") return `${new Date(String(a.work_date).slice(0,10)+"T12:00").toLocaleDateString("en-GB",{weekday:"long"})} ${a.check_in} to ${a.check_out}: add ${sfAppealHours(a)} as extra time`; const o=a.old_values||{}, t=v=>v?String(v).slice(0,5):"none"; return a.kind==="time"?`change in ${t(o.check_in)}, out ${t(o.check_out)} to in ${t(a.check_in)}, out ${t(a.check_out)}`:`remove the deduction (${o.deduction||"none"})`; };
 // Weekend work waiting for a manager who has no admin dashboard.
 function WeekendApprovals() {
   const list = usePendingAppeals(true).filter(a=>a.kind==="weekend"), [busy,setBusy] = useState("");
   if(!list.length) return null;
-  const decide = async (a,decision) => { if(busy) return; setBusy(a.id); const x = await sfAppealCall("",{action:"decide",id:a.id,decision}); setBusy(""); sfAppealsChanged(); sfAiPopup(x.error?`⚠️ ${x.error}`:`${a.member_name}: weekend work ${decision==="approve"?"approved. "+(x.result||""):"rejected."}`); };
+  const decide = async (a,decision) => { if(busy) return; setBusy(a.id); const x = await sfAppealCall("",{action:"decide",id:a.id,decision}); setBusy(""); sfAppealsChanged(); sfAiPopup(x.error?`⚠️ ${x.error}`:`${a.member_name}: work on a day off ${decision==="approve"?"approved. "+(x.result||""):"rejected."}`); };
   return <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:14,display:"flex",flexDirection:"column",gap:8}}>
-    <p style={{fontSize:13,fontWeight:700}}>Weekend work waiting for your approval</p>
+    <p style={{fontSize:13,fontWeight:700}}>Work on a day off waiting for your approval</p>
     {list.map(a=><div key={a.id} style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",padding:"8px 12px",borderRadius:10,background:"var(--surface2)"}}>
       <span style={{flex:1,minWidth:180,fontSize:13}}><b>{a.member_name}</b> · {String(a.work_date||"").slice(0,10)} · {sfAppealAsks(a)}</span>
       <Btn size="sm" disabled={!!busy} onClick={()=>decide(a,"approve")}>{busy===a.id?"Saving…":"Approve"}</Btn>
@@ -26484,7 +26484,7 @@ function LeaveRequestsTab({requests: allRequests, canDecide, onDecide, isAdmin=f
 
   return (
     <div style={{display:"flex",flexDirection:"column",gap:10}}>
-      <LeaveTabs requests={allRequests} value={kind} onChange={setKind} extra={isAdmin?[["appeals","Appeals & weekend work"]]:[]} appeals={appeals.length}/>
+      <LeaveTabs requests={allRequests} value={kind} onChange={setKind} extra={isAdmin?[["appeals","Appeals & day-off work"]]:[]} appeals={appeals.length}/>
       {kind==="appeals"&&<AppealsList onRecord={onRecord}/>}
       {kind!=="appeals"&&pending.length===0&&decided.length===0&&<div style={{textAlign:"center",padding:40,color:"var(--text2)"}}>No {LEAVE_TABS.find(t=>t[0]===kind)?.[1]} requests yet.</div>}
       {pending.map(r=><Row key={r.id} r={r}/>)}
@@ -58162,7 +58162,7 @@ function AttendanceGate({currentUser, team=[]}){
       <span style={{width:9,height:9,borderRadius:"50%",flexShrink:0,background:tone==="go"?"#FFC043":tone==="on"?"#05944F":"var(--text3)"}}/>
       <span className="sf-att-txt" style={{display:"flex",flexDirection:"column",alignItems:"flex-start",lineHeight:1.2,whiteSpace:"nowrap"}}>{label}{sub&&<span style={{fontSize:11,fontWeight:500,opacity:.75}}>{sub}</span>}</span>
     </button>, document.body);
-  if(!s.checked_in && s.weekend && !wkOpen) return pill("Weekend check-in", s.now, ()=>{ setWkOpen(true); setLater(false); }, "off");   // a day off: only a small button, nobody is asked to check in
+  if(!s.checked_in && s.weekend && !wkOpen) return pill("Day off · check in", s.now, ()=>{ setWkOpen(true); setLater(false); }, "off");   // a day off: only a small button, nobody is asked to check in
   if(!s.checked_in && later) return pill("Check in", s.now, ()=>{ setLater(false); }, "go");
   if(s.checked_in && !s.check_out && !s.ask_still) return pill("Check out", `In since ${s.check_in}`, async()=>{ if(!window.confirm(`Check out now (${s.now})?`)) return; await doCheckout(); }, "on");
   if(s.checked_in && s.check_out) return pill(`Checked out ${s.check_out}`, `In ${s.check_in}`, ()=>{}, "done");

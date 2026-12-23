@@ -129,7 +129,7 @@ if ($act === 'checkin') {
     $msgs = [];
     // WFH: an approved WFH request for today → accepted; otherwise it waits for the manager (rejected = 1 vacation day).
     // On a weekend day the hours themselves wait for the manager (at check-out), so no WFH day is used or requested.
-    if (ar_weekend($today, $rules)) $msgs[] = 'Weekend work: your hours are added as extra time after your manager approves them.';
+    if (ar_weekend($today, $rules)) $msgs[] = 'You are working on a day off: your hours are added as extra time after your manager approves them.';
     elseif ($mode === 'wfh') {
         $aq = $pdo->prepare("SELECT COUNT(*) FROM leave_requests WHERE team_member_id = ? AND type = 'wfh' AND status = 'approved' AND start_date <= ? AND COALESCE(end_date, start_date) >= ?");
         $aq->execute([$me['id'], $today, $today]);
