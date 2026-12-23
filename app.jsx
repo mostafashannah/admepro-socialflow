@@ -23632,7 +23632,7 @@ function VacationCounters({member}) {
   const [events,setEvents] = useState(null);
   const used = Number(member?.vacation_days_used||0);
   useEffect(()=>{ let live = true; if(member?.id) qe("LeaveCreditEvent",{team_member_id:member.id},"-created_at",2000).then(r=>{ if(live) setEvents(r.ok?r.entities:null); }); return ()=>{ live=false; }; },[member?.id, used]);
-  const now = new Date(), y = now.getFullYear(), {total,note} = sfVacationYear(member), left = +(total-used).toFixed(2), days = Math.ceil((new Date(y,11,31,23,59)-now)/86400000);
+  const now = new Date(), y = now.getFullYear(), {total,note,yearly} = sfVacationYear(member), rl = pointsBridge.appSettings?.attendance_rules, next = Number((typeof rl==="string"?parseMaybeJson(rl,{}):rl)?.vacation_year?.yearly?.[y+1]?.[member?.id] ?? yearly), left = +(total-used).toFixed(2), days = Math.ceil((new Date(y,11,31,23,59)-now)/86400000);
   const p = events ? sfVacationParts(events, used, y, String(member?.start_date||"").slice(0,10))   /* before the start date = an earlier contract */ : null, has = v => Math.abs(v)>=0.005, n = v => +Math.abs(v).toFixed(2);
   const sg = (v,plus="+",minus="−") => !has(v)?"0":`${v<0?minus:plus}${n(v)}`;
   const box = (label,value,sub,color,sum) => <div key={label} style={{background:sum?"var(--surface2)":"var(--surface)",border:`1px solid var(--border${sum?"2":""})`,borderRadius:12,padding:"12px 14px",minWidth:0}}>
@@ -23650,7 +23650,7 @@ function VacationCounters({member}) {
       {p&&has(p.other)&&box("Other",sg(p.other),"changed by hand, no record of why")}
       {box("Total used",`${+used.toFixed(2)} / ${total}`,`${left<0?`${n(left)} over`:`${left} remaining`}`,left<0?"#ef4444":null,true)}
     </div>
-    <p style={{fontSize:11.5,color:"var(--text3)",marginTop:6}}>{note?note+" · ":""}renews 1 Jan {y+1} ({days} day{days===1?"":"s"} left)</p>
+    <p style={{fontSize:11.5,color:"var(--text3)",marginTop:6}}>{note?note+" · ":""}renews 1 Jan {y+1}{next>0?` with ${next} days`:""} ({days} day{days===1?"":"s"} left)</p>
   </div>;
 }
 function workedHoursFor(checkIn, checkOut) {

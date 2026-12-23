@@ -83,7 +83,8 @@ function ar_vac_share(float $yearly, string $joined, string $year): float {
 }
 /** Vacation days a person has in the year $date is in. $m needs id, vacation_days_total, start_date (created_at when it is empty). The app shows the same number (sfVacationYear). */
 function ar_vac_total(PDO $pdo, array $m, string $date): float {
-    $yearly = (float)($m['vacation_days_total'] ?? 30); $cfg = ar_vac_cfg($pdo);
+    $yearly = (float)($m['vacation_days_total'] ?? 30); $cfg = ar_vac_cfg($pdo); $y = substr($date, 0, 4);
+    if ($y < date('Y') && isset($cfg['was'][$y][(string)$m['id']])) $yearly = (float)$cfg['was'][$y][(string)$m['id']];   // the number changed at the renewal: an earlier year keeps its own
     if (!$cfg || in_array((string)$m['id'], (array)($cfg['full'] ?? []), true)) return $yearly;
     return ar_vac_share($yearly, (string)(($m['start_date'] ?? '') ?: ($m['created_at'] ?? '')), substr($date, 0, 4));
 }
@@ -94,8 +95,8 @@ function ar_vac_over(PDO $pdo, array $m, string $date): float {
 }
 /** Starts the new vacation year for everybody still working here. Safe to run again: each person is renewed once a year. Returns how many were renewed. */
 function ar_vac_renew(PDO $pdo, int $newYear): int {
-    $jan1 = $newYear . '-01-01'; $n = 0;
-    foreach ($pdo->query("SELECT id, vacation_days_used, COALESCE(start_date, DATE(created_at)) AS st FROM team_members WHERE status IS NULL OR status <> 'inactive'")->fetchAll(PDO::FETCH_ASSOC) as $m) {
+    $jan1 = $newYear . '-01-01'; $n = 0; $next = (array)(ar_vac_cfg($pdo)['yearly'][(string)$newYear] ?? []); $was = [];   // new yearly numbers set in advance (vacation-next-year.php)
+    foreach ($pdo->query("SELECT id, vacation_days_used, vacation_days_total, COALESCE(start_date, DATE(created_at)) AS st FROM team_members WHERE status IS NULL OR status <> 'inactive'")->fetchAll(PDO::FETCH_ASSOC) as $m) {
         if (($m['st'] ?? '') >= $jan1 || ar_vac_close($pdo, (string)$m['id'], (string)($newYear - 1))) continue;
         // Vacation already approved for the new year was counted when it was approved: it moves to the new year.
         $ahead = 0.0; $q = $pdo->prepare("SELECT start_date, COALESCE(end_date, start_date) AS e FROM leave_requests WHERE team_member_id = ? AND type = 'vacation' AND status = 'approved' AND COALESCE(end_date, start_date) >= ?"); $q->execute([$m['id'], $jan1]);
@@ -105,9 +106,12 @@ function ar_vac_renew(PDO $pdo, int $newYear): int {
             $pdo->prepare("INSERT INTO leave_credit_events (id, team_member_id, credit_type, amount, month_key, work_date, reason) VALUES (UUID(), ?, 'vacation_year_close', ?, ?, ?, 'year_renewal')")
                 ->execute([$m['id'], (float)$m['vacation_days_used'] - $ahead, ($newYear - 1) . '-12', ($newYear - 1) . '-12-31']);
             $pdo->prepare("UPDATE team_members SET vacation_days_used = ? WHERE id = ?")->execute([$ahead, $m['id']]);
-            $pdo->commit(); $n++;
+            if (isset($next[$m['id']])) $pdo->prepare("UPDATE team_members SET vacation_days_total = ? WHERE id = ?")->execute([(float)$next[$m['id']], $m['id']]);
+            $pdo->commit(); $n++; if (isset($next[$m['id']])) $was[(string)$m['id']] = (float)$m['vacation_days_total'];
         } catch (Throwable $e) { $pdo->rollBack(); error_log('[vacation-year] ' . $m['id'] . ': ' . $e->getMessage()); }
     }
+    if ($was) { $row = $pdo->query("SELECT id, attendance_rules FROM app_settings LIMIT 1")->fetch(PDO::FETCH_ASSOC); $rules = json_decode((string)$row['attendance_rules'], true) ?: []; $o = (string)($newYear - 1);
+        $rules['vacation_year']['was'][$o] = $was + (array)($rules['vacation_year']['was'][$o] ?? []); $pdo->prepare("UPDATE app_settings SET attendance_rules = ? WHERE id = ?")->execute([json_encode($rules, JSON_UNESCAPED_UNICODE), $row['id']]); }
     return $n;
 }
 
