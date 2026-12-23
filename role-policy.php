@@ -182,6 +182,7 @@ function rpClientWhereInner(PDO $pdo, array $s, $table, array &$bind) {
 function rpClientFilterRows(array $rows, $table) {
     foreach ($rows as &$r) {
         if ($table === 'team_members') { $r = array_intersect_key($r, array_flip(['id','name','email','role','title','avatar_url','status'])); continue; }
+        if ($table === 'clients') unset($r['notes']);   // the team's internal notes about this client
         $re = in_array($table, ['app_settings', 'branding_assets'], true) ? '/key|token|secret|password|smtp|credential|webhook/i' : '/password|token|secret|api_key|smtp|salary/i';
         foreach (array_keys($r) as $k) if (preg_match($re, $k)) unset($r[$k]);
     }

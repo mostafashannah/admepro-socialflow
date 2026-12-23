@@ -263,7 +263,7 @@ try {
         $role = $cu['role'] ?: 'client_member';
         $token = authCreateSession($pdo, 'client', $cu, $role, $cu['client_id'] ?? null);
         $clientOrg = $org ? $decode($org) : ['name' => $cu['client_name'] ?? '', 'id' => $cu['client_id'] ?? ''];
-        unset($clientOrg['portal_password']);
+        unset($clientOrg['portal_password'], $clientOrg['notes']);   // notes = the team's internal notes
         authOut(200, ['token' => $token, 'user' => array_merge($decode($strip($cu)), ['isClient' => true, 'role' => $role, 'clientOrg' => $clientOrg])]);
     }
     // Legacy: the client record's own email + portal password.
@@ -273,6 +273,7 @@ try {
     if ($cl && (string)($cl['portal_password'] ?? '') !== '' && hash_equals((string)$cl['portal_password'], $password)) {
         authLogAttempt($pdo, $email, true);
         $token = authCreateSession($pdo, 'client', $cl, 'client_admin', $cl['id']);
+        unset($cl['notes'], $cl['portal_password'], $cl['password_hash']);
         authOut(200, ['token' => $token, 'user' => array_merge($decode($cl), ['isClient' => true, 'role' => 'client_admin'])]);
     }
     authLogAttempt($pdo, $email, false);

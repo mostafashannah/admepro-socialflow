@@ -226,7 +226,7 @@ try {
 
         if ($CLIENT) {
             $cw = rpClientWhere($pdo, $CLIENT, $table, $bindings);
-            if ($cw === null) { echo json_encode([]); exit; }   // nothing in this table belongs to a client
+            if ($cw === null || $table === 'client_memory') { echo json_encode([]); exit; }   // nothing in this table belongs to a client; client memory is the team's internal notes
             $where = $where ? ($where . " AND ($cw)") : "WHERE $cw";
         }
         if ($TEAM && !rpTeamTableAllowed($pdo, $TEAM, $table) && $table !== 'payroll_runs') { echo json_encode([]); exit; }
