@@ -1753,7 +1753,24 @@ function sbOrder(sort) {
   return `${col}.${desc ? "desc" : "asc"}`;
 }
 
-const sfLists = new Map();   // last copy of each whole list, in this tab's memory only (gone on refresh)
+// The app loads the newest COMMENTS_MAX comments (the server's maximum). Older ones are loaded for one task / application when it is opened.
+const COMMENTS_MAX = 5000;
+const sfCommentAt = c => new Date(c.created_date||c.created_at||0).getTime()||0;
+const sfOldestAt = list => list.reduce((m,c)=>String(c.id||"").startsWith("local_")?m:Math.min(m,sfCommentAt(c)),Infinity);
+// The minute reload brings only the newest again: keep the older ones that were already opened.
+function sfKeepOlder(fresh, current) {
+  if(fresh===current || fresh.length<COMMENTS_MAX) return fresh;
+  const from=sfOldestAt(fresh), ids=new Set(fresh.map(c=>c.id));
+  const old=(current||[]).filter(c=>!ids.has(c.id)&&!String(c.id||"").startsWith("local_")&&sfCommentAt(c)<=from);
+  return old.length?[...fresh,...old]:fresh;
+}
+// Adds an opened thread's comments that are not in the list yet.
+function sfAddThread(current, thread) {
+  const ids=new Set((current||[]).map(c=>c.id)), from=(current||[]).length>=COMMENTS_MAX?sfOldestAt((current||[]).slice(0,COMMENTS_MAX)):Infinity;
+  const add=(thread||[]).filter(c=>!ids.has(c.id)&&sfCommentAt(c)<=from);
+  return add.length?[...current,...add]:current;
+}
+const sfLists = new Map();  // last copy of each whole list, in this tab's memory only (gone on refresh)
 // Query / list — returns {entities:[]}
 async function qe(entityName, query={}, sort=null, limit=500) {
   try {
@@ -49400,6 +49417,7 @@ function ApplicationCommentsSection({application, comments, team, currentUser, o
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const thread = comments.filter(c=>c.post_id===application.id).sort((a,b)=>new Date(a.created_date||a.created_at)-new Date(b.created_date||b.created_at));
+  useEffect(()=>{ window.dispatchEvent(new CustomEvent("sf-open-thread",{detail:application.id})); },[application.id]);
 
   const send = async () => {
     if(!text.trim()) return;
@@ -58595,7 +58613,7 @@ function App() {
   // one-time load at app startup.
   const refreshFinance = async () => {
     const [expR,payR,subPayR,noteR] = await Promise.all([
-      qe("Expense",{},"-date",1000).catch(()=>({entities:[]})),
+      qe("Expense",{},"-date",5000).catch(()=>({entities:[]})),
       qe("Payment",{},"payment_date").catch(()=>({entities:[]})),
       qe("SubscriptionPayment",{},"-payment_date").catch(()=>({entities:[]})),
       qe("FinanceClientNote").catch(()=>({entities:[]})),
@@ -58695,7 +58713,7 @@ function App() {
         // showed no comment/attachment there even right after a hard
         // refresh. Sorted descending (newest first) instead, same fix
         // pattern as Leads below.
-        qe("Comment",{},"-created_at",5000), // 0
+        qe("Comment",{},"-created_at",COMMENTS_MAX), // 0
         qe("Asset",{},"-created_at",5000), // 1 — default limit(500), unsorted, silently dropped the newest uploads once the library grew past 500
         qe("TimeLog"), // 2
         qe("Template"), // 3
@@ -58740,7 +58758,7 @@ function App() {
         qe("AttendanceRecord",{},"-work_date",1000), // 42
         qe("ContactReport",{},"-created_at",500), // 43
         qe("LeadNotifySetting"), // 44
-        qe("Expense",{},"-date",1000), // 45
+        qe("Expense",{},"-date",5000), // 45 — was 1000: the oldest ones would have dropped out of the totals
         qe("FinanceClientNote"), // 46
         qe("ContactReportActivity",{},"-created_at",2000), // 47
         qe("MaiReportSession",{},"-started_at",2000), // 48
@@ -58754,7 +58772,7 @@ function App() {
       if(wave2[13].status==="fulfilled" && wave2[13].value?.entities?.length) setEmailSettings(wave2[13].value.entities[0]);
 
       setData(d=>({...d,
-        comments: pick(wave2[0], d.comments),
+        comments: sfKeepOlder(pick(wave2[0], d.comments), d.comments),
         assets: pick(wave2[1], d.assets),
         timelogs: pick(wave2[2], d.timelogs),
         templates: pick(wave2[3], d.templates),
@@ -58818,6 +58836,17 @@ function App() {
     const autoRefresh = setInterval(() => { if(document.visibilityState==="visible" && loadUserRef.current) load(true); }, 60000);
     return () => clearInterval(autoRefresh);
   },[!!currentUser]);
+
+  // Opening a task (or an application, see ApplicationCommentsSection) loads its comments that are older than the loaded list.
+  const [openThread, setOpenThread] = useState("");
+  useEffect(()=>{ const h=e=>setOpenThread(String(e.detail||"")); window.addEventListener("sf-open-thread",h); return ()=>window.removeEventListener("sf-open-thread",h); },[]);
+  const threadId = selectedPost?.id || openThread, commentsFull = (data.comments||[]).length>=COMMENTS_MAX;
+  useEffect(()=>{
+    if(!threadId || !commentsFull || String(threadId).startsWith("local_")) return;
+    let live=true;
+    qe("Comment",{post_id:threadId},"-created_at",COMMENTS_MAX).then(r=>{ if(live&&r.ok) setData(d=>({...d,comments:sfAddThread(d.comments||[],r.entities)})); });
+    return ()=>{ live=false; };
+  },[threadId, commentsFull]);
 
   // ── Helpers ──────────────────────────────────────────────────
   // Creates a record optimistically, then replaces local temp ID with real Supabase UUID
