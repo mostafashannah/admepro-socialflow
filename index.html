@@ -61,9 +61,14 @@ document.querySelectorAll('link[rel~="icon"],link[rel="apple-touch-icon"]').forE
 <link rel="apple-touch-startup-image" href="/sf5-512.png" media="(device-width: 402px) and (device-height: 874px)"/>
 <link rel="apple-touch-startup-image" href="/sf5-512.png"/>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800&family=DM+Sans:wght@500;600;700&display=swap" rel="stylesheet">
-<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
-<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- The font must not hold the page back: it is applied when it arrives. -->
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700;800&family=DM+Sans:wght@500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<!-- React comes from our own server, so opening the app does not wait for another website. -->
+<script src="/react-18.3.1.min.js" defer></script>
+<script src="/react-dom-18.3.1.min.js" defer></script>
+<!-- defer: downloads while the page is read, runs after it, always in this order -->
+<script src="/app.js?v=2330" defer></script>
 <style>
   html { -webkit-text-size-adjust:100%; text-size-adjust:100%; } /* stop phones/browsers inflating small text and breaking layouts */
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
@@ -149,6 +154,5 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline-offset:0
   // Loaded only when a feature needs one (PDF, Excel, Word, zip, HEIC) — no background downloads competing with the app.
 })();
 </script>
-<script src="/app.js?v=2330"></script>
 </body>
 </html>
