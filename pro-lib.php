@@ -1950,6 +1950,7 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
         }
         $title = trim((string)($input['title'] ?? ''));
         if ($title === '') return ['error' => 'A task title is required.'];
+        if (trim((string)($input['description'] ?? '')) === '') return ['error' => 'A brief is required. Ask what needs to be done and pass the answer as description. Do not make one up.'];
         // Assignee: match an active team member by (partial) name or exact email.
         $who = trim((string)($input['assigned_to'] ?? ''));
         $assignee = null;
@@ -2666,12 +2667,12 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
         if ($isAdmin || $isAD) {
             $tools = array_merge(proTools(), hrTools(), financeTools(), recruitmentTools(), reportTools(), [['name' => 'republish_failed', 'description' => 'Republish a post to the platform(s) where it FAILED (only when the user asks). Re-queues it for the auto-publisher, which sends only to platforms not yet live.', 'input_schema' => ['type' => 'object', 'properties' => ['post_title' => ['type' => 'string'], 'platform' => ['type' => 'string', 'description' => 'optional: one platform, e.g. instagram']], 'required' => ['post_title']]]], [[
                 'name' => 'create_task',
-                'description' => 'Create a new task in SocialFlow and assign it to a team member (admin / account director). Use when the admin asks to add/create/assign a task. Needs at least a title; resolve dates like "tomorrow" or "Sunday" to YYYY-MM-DD yourself (today is ' . date('Y-m-d l') . '). If the assignee is unclear, ask before calling. After it succeeds, confirm back in one short line: title, who, client, due.',
+                'description' => 'Create a new task in SocialFlow and assign it to a team member (admin / account director). Use when the admin asks to add/create/assign a task. Needs a title and a brief; resolve dates like "tomorrow" or "Sunday" to YYYY-MM-DD yourself (today is ' . date('Y-m-d l') . '). If the assignee is unclear, ask before calling. After it succeeds, confirm back in one short line: title, who, client, due.',
                 'input_schema' => [
                     'type' => 'object',
                     'properties' => [
                         'title'             => ['type' => 'string', 'description' => 'Short task title'],
-                        'description'       => ['type' => 'string', 'description' => 'Details / brief, optional'],
+                        'description'       => ['type' => 'string', 'description' => 'The brief: what needs to be done, in the sender\'s words. Required: if they did not say, ask them first, never invent it.'],
                         'assigned_to'       => ['type' => 'string', 'description' => 'Team member name (partial ok) or email'],
                         'client_name'       => ['type' => 'string', 'description' => 'Client the task is for, optional'],
                         'due_date'          => ['type' => 'string', 'description' => 'YYYY-MM-DD, defaults to today'],
@@ -2680,7 +2681,7 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                         'estimated_minutes' => ['type' => 'integer', 'description' => 'Expected effort in minutes, default 60'],
                         'stage'             => ['type' => 'string', 'description' => 'Optional pipeline stage override (planning, content_creation, design, internal_review...). Normally leave empty — it is picked from the assignee\'s role.'],
                     ],
-                    'required' => ['title'],
+                    'required' => ['title', 'description'],
                 ],
             ], [
                 'name' => 'generate_media',

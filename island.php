@@ -234,6 +234,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if ($act === 'add_task') {
         if ($role === 'client') sf_out(403, ['error' => 'Not allowed']);
         $title = trim((string)($in['title'] ?? '')); if ($title === '') sf_out(400, ['error' => 'Add a title']);
+        if (trim((string)($in['description'] ?? '')) === '') sf_out(400, ['error' => 'Write the brief first']);
         $cid = (string)($in['client_id'] ?? ''); $cname = '';
         if ($cid !== '') { $st = $pdo->prepare("SELECT name FROM clients WHERE id = ?"); $st->execute([$cid]); $cname = (string)($st->fetchColumn() ?: ''); }
         $to = $CAN_DECIDE_ALL && !empty($in['assigned_to']) ? (string)$in['assigned_to'] : $email;

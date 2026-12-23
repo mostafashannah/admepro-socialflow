@@ -10107,7 +10107,7 @@ function AddGenericTaskModal({open,onClose,projects,team,onAdd,onCreateProject,p
   const blank = {title:"",project_id:selectableProjects[0]?.id||"",task_category:"design",other_category:"",description:"",assigned_to:defaultAssignee,due_date:"",priority:"medium",stage:"planning"};
   // Opened by clicking a free slot on someone's Timeline (admin/AM only) —
   // prefill who it's for and when.
-  const [f,setF] = useState({...blank, ...(presetSlot?{assigned_to:presetSlot.assigned_to,due_date:presetSlot.due_date}:{})});
+  const [f,setF] = useState({...blank, ...(presetSlot?{assigned_to:presetSlot.assigned_to,due_date:presetSlot.due_date,stage:ROLE_OWNED_STAGE[(team||[]).find(m=>m.email===presetSlot.assigned_to)?.role]||"planning"}:{})});
   // Which pipeline phase this task starts at — controls who's eligible to be assigned.
   const eligibleTeam = eligibleAssignees(f.stage,team);
   const [saving,setSaving] = useState(false);
@@ -10205,6 +10205,7 @@ function AddGenericTaskModal({open,onClose,projects,team,onAdd,onCreateProject,p
         <Field label="Brief" required>
           <textarea value={f.description} onChange={e=>s("description",e.target.value)} rows={4} placeholder="What needs to be done, for which client/platform, key message, references, anything the person must know…" style={{...inputSt,resize:"vertical"}}/>
         </Field>
+        {!canSubmit&&<p style={{fontSize:12.5,color:"var(--text2)"}}>Still needed: {[!f.title.trim()&&"title",!(isNewProject?(newProjectName.trim()&&activeClientId):f.project_id)&&"project",!f.assigned_to&&"person",!f.due_date&&"due date",!f.description.trim()&&"brief"].filter(Boolean).join(", ")}.</p>}
         <Btn onClick={submit} disabled={!canSubmit||saving}>{creatingProject?<><Spinner size={14}/> Creating project…</>:saving?<Spinner size={14}/>:"Create Task"}</Btn>
       </div>
     </Modal>
@@ -10225,7 +10226,7 @@ function AddPostModal({open,onClose,projects,team,onAdd,onAddReady,onAddAsset,on
   const blankForm = {project_id:selectableProjects[0]?.id||"",title:"",platform:"instagram",post_type:"image",priority:"medium",stage:"planning",description:"",assigned_to:defaultAssignee,scheduled_date:"",caption:"",hashtags:"",scheduled_time:"",due_date:"",due_time:"",content_mode:"new",platforms:["instagram"],platform_types:{},media:[],cover:null,publish_mode:"schedule",postStory:false,storyImage:null,estimated_minutes:"",sector:"",x_caption:""};
   // Opened by clicking a free slot on someone's Timeline (admin/AM only) —
   // prefill who it's for and when, instead of making them re-pick both.
-  const [f,setF] = useState({...blankForm, ...(presetSlot?{...presetSlot, slot_start:presetSlot.due_time, due_time:""}:{})});   // the clicked time is the START; addPost turns it into the due time
+  const [f,setF] = useState({...blankForm, ...(presetSlot?{...presetSlot, slot_start:presetSlot.due_time, due_time:"", stage:ROLE_OWNED_STAGE[(team||[]).find(m=>m.email===presetSlot.assigned_to)?.role]||"planning"}:{})});   // the clicked time is the START; addPost turns it into the due time
   // Which pipeline phase this post starts at — controls who's eligible to
   // be assigned it (Brief -> AM, Content -> Content team, Design -> Design team).
   const eligibleTeam = eligibleAssignees(f.stage,team);
@@ -10768,6 +10769,7 @@ Return ONLY valid JSON (no markdown):
             )}
           </>
         )}
+        {step!==1&&f.content_mode==="new"&&!f.description.trim()&&<p style={{fontSize:12.5,color:"var(--text2)"}}>Write the brief to create this post.</p>}
         {/* Footer nav */}
         <div style={{display:"flex",gap:10,paddingTop:6,borderTop:"1px solid var(--border)",marginTop:4}}>
           {step===1
@@ -59313,6 +59315,9 @@ function App() {
   };
 
   const addPost = async (postData) => {
+    // Every new task needs a brief. Not asked for: client requests (the client writes them), routines (their checklist is the brief)
+    // and Ready Content (a finished post, saved straight as scheduled).
+    if(!postData.is_routine && !["client_request","scheduled"].includes(postData.stage) && !String(postData.description||postData.brief||"").trim()) { alert("Write the brief first. Every new task needs one."); return false; }
     // Client Requests are the one exception — the client submits a request
     // with no project attached yet; the account manager picks the project
     // when they move it forward to Brief (see handleStageChange overrides).
@@ -64275,7 +64280,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
       clients={data.clients}
       projects={data.projects}
       team={data.team}
-      onAdd={async d=>{ await addPost(d); setToast("Task created"); }}
+      onAdd={async d=>{ const r=await addPost(d); if(r===false||r===undefined) return false; setToast("Task created"); return r; }}
       onCreateProject={addProjectQuick}
       currentUser={currentUser}
     />}
