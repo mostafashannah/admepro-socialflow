@@ -23596,15 +23596,15 @@ function shortfallHoursFor(worked) {
   if(worked >= 8) return 0;
   return Math.max(0, 9 - worked);
 }
-// Extra hours beyond a daily threshold (default 9h/day), from imported
+// Extra hours over the 8h day, counted from 15 minutes (same as the daily rows and attendance-rules-lib.php), from
 // attendance rows — total plus a per-month breakdown for the monthly sheet.
-function calcExtraHours(records, threshold=9) {
+function calcExtraHours(records) {
   let total = 0;
   const perMonth = {};
   (records||[]).forEach(a=>{
     const worked = workedHoursFor(a.check_in, a.check_out);
     if(worked==null) return;
-    const extra = Math.max(0, worked-threshold);
+    const extra = sfSheetExtra(a);
     if(extra>0) {
       total += extra;
       const mKey = (a.work_date||"").slice(0,7);
@@ -25548,7 +25548,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
                   else if(a.status==="weekend"||a.status==="holiday") dayOffCt++;
                   const worked = workedHoursFor(a.check_in, a.check_out);
                   if(worked!=null) {
-                    extraH += Math.max(0, worked-9);
+                    extraH += sfSheetExtra(a);
                     if(a.status==="present") deductH += shortfallHoursFor(worked);
                   }
                 });
@@ -25867,7 +25867,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
       </div>
 
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:20}}>
-        <h3 style={{fontWeight:700,fontSize:14,marginBottom:8}}>Extra Hours <span style={{fontWeight:400,color:"var(--text3)",fontSize:11}}>(beyond 9h/day, from imported attendance)</span></h3>
+        <h3 style={{fontWeight:700,fontSize:14,marginBottom:8}}>Extra Hours <span style={{fontWeight:400,color:"var(--text3)",fontSize:11}}>(over 8h a day, from 15 minutes)</span></h3>
         {overtime.total<=0 ? (
           <p style={{fontSize:13,color:"var(--text3)"}}>No extra hours recorded.</p>
         ) : (
@@ -40810,6 +40810,8 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
               <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
                 {stat("Present",c("present")+c("late"),"#05944F")}{stat("Absent",c("absent"),c("absent")?"#E11900":undefined)}{stat("WFH",c("wfh"))}{stat("Leave",c("leave"))}
                 {stat("Avg check-in",hhmm(avgIn))}{stat("Avg hours/day",avgH==null?"—":avgH.toFixed(1))}{missingOut?stat("No check-out",missingOut,"#B7791F"):null}
+                {(()=>{ const got=a=>dayInfo.days?.[String(a.work_date).slice(0,10)]?.extra||0; const credited=rows.reduce((x,a)=>x+got(a),0), total=rows.reduce((x,a)=>x+(got(a)||sfSheetExtra(a)),0);
+                  return <>{stat("Total extra time",total>0?sfHm(total):"0h",total>0?"#05944F":undefined)}{total>0&&stat("Credited to vacation",credited>0?sfHm(credited):"0h")}</>; })()}
               </div>
               <div style={{overflowX:"auto"}}>
                 <table style={{width:"100%",borderCollapse:"collapse",minWidth:720}}>
