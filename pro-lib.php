@@ -2111,7 +2111,9 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
                   AND stage NOT IN ('published', 'approved', 'rejected', 'cancelled', 'scheduled', 'on_hold')
                   AND (leader_review_status IS NULL OR leader_review_status <> 'pending')";
         $params = [':e1' => $email, ':e2' => $email, ':e3' => $email, ':e4' => $email];
-        if ($ownedStage) { $sql .= " AND stage = :st"; $params[':st'] = $ownedStage; }
+        if ($ownedStage) { $sql .= " AND (is_routine = 1 OR stage = :st)"; $params[':st'] = $ownedStage; }
+        // Account managers: only the Brief (and their routines) is on their timeline, same as the app.
+        elseif (in_array($member['role'], ['account_manager', 'account_director', 'account_executive'], true)) $sql .= " AND (is_routine = 1 OR stage = 'planning')";
         $sql .= " AND (due_date = :d OR due_date IS NULL OR due_date = '')";
         $params[':d'] = $date;
         $sql .= " ORDER BY (due_date IS NULL OR due_date = '') ASC, due_time ASC, priority = 'urgent' DESC, priority = 'high' DESC LIMIT 30";

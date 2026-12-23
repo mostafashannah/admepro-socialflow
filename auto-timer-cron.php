@@ -45,6 +45,7 @@ foreach ($pdo->query("SELECT id, email, name, role, employment_type, work_days F
 
 // Check-in rule. $needsCheckin: emails on the SocialFlow check-in list. $checkedIn: those who have checked in today.
 // If the list cannot be read, nobody is held back (timers work as before).
+$ACCT = ['account_manager', 'account_director', 'account_executive'];   // on shared work only during Brief, or for their own step (same as the timeline)
 $needsCheckin = []; $checkedIn = [];
 try {
     foreach ((json_decode((string)$pdo->query("SELECT v FROM sf_attendance_cfg WHERE k = 'members'")->fetchColumn(), true) ?: []) as $__e) $needsCheckin[strtolower(trim((string)$__e))] = 1;
@@ -87,7 +88,7 @@ foreach ($todayPosts->fetchAll(PDO::FETCH_ASSOC) as $p) {
         $owner = $p['stage'] === 'design' ? ($p['design_assigned_to'] ?: $p['assigned_to']) : ($p['content_assigned_to'] ?: $p['assigned_to']);
         $m = $members[strtolower((string)$owner)] ?? null;
         if (!$m || $OWNED[$m['role']] !== $p['stage']) continue;
-        if (!empty($done0[$owner])) { $doneKeys[strtolower($owner) . '|' . $p['id']] = 1; continue; }   // finished their part of a shared task
+        if (!empty($done0[$owner]) && !in_array((string)($p['assigned_to_extra'] ?? ''), ['', '[]'], true)) { $doneKeys[strtolower($owner) . '|' . $p['id']] = 1; continue; }   // finished their part of a shared task
     }
     $due = $hasTime ? (int)$mm[1] * 60 + (int)$mm[2] : null;
     $overdue = !empty($p['due_date']) && substr($p['due_date'], 0, 10) < $today;
@@ -102,7 +103,7 @@ foreach ($todayPosts->fetchAll(PDO::FETCH_ASSOC) as $p) {
 // Coworkers: a shared task also runs on each coworker's clock, from when they joined (or the task's start) to its due time.
 $cowStmt = $pdo->prepare("SELECT id, title, project_id, stage, due_date, due_time, estimated_minutes, assigned_to, assigned_to_extra, coworker_since FROM posts
     WHERE (is_routine IS NULL OR is_routine = 0) AND (is_plan_parent IS NULL OR is_plan_parent = 0) AND stage IN ('planning','content_creation','design')
-      AND (leader_review_status IS NULL OR leader_review_status <> 'pending') AND assigned_to_extra IS NOT NULL AND assigned_to_extra <> '[]' AND (task_steps IS NULL OR task_steps = '[]') AND LEFT(due_date,10) = ?");
+      AND (leader_review_status IS NULL OR leader_review_status <> 'pending') AND assigned_to_extra IS NOT NULL AND assigned_to_extra <> '[]' AND (task_steps IS NULL OR task_steps = '[]') AND due_date <> '' AND LEFT(due_date,10) <= ?");
 $cowStmt->execute([$today]);
 $cowWin = []; // "email|post" => [start, end]
 foreach ($cowStmt->fetchAll(PDO::FETCH_ASSOC) as $p) {
@@ -113,7 +114,11 @@ foreach ($cowStmt->fetchAll(PDO::FETCH_ASSOC) as $p) {
     $start = max($WORK_START, $end - $est);
     foreach ($extra as $em) {
         $m = $allMembers[strtolower((string)$em)] ?? null; if (!$m || strtolower($em) === strtolower((string)$p['assigned_to'])) continue;
+        if (in_array($m['role'], $ACCT, true) && $p['stage'] !== 'planning') continue;
         if (!empty($since['_done'][$em])) { $doneKeys[strtolower($em) . '|' . $p['id']] = 1; continue; }
+        $late = substr((string)$p['due_date'], 0, 10) < $today;   // not finished on its day: carried over, any time today
+        if ($late) { $p['_member'] = $m; $p['_est'] = $est; $p['_due'] = $AUTO_END; $p['_rank'] = [0, 0, 0]; unset($p['_cow']); $p['priority'] = 'high'; $p['is_routine'] = 0;
+            $byOwner[strtolower($m['email'])][] = $p; $ownerOf[$p['id']] = $ownerOf[$p['id']] ?? strtolower($m['email']); continue; }
         $st = $start;
         if (!empty($since[$em])) { $j = new DateTime($since[$em]); $j->setTimezone(new DateTimeZone('Africa/Cairo')); if ($j->format('Y-m-d') === $today) $st = max($start, (int)$j->format('H') * 60 + (int)$j->format('i')); }
         if ($st >= $end) continue;
@@ -126,14 +131,28 @@ foreach ($cowStmt->fetchAll(PDO::FETCH_ASSOC) as $p) {
 // Task flow steps: each person's clock runs only inside their own step window, until they submit their part.
 $stepStmt = $pdo->prepare("SELECT id, title, project_id, stage, due_date, due_time, task_steps FROM posts
     WHERE task_steps IS NOT NULL AND task_steps <> '[]' AND stage IN ('planning','content_creation','design')
-      AND (leader_review_status IS NULL OR leader_review_status <> 'pending') AND LEFT(due_date,10) = ?");
+      AND (leader_review_status IS NULL OR leader_review_status <> 'pending') AND due_date <> '' AND LEFT(due_date,10) <= ?");
 $stepStmt->execute([$today]);
 foreach ($stepStmt->fetchAll(PDO::FETCH_ASSOC) as $p) {
-    foreach ((json_decode((string)$p['task_steps'], true) ?: []) as $stp) {
+    $all = json_decode((string)$p['task_steps'], true) ?: []; $late = substr((string)$p['due_date'], 0, 10) < $today;
+    // Submitted all their steps: their timer on this task stops.
+    foreach ($all as $stp) if (!array_filter($all, fn($x) => strtolower((string)($x['email'] ?? '')) === strtolower((string)($stp['email'] ?? '')) && ($x['status'] ?? '') !== 'submitted')) $doneKeys[strtolower((string)($stp['email'] ?? '')) . '|' . $p['id']] = 1;
+    foreach ($all as $stp) {
         if (($stp['status'] ?? '') === 'submitted') continue;
+        // A step waits for every step with a lower number; if the last of them came in after its start, it runs the same length from then.
+        $wait = false; $from = 0;
+        foreach ($all as $b4) if ((int)($b4['n'] ?? 1) < (int)($stp['n'] ?? 1)) {
+            if (($b4['status'] ?? '') !== 'submitted') { $wait = true; break; }
+            if (!empty($b4['submitted_at'])) { $j = new DateTime($b4['submitted_at']); $j->setTimezone(new DateTimeZone('Africa/Cairo')); if ($j->format('Y-m-d') === $today) $from = max($from, (int)$j->format('H') * 60 + (int)$j->format('i')); }
+        }
+        if ($wait) continue;
         $m = $allMembers[strtolower((string)($stp['email'] ?? ''))] ?? null; if (!$m) continue;
         if (!preg_match('/^(\d{1,2}):(\d{2})/', (string)($stp['from'] ?? ''), $a) || !preg_match('/^(\d{1,2}):(\d{2})/', (string)($stp['to'] ?? ''), $b)) continue;
         $st = (int)$a[1] * 60 + (int)$a[2]; $en = (int)$b[1] * 60 + (int)$b[2]; if ($en <= $st) continue;
+        if ($late) { $q = $p; $q['_member'] = $m; $q['_est'] = $en - $st; $q['_due'] = $AUTO_END; $q['_rank'] = [0, 0, 0]; $q['priority'] = 'high'; $q['is_routine'] = 0; $q['estimated_minutes'] = $en - $st;
+            $byOwner[strtolower($m['email'])][] = $q; $ownerOf[$p['id']] = $ownerOf[$p['id']] ?? strtolower($m['email']); continue; }
+        if ($from > $st) { $en += $from - $st; $st = $from; }
+        $have = $cowWin[strtolower($m['email']) . '|' . $p['id']] ?? null; if ($have && $nowMins < $have[1]) continue;   // two steps for one person: one window at a time
         $q = $p; $q['_member'] = $m; $q['_est'] = $en - $st; $q['_due'] = $en; $q['_rank'] = [0, $st, 0]; $q['_cow'] = [$st, $en]; $q['priority'] = 'high'; $q['is_routine'] = 0; $q['estimated_minutes'] = $en - $st;
         $byOwner[strtolower($m['email'])][] = $q;
         $cowWin[strtolower($m['email']) . '|' . $p['id']] = [$st, $en];
@@ -169,7 +188,7 @@ foreach ($pdo->query("SELECT * FROM time_entries WHERE status = 'active'")->fetc
     if (isset($doneKeys[strtolower((string)$e['user_email']) . '|' . $e['post_id']])) { $pauseRow($e); continue; }   // done with their part (even a timer started by hand)
     $cw = $cowWin[strtolower((string)$e['user_email']) . '|' . $e['post_id']] ?? null;
     if ($auto && $cw && $nowMins >= $cw[1]) { $pauseRow($e); continue; }                     // coworker's part ends at the task's due time
-    foreach ($cowWin as $k => [$a0, $b0]) { [$em0, $pid0] = explode('|', $k, 2);
+    if (!($cw && $nowMins >= $cw[0] && $nowMins < $cw[1])) foreach ($cowWin as $k => [$a0, $b0]) { [$em0, $pid0] = explode('|', $k, 2);
         if ($auto && $em0 === strtolower((string)$e['user_email']) && $pid0 !== $e['post_id'] && $nowMins >= $a0 && $nowMins < $b0) { $pauseRow($e); continue 2; } } // their shared-task window is open: switch to it
 }
 

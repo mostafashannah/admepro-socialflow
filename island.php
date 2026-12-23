@@ -527,10 +527,12 @@ try {
             $byEmail[$k]['blocks'][] = ['title' => (string)($r['title'] ?? 'Task'), 'client' => '', 'start' => $start->format('H:i'), 'end' => $end->format('H:i'), 'active' => $r['status'] === 'active'];
         }
         // tasks due today
-        $st = $pdo->prepare("SELECT assigned_to, design_assigned_to, content_assigned_to, title, due_time, client_name FROM posts WHERE due_date = ? AND (stage IS NULL OR stage NOT IN ('published','scheduled','approved','rejected','done','completed','cancelled'))");
+        $st = $pdo->prepare("SELECT stage, is_routine, assigned_to, design_assigned_to, content_assigned_to, title, due_time, client_name FROM posts WHERE due_date = ? AND (is_routine = 1 OR stage IN ('planning','content_creation','design'))");
         $st->execute([$today]);
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
-            foreach (array_unique(array_filter([$r['assigned_to'], $r['design_assigned_to'], $r['content_assigned_to']])) as $e) {
+            // same rule as the timeline: a task sits only with the person doing its current phase
+            $who = !empty($r['is_routine']) ? $r['assigned_to'] : ($r['stage'] === 'design' ? ($r['design_assigned_to'] ?: $r['assigned_to']) : ($r['stage'] === 'content_creation' ? ($r['content_assigned_to'] ?: $r['assigned_to']) : $r['assigned_to']));
+            foreach (array_filter([$who]) as $e) {
                 $k = strtolower((string)$e); if (!isset($byEmail[$k]) || count($byEmail[$k]['items']) >= 10) continue;
                 $byEmail[$k]['items'][] = ['title' => (string)$r['title'], 'time' => $r['due_time'] ? substr((string)$r['due_time'], 0, 5) : '', 'client' => (string)($r['client_name'] ?? '')];
             }
