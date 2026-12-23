@@ -704,7 +704,8 @@ final class IslandModel: ObservableObject {
     func askPro() {
         let q = proInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !proBusy else { return }
-        pinned = true; proBusy = true; proReply = ""; proInput = ""
+        if expanded { pinned = true }
+        proBusy = true; proReply = ""; proInput = ""
         lastQuestion = q
         proMessages.append(["role": "user", "content": q])
         if !IslandModel.isMacRequest(q) {
@@ -840,7 +841,9 @@ final class IslandModel: ObservableObject {
 
     // MARK: Pro file commands — "put the file ahmed on the Desktop in task New Year" / "download New Year files to Downloads"
     struct PendingFileAction { let text: String; let run: () -> Void }
-    @Published var pendingFile: PendingFileAction?
+    @Published var pendingFile: PendingFileAction? {
+        didSet { if pendingFile != nil && !expanded { tab = .pro; pinned = true; expanded = true } }   // needs your Confirm click, so it opens
+    }
 
     func folderURL(_ hint: String) -> URL {
         let fm = FileManager.default, home = fm.homeDirectoryForCurrentUser
@@ -1254,7 +1257,7 @@ struct IslandView: View {
     }
     // One shape that morphs (like Apple's Dynamic Island): its size and corners spring between the notch
     // and the open island, while the content fades/shrinks a moment before it closes and after it opens.
-    var liveWide: Bool { m.alert != nil || m.voiceState == "listening" || m.voiceState == "thinking" }
+    var liveWide: Bool { m.alert != nil || ["listening", "thinking", "speaking"].contains(m.voiceState) }
     var islandW: CGFloat { m.expanded ? kWide : (liveWide ? 460 : kCollapsed.width) }
     var islandH: CGFloat { m.expanded ? max(m.contentSize.height, 120) : kCollapsed.height }
     var morph: Animation { .spring(response: 0.48, dampingFraction: 0.8, blendDuration: 0.1) }
@@ -1326,11 +1329,15 @@ struct IslandView: View {
         }
     }
     @ViewBuilder var collapsedView: some View {
-        if m.voiceState == "listening" || m.voiceState == "thinking" {
-            HStack(spacing: 8) {
-                Image(systemName: "waveform").foregroundColor(WidgetKind.pro.color)
-                Text(m.proInput.isEmpty ? "Pro is listening…" : m.proInput).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+        if ["listening", "thinking", "speaking"].contains(m.voiceState) {
+            // words on the left and a sign on the right, so nothing hides behind the camera notch
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles").font(.system(size: 10, weight: .bold)).foregroundColor(WidgetKind.pro.color)
+                Text(m.voiceState == "listening" ? "Listening…" : (m.voiceState == "thinking" ? "Thinking…" : "Answering…"))
+                    .font(.system(size: 12, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 0)
+                Image(systemName: m.voiceState == "speaking" ? "speaker.wave.2.fill" : (m.voiceState == "thinking" ? "ellipsis" : "waveform"))
+                    .font(.system(size: 12, weight: .bold)).foregroundColor(m.voiceState == "listening" ? Color.green : WidgetKind.pro.color)
             }
             .padding(.horizontal, 16).frame(width: 460, height: kCollapsed.height)
         } else if let a = m.alert {
@@ -2820,7 +2827,8 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
     }
     private func show() {
         guard let m = m else { return }
-        m.proReply = ""; m.expanded = true; m.pinned = true; m.tab = .pro
+        m.proReply = ""
+        if m.expanded { m.pinned = true; m.tab = .pro }     // closed stays closed: the notch only shows a small "Listening…"
     }
     /// Back to waiting for "Hi Pro" (or fully off when always-listening is off).
     private func endConversation() {
@@ -3241,9 +3249,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(forName: .islandProTalk, object: nil, queue: .main) { [weak self] _ in
             guard let self = self else { return }
             self.lastActivity = Date()
-            NSApp.activate(ignoringOtherApps: true)
-            self.panel.makeKeyAndOrderFront(nil)
-            self.voice.listenOnce()      // speak your question — or just type it in the Pro box
+            if self.model.expanded {     // closed: keep the keyboard in the app you are using
+                NSApp.activate(ignoringOtherApps: true)
+                self.panel.makeKeyAndOrderFront(nil)
+            }
+            self.voice.listenOnce()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in if let k = self?.model.key { SFEngine.shared.warmUp(key: k) } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.model.checkForUpdate() }
