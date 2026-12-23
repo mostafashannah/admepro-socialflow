@@ -13,6 +13,8 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVE
  * language(s) when it has them. Nothing is guessed about the layout: if the repo has no articles to copy from, it says so.
  */
 
+require_once __DIR__ . '/github-app-lib.php'; // access_token may be a real GitHub token or a link through the SocialFlow GitHub App
+
 function wp_gh(string $method, string $repo, string $token, string $path, ?array $body = null): array {
     $ch = curl_init('https://api.github.com/repos/' . $repo . $path);
     $opts = [CURLOPT_CUSTOMREQUEST => $method, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60,
@@ -88,8 +90,8 @@ function wp_claude(string $prompt, int $maxTokens = 8000): array {
  * 200 + ['id' => slug, 'post_id' => slug, 'url' => ...] or [code, ['error' => ...]].
  */
 function website_publish_article(PDO $pdo, array $creds, array $post): array {
-    $repo = trim((string)($creds['page_id'] ?? '')); $token = trim((string)($creds['access_token'] ?? ''));
-    if ($repo === '' || $token === '') return [400, ['error' => 'The website connection has no repo or token (Client → Settings → Integrations → Website).']];
+    $repo = trim((string)($creds['page_id'] ?? '')); $token = gha_resolve_token($repo, trim((string)($creds['access_token'] ?? '')));
+    if ($repo === '' || $token === '') return [400, ['error' => 'The website connection has no repo or token, or the SocialFlow GitHub App cannot open this repo (Client → Settings → Integrations → Website).']];
     $branch = trim((string)($creds['branch'] ?? '')) ?: 'main';
     $root = trim((string)($creds['content_root'] ?? 'src/content'), '/');
     $postsDir = trim((string)($creds['posts_dir'] ?? 'posts'), '/') ?: 'posts';
@@ -211,13 +213,13 @@ function website_publish_article(PDO $pdo, array $creds, array $post): array {
 
 /** Checks a connection (used by the "Test connection" button): repo + token access, and the article format it found. */
 function website_test_connection(array $creds): array {
-    $repo = trim((string)($creds['page_id'] ?? '')); $token = trim((string)($creds['access_token'] ?? ''));
-    if ($repo === '' || $token === '') return ['ok' => false, 'error' => 'Enter the repo ("owner/name") and the GitHub token first.'];
+    $repo = trim((string)($creds['page_id'] ?? '')); $token = gha_resolve_token($repo, trim((string)($creds['access_token'] ?? '')));
+    if ($repo === '' || $token === '') return ['ok' => false, 'error' => gha_is_marker(trim((string)($creds['access_token'] ?? ''))) ? 'The SocialFlow GitHub App cannot open this repo. Link it from Website → Client sites.' : 'Enter the repo ("owner/name") and the GitHub token first.'];
     $branch = trim((string)($creds['branch'] ?? '')) ?: 'main'; $root = trim((string)($creds['content_root'] ?? 'src/content'), '/');
     $postsDir = trim((string)($creds['posts_dir'] ?? 'posts'), '/') ?: 'posts';
     [$c, $r] = wp_gh('GET', $repo, $token, '');
     if ($c !== 200) return ['ok' => false, 'error' => $c === 404 ? 'GitHub cannot find this repo (or the token cannot see it).' : ($c === 401 ? 'GitHub rejected the token.' : "GitHub HTTP $c")];
-    if (empty($r['permissions']['push'])) return ['ok' => false, 'error' => 'The token can read the repo but cannot write to it. Give it "Contents: Read and write".'];
+    if (!gha_is_marker(trim((string)($creds['access_token'] ?? ''))) && empty($r['permissions']['push'])) return ['ok' => false, 'error' => 'The token can read the repo but cannot write to it. Give it "Contents: Read and write".'];
     $scan = wp_scan($repo, $token, $branch, $root, $postsDir);
     if (isset($scan['error'])) return ['ok' => false, 'error' => $scan['error']];
     $out = ['ok' => true, 'repo' => $r['full_name'] ?? $repo, 'articles' => count($scan['files']), 'folder' => $scan['base']];

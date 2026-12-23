@@ -2643,11 +2643,20 @@ final class ProVoice: NSObject, AVSpeechSynthesizerDelegate {
     private var restartTimer: Timer?
     private var running = false
     private var oneShot = false
+    private var session = 0             // each begin() is a new session; answers from an older one are ignored
+    private var useServer = false       // the on-device speech model is missing on this Mac → use Apple's normal one
+    private var quickFails = 0
+    private var startedAt = Date()
     private let synth = AVSpeechSynthesizer()
     var speakReplies = false
 
     init(model: IslandModel) {
         super.init(); m = model; synth.delegate = self
+        // Headphones plugged in / out: macOS stops the microphone, so start listening again.
+        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            guard let self = self, self.running, !self.engine.isRunning, !self.synth.isSpeaking else { return }
+            self.begin()
+        }
         model.onProReply = { [weak self] text in self?.speak(text) }
         model.onCloseVoice = { [weak self] in self?.synth.stopSpeaking(at: .immediate) }
     }
@@ -2660,7 +2669,7 @@ final class ProVoice: NSObject, AVSpeechSynthesizerDelegate {
                 guard st == .authorized else { self.m?.voiceState = "Allow Speech Recognition in System Settings"; return }
                 AVCaptureDevice.requestAccess(for: .audio) { ok in
                     DispatchQueue.main.async {
-                        guard ok else { return }
+                        guard ok else { self.m?.voiceState = "Allow the Microphone in System Settings"; return }
                         self.synth.stopSpeaking(at: .immediate)
                         self.oneShot = true
                         self.begin()
@@ -2679,12 +2688,18 @@ final class ProVoice: NSObject, AVSpeechSynthesizerDelegate {
         SFSpeechRecognizer.requestAuthorization { st in
             DispatchQueue.main.async {
                 guard st == .authorized else { self.m?.voiceState = "Allow Speech Recognition in System Settings"; return }
-                AVCaptureDevice.requestAccess(for: .audio) { ok in DispatchQueue.main.async { if ok { self.running = true; self.begin() } } }
+                AVCaptureDevice.requestAccess(for: .audio) { ok in
+                    DispatchQueue.main.async {
+                        guard ok else { self.m?.voiceState = "Allow the Microphone in System Settings"; return }
+                        self.running = true; self.useServer = false; self.quickFails = 0
+                        self.begin()
+                    }
+                }
             }
         }
     }
     func stop() {
-        running = false; restartTimer?.invalidate(); silence?.invalidate()
+        running = false; session += 1; restartTimer?.invalidate(); silence?.invalidate()
         task?.cancel(); task = nil; req?.endAudio(); req = nil
         if engine.isRunning { engine.stop() }
         engine.inputNode.removeTap(onBus: 0)
@@ -2692,22 +2707,36 @@ final class ProVoice: NSObject, AVSpeechSynthesizerDelegate {
     }
     private func begin() {
         guard running || oneShot else { return }
+        session += 1
+        let mine = session
         task?.cancel(); task = nil; req?.endAudio()
         recognizer = SFSpeechRecognizer(locale: Locale(identifier: (m?.voiceArabic ?? false) ? "ar-EG" : "en-US"))
         let r = SFSpeechAudioBufferRecognitionRequest()
         r.shouldReportPartialResults = true
-        if recognizer?.supportsOnDeviceRecognition == true { r.requiresOnDeviceRecognition = true }
+        r.contextualStrings = ["Hi Pro", "Hey Pro", "هاي برو"]
+        let onDevice: Bool = !useServer && recognizer?.supportsOnDeviceRecognition == true
+        if onDevice { r.requiresOnDeviceRecognition = true }
         req = r
         let input = engine.inputNode
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self] buf, _ in self?.req?.append(buf) }
-        if !engine.isRunning { engine.prepare(); try? engine.start() }
-        lastText = ""; wakeEnd = nil
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { m?.voiceState = "No microphone found"; return }
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buf, _ in self?.req?.append(buf) }
+        if !engine.isRunning {
+            engine.prepare()
+            do { try engine.start() } catch { m?.voiceState = "The microphone could not start"; return }
+        }
+        let state: String = m?.voiceState ?? ""
+        if quickFails == 0 && !["", "listening", "thinking", "speaking"].contains(state) { m?.voiceState = "" }
+        lastText = ""; wakeEnd = nil; startedAt = Date()
         task = recognizer?.recognitionTask(with: r) { [weak self] res, err in
-            guard let self = self else { return }
-            if let res = res { DispatchQueue.main.async { self.heard(res.bestTranscription.formattedString) } }
-            if err != nil || (res?.isFinal ?? false) {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if self.running && !self.oneShot && !self.awake && !self.synth.isSpeaking { self.begin() } }
+            let text: String? = res?.bestTranscription.formattedString
+            let ended: Bool = err != nil || (res?.isFinal ?? false)
+            let code: Int = (err as NSError?)?.code ?? 0
+            DispatchQueue.main.async {
+                guard let self = self, mine == self.session else { return }
+                if let text = text { self.quickFails = 0; self.heard(text) }
+                if ended { self.sessionEnded(mine, code: code, failed: err != nil && text == nil, onDevice: onDevice) }
             }
         }
         // Recognition sessions last about a minute: refresh before that.
@@ -2717,11 +2746,29 @@ final class ProVoice: NSObject, AVSpeechSynthesizerDelegate {
             self.begin()
         }
     }
+    /// A listening session finished: start the next one. If it failed straight away, try Apple's normal speech service, then say what to fix.
+    private func sessionEnded(_ mine: Int, code: Int, failed: Bool, onDevice: Bool) {
+        var wait: Double = 0.6
+        let noSpeech: Bool = code == 1110
+        if failed && !noSpeech && Date().timeIntervalSince(startedAt) < 2 {
+            quickFails += 1
+            if onDevice { useServer = true }
+            else if quickFails >= 3 {
+                m?.voiceState = "Turn on Dictation: System Settings → Keyboard"
+                oneShot = false; awake = false; wait = 30
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            guard let self = self, mine == self.session, !self.synth.isSpeaking else { return }
+            if self.oneShot || (self.running && !self.awake) { self.begin() }
+        }
+    }
     private func heard(_ text: String) {
         lastText = text
         if !awake {
             let lower = text.lowercased()
-            let words = ["hi pro", "hey pro", "pro", "برو", "هاي برو"]
+            // "Hi Pro" is often written down as one of these.
+            let words = ["hi pro", "hey pro", "high pro", "hi bro", "hey bro", "hi, pro", "hey, pro", "pro", "هاي برو", "برو"]
             for w in words {
                 if let r = lower.range(of: w, options: .backwards), isWordBoundary(lower, r) {
                     awake = true

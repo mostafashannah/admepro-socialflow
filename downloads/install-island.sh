@@ -13,5 +13,8 @@ rm -rf "$TMP"
 # refresh macOS's cached icon so notifications show the SocialFlow logo
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/SocialFlow Island.app" 2>/dev/null || true
 killall NotificationCenter 2>/dev/null || true
+# macOS ties the microphone permission to one exact build: after an update the old "allowed" no longer counts, so ask again
+tccutil reset Microphone com.admepro.socialflow.island >/dev/null 2>&1 || true
+tccutil reset SpeechRecognition com.admepro.socialflow.island >/dev/null 2>&1 || true
 open "/Applications/SocialFlow Island.app"
 echo "Done! Now go back to SocialFlow and click 'Connect this Mac'."

@@ -34082,10 +34082,12 @@ function IntegrationWizard({open, onClose, onSave, existingIntegration, currentU
                   Articles are published by committing to the website's GitHub repo; the site rebuilds itself. The article format is learned from the articles the site already has, so the site needs at least one. If the site has a second language, the article is translated when it is published. The token needs <b>Contents: Read and write</b> on that repo.
                 </div>
                 <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
-                  <Field label="GitHub repo" required hint='"owner/name"'><input value={f.credentials?.page_id||""} onChange={e=>scred("page_id",e.target.value.trim())} placeholder="company/client-website" style={inputSt}/></Field>
+                  <Field label="GitHub repo" required hint='"owner/name"'><input disabled={String(f.credentials?.access_token||"").startsWith("ghapp:")} value={f.credentials?.page_id||""} onChange={e=>scred("page_id",e.target.value.trim())} placeholder="company/client-website" style={inputSt}/></Field>
                   <Field label="Branch"><input value={f.credentials?.branch||""} onChange={e=>scred("branch",e.target.value.trim())} placeholder="main" style={inputSt}/></Field>
                 </div>
-                <Field label="GitHub token" required><input type="password" value={f.credentials?.access_token||""} onChange={e=>scred("access_token",e.target.value.trim())} placeholder="github_pat_…" style={inputSt}/></Field>
+                {String(f.credentials?.access_token||"").startsWith("ghapp:")
+                  ? <p style={{fontSize:12,color:"var(--text2)"}}>✓ Connected through the SocialFlow GitHub App. No token needed. <button type="button" onClick={()=>scred("access_token","")} style={{textDecoration:"underline",fontSize:12,color:"var(--text2)"}}>Use a token instead</button></p>
+                  : <Field label="GitHub token" required hint="Easier: link the site in Website → Client sites, with no token."><input type="password" value={f.credentials?.access_token||""} onChange={e=>scred("access_token",e.target.value.trim())} placeholder="github_pat_…" style={inputSt}/></Field>}
                 <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
                   <Field label="Content folder" hint="where the site keeps content"><input value={f.credentials?.content_root||""} onChange={e=>scred("content_root",e.target.value.trim())} placeholder="src/content" style={inputSt}/></Field>
                   <Field label="Articles folder" hint="inside the content folder"><input value={f.credentials?.posts_dir||""} onChange={e=>scred("posts_dir",e.target.value.trim())} placeholder="posts" style={inputSt}/></Field>
@@ -37655,12 +37657,97 @@ function WebsiteSetup() {
     </div>);
 }
 
+// Every website repo in one list, linked to its client through SocialFlow's own GitHub App (github-app.php). Admins only.
+const ghAppCall = async (action, body) => {
+  const r = await fetch(window.location.origin+"/github-app.php?action="+action, body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:undefined);
+  const d = await r.json().catch(()=>({error:"Bad response"}));
+  if(!r.ok) throw new Error(d.error||("HTTP "+r.status));
+  return d;
+};
+function ClientSites() {
+  const [st, setSt] = useState(null); const [data, setData] = useState(null); const [err, setErr] = useState("");
+  const [pick, setPick] = useState({}); const [q, setQ] = useState(""); const [busy, setBusy] = useState(false); const [res, setRes] = useState(null);
+  const loadRepos = async () => { const d = await ghAppCall("repos"); setData(d); const p={}; d.repos.forEach(r=>{ if(r.suggest) p[r.repo]=r.suggest.client_id; }); setPick(p); };
+  const load = async () => { setErr(""); try { const s = await ghAppCall("status"); setSt(s); if(s.installed) await loadRepos(); } catch(e) { setErr(e.message); } };
+  useEffect(()=>{ load(); },[]);
+  const connect = async () => {
+    setBusy(true); setErr("");
+    try {
+      const d = await ghAppCall("start",{});
+      const f = document.createElement("form"); f.method="post"; f.action=d.url;
+      const i = document.createElement("input"); i.type="hidden"; i.name="manifest"; i.value=d.manifest; f.appendChild(i); document.body.appendChild(f); f.submit();
+    } catch(e) { setErr(e.message); setBusy(false); }
+  };
+  const link = async (links) => {
+    if(!links.length) return;
+    setBusy(true); setErr(""); setRes(null);
+    try { const d = await ghAppCall("link",{links}); setRes(d.results); await loadRepos(); } catch(e) { setErr(e.message); }
+    setBusy(false);
+  };
+  const errBox = err ? <div style={{...wCard,borderColor:"#ef4444",fontSize:13}}>{err}</div> : null;
+  if(!st) return errBox || <div style={{padding:30,textAlign:"center"}}><Spinner/></div>;
+  if(!st.created||!st.installed) return (
+    <div style={{...wCard,display:"flex",flexDirection:"column",gap:12,maxWidth:640}}>
+      <h3 style={{fontSize:16,fontWeight:800}}>Connect GitHub once, for every website</h3>
+      <p style={{fontSize:13,color:"var(--text2)",lineHeight:1.6}}>SocialFlow gets its own GitHub App. Install it on <b>All repositories</b> and every website repo appears here, ready to link to its client. No token per client.</p>
+      {errBox}
+      {st.error&&<p style={{fontSize:13,color:"#ef4444"}}>{st.error}</p>}
+      {!st.folder_ready&&<div style={{fontSize:13}}>First run this once on the server, then press Check again:
+        <code style={{display:"block",marginTop:6,padding:10,borderRadius:8,background:"var(--surface2)",fontSize:12,overflowX:"auto",whiteSpace:"pre"}}>{`install -d -o www-data -g www-data -m 700 ${st.folder}`}</code></div>}
+      <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+        {st.created&&!st.error&&<a href={st.install_url} style={{...wBtn(true),textDecoration:"none"}}>Install on GitHub</a>}
+        {(!st.created||st.error)&&<button onClick={connect} disabled={busy||!st.folder_ready} style={{...wBtn(true),opacity:busy||!st.folder_ready?0.5:1}}>{busy?"Opening GitHub…":"Connect GitHub"}</button>}
+        <button onClick={load} style={wBtn(false)}>Check again</button>
+      </div>
+    </div>);
+  if(!data) return errBox || <div style={{padding:30,textAlign:"center"}}><Spinner/><p style={{fontSize:12,color:"var(--text3)",marginTop:8}}>Reading your repos…</p></div>;
+  const shown = data.repos.filter(r=>!q||`${r.repo} ${r.site} ${r.linked?.client_name||""}`.toLowerCase().includes(q.toLowerCase()));
+  const sug = data.repos.filter(r=>r.suggest&&pick[r.repo]);
+  const old = data.repos.filter(r=>r.linked&&!r.linked.via_app&&!r.reserved);
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:12}}>
+      <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+        <p style={{fontSize:13,color:"var(--text2)",flex:"1 1 220px"}}><b style={{color:"var(--text)"}}>{data.repos.length}</b> repos on {st.account} · <b style={{color:"var(--text)"}}>{data.repos.filter(r=>r.linked).length}</b> linked to clients</p>
+        <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search repos…" style={{...wInput,width:200}}/>
+        {st.manage_url&&<a href={st.manage_url} target="_blank" rel="noreferrer" style={{...wBtn(false),textDecoration:"none"}}>Manage on GitHub ↗</a>}
+      </div>
+      {!st.all_repos&&<div style={{...wCard,borderColor:"#f59e0b",fontSize:13}}>The app only sees the repos you picked. Choose <b>All repositories</b> in Manage on GitHub so new websites show up by themselves.</div>}
+      {errBox}
+      {res&&<div style={{...wCard,fontSize:13,display:"flex",flexDirection:"column",gap:4}}>{res.map((x,i)=><div key={i}>{x.ok?<>✓ <b>{x.repo}</b> → {x.client}{x.updated?" (now uses the app)":x.articles?` · ${x.articles} articles found`:" · no articles found yet"}</>:<span style={{color:"#ef4444"}}>✕ <b>{x.repo}</b>: {x.error}</span>}</div>)}</div>}
+      {(sug.length>0||old.length>0)&&<div style={{...wCard,display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",fontSize:13}}>
+        <span style={{flex:"1 1 240px"}}>{sug.length>0?`${sug.length} suggested match${sug.length===1?"":"es"}. Check them below, then link them all.`:"These clients still use their own token."}</span>
+        {sug.length>0&&<button disabled={busy} onClick={()=>link(sug.map(r=>({repo:r.repo,client_id:pick[r.repo]})))} style={wBtn(true)}>{busy?"Linking…":`Link all ${sug.length}`}</button>}
+        {old.length>0&&<button disabled={busy} onClick={()=>{ if(window.confirm(`Replace the saved GitHub token of ${old.length} client website${old.length===1?"":"s"} with the app? All other settings stay.`)) link(old.map(r=>({repo:r.repo,client_id:r.linked.client_id}))); }} style={wBtn(false)}>Move {old.length} from token to app</button>}
+      </div>}
+      <div style={{...wCard,padding:0,overflow:"hidden"}}>
+        {shown.map((r,i)=>(
+          <div key={r.repo} style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",padding:"12px 16px",borderTop:i?"1px solid var(--border)":"none",opacity:r.archived?0.55:1}}>
+            <div style={{flex:"1 1 220px",minWidth:0}}>
+              <a href={r.url} target="_blank" rel="noreferrer" style={{fontSize:14,fontWeight:700,color:"var(--text)",textDecoration:"none",wordBreak:"break-word"}}>{r.name}</a>
+              <p style={{fontSize:12,color:"var(--text3)",wordBreak:"break-word"}}>{/^https?:/i.test(r.site)?<a href={r.site} target="_blank" rel="noreferrer" style={{color:"var(--text2)"}}>{r.site.replace(/^https?:\/\//,"")}</a>:"No site address found"}{r.pushed_at?` · updated ${new Date(r.pushed_at).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})}`:""}{r.archived?" · archived":""}</p>
+            </div>
+            {r.reserved?<span style={{fontSize:12,color:"var(--text3)",fontWeight:600}}>Agency repo</span>
+             :r.linked?<span style={{fontSize:13,fontWeight:700}}>✓ {r.linked.client_name||"Linked"}<span style={{fontWeight:500,color:"var(--text3)",fontSize:12}}>{!r.linked.active?" · inactive":r.linked.via_app?"":" · own token"}</span></span>
+             :r.archived?null
+             :<div style={{display:"flex",gap:8,alignItems:"center"}}>
+                <select value={pick[r.repo]||""} onChange={e=>{ const v=e.target.value; setPick(p=>({...p,[r.repo]:v})); }} aria-label={`Client for ${r.name}`} style={{...wInput,width:200}}>
+                  <option value="">Not a client site</option>
+                  {data.clients.filter(c=>!c.has_site).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+                <button disabled={busy||!pick[r.repo]} onClick={()=>link([{repo:r.repo,client_id:pick[r.repo]}])} style={{...wBtn(false),opacity:busy||!pick[r.repo]?0.5:1}}>Link</button>
+              </div>}
+          </div>))}
+        {shown.length===0&&<p style={{padding:24,textAlign:"center",fontSize:13,color:"var(--text3)"}}>No repos found.</p>}
+      </div>
+    </div>);
+}
+
 function WebsitePage({setPage}) {
   const [tab, setTab] = useState(()=>{ try{ return localStorage.getItem("sf_website_tab")||"overview"; }catch(e){ return "overview"; } });
   const [root, setRoot] = useState("src/content");
   useEffect(()=>{ try{ localStorage.setItem("sf_website_tab",tab); }catch(e){} },[tab]);
   useEffect(()=>{ wApi.get("status").then(s=>{ if(s.root!==undefined) setRoot(s.root); }).catch(()=>{}); },[]);
-  const tabs = [["overview","Overview"],["projects","Projects"],["insights","Insights"],["pages","Pages & SEO"],["leads","Leads"],["seo","SEO agent"],["files","Files"],["setup","Setup"]];
+  const tabs = [["overview","Overview"],["sites","Client sites"],["projects","Projects"],["insights","Insights"],["pages","Pages & SEO"],["leads","Leads"],["seo","SEO agent"],["files","Files"],["setup","Setup"]];
   return (
     <div style={{display:"flex",flexDirection:"column",gap:16}} className="fade-in">
       <div style={{display:"flex",alignItems:"flex-end",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
@@ -37674,6 +37761,7 @@ function WebsitePage({setPage}) {
         {tabs.map(([k,l])=><button key={k} onClick={()=>setTab(k)} style={{padding:"9px 16px",fontSize:13,fontWeight:600,whiteSpace:"nowrap",borderBottom:`2px solid ${tab===k?"var(--accent)":"transparent"}`,color:tab===k?"var(--accent)":"var(--text2)"}}>{l}</button>)}
       </div>
       {tab==="overview"&&<WebsiteOverview/>}
+      {tab==="sites"&&<ClientSites/>}
       {tab==="projects"&&<WebsiteProjects root={root}/>}
       {tab==="insights"&&<WebsiteInsights/>}
       {tab==="pages"&&<WebsitePages/>}
