@@ -16,6 +16,8 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVE
  *   - writes only on their own company's records
  */
 
+require_once __DIR__ . '/integration-mask-lib.php';
+
 const RP_DEFAULTS = [
     'hr' => ['hr.view_team','hr.edit_team','hr.manage_roles','hr.view_salary','hr.edit_salary','hr.view_performance','hr.approve_leave','hr.upload_attendance','hr.manage_recruitment'],
     'account_manager' => ['hr.view_performance','clients.manage','assets.manage','crm.leads','finance.quotes'],
@@ -30,6 +32,9 @@ const RP_SALARY_COLS = ['salary','probation_salary','bank_account','bank_name','
 const RP_SECRET_TEAM_COLS = ['password','password_hash'];
 const RP_PROTECTED_TEAM_COLS = ['role','status','email','password','password_hash','salary','probation_salary','probation_months','manager_id','team_leader_id',
     'employment_type','attendance_policy_exempt','termination_date','termination_reason','start_date'];
+
+// Leave balances: changed only by someone who may decide on that person's leave.
+const RP_LEAVE_COLS = ['vacation_days_total','vacation_days_used','wfh_days_total','wfh_days_used','personal_leave_hours_total','personal_leave_hours_used','extra_hours_banked'];
 
 /** Same rule as hasPerm() in app.jsx. */
 function rpHas(PDO $pdo, array $s, $key) {
@@ -111,6 +116,25 @@ function rpTeamFilterRows(PDO $pdo, array $s, $table, array $rows) {
     return $rows;
 }
 
+function rpRow(PDO $pdo, $table, $id) {
+    if (!$id) return null;
+    $st = $pdo->prepare("SELECT * FROM `$table` WHERE id = ? LIMIT 1"); $st->execute([(string)$id]);
+    return $st->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+/**
+ * May this person decide on leave / attendance of team member $memberId? Never on their own.
+ * The same people who see the Approve buttons today: the leave permission, account directors, the person's own manager / team leader,
+ * and the manager named on the request.
+ */
+function rpCanDecideLeave(PDO $pdo, array $s, $memberId, $requestManagerId = null) {
+    $me = (string)$s['user_id']; $memberId = (string)$memberId;
+    if ($memberId === '' || $memberId === $me) return false;
+    if (rpHas($pdo, $s, 'hr.approve_leave') || ($s['role'] ?? '') === 'account_director') return true;
+    if ($requestManagerId !== null && (string)$requestManagerId === $me) return true;
+    $m = rpRow($pdo, 'team_members', $memberId);
+    return $m && ((string)($m['manager_id'] ?? '') === $me || (string)($m['team_leader_id'] ?? '') === $me);
+}
+
 /** Returns the record to write (protected fields removed), or denies. */
 function rpTeamCheckWrite(PDO $pdo, array $s, $table, $method, $id, array $rec) {
     if (rpIsAdmin($s)) return $rec;
@@ -127,12 +151,51 @@ function rpTeamCheckWrite(PDO $pdo, array $s, $table, $method, $id, array $rec) 
         $own = (string)$id === $me;
         $canTeam = rpHas($pdo, $s, 'hr.edit_team');
         $canSal = rpHas($pdo, $s, 'hr.edit_salary');
+        // Only an admin makes an admin, changes an admin's account, or changes their own role.
+        if ($method === 'POST' && ($rec['role'] ?? '') === 'admin') rpDeny('Only an admin can add an admin');
+        $target = $method === 'PATCH' ? rpRow($pdo, 'team_members', $id) : null;
+        if ($target && ($target['role'] ?? '') === 'admin') $canTeam = false;
+        if ($method === 'PATCH' && ($own || ($rec['role'] ?? '') === 'admin')) unset($rec['role']);
+        // Leave balances: HR when editing someone, or whoever decides on that person's leave. On your own record they are left as they are.
+        if ($method === 'PATCH' && array_intersect_key($rec, array_flip(RP_LEAVE_COLS)) && ($own || (!rpHas($pdo, $s, 'hr.edit_team') && !rpCanDecideLeave($pdo, $s, $id)))) {
+            foreach (RP_LEAVE_COLS as $c) unset($rec[$c]);
+        }
         foreach (RP_PROTECTED_TEAM_COLS as $c) {
             if (!array_key_exists($c, $rec)) continue;
             if (($c === 'password' || $c === 'password_hash') && $own) continue;         // change your own password
             if (in_array($c, ['salary','probation_salary','probation_months'], true) ? $canSal : $canTeam) continue;
             unset($rec[$c]);
         }
+        return $rec;
+    }
+    if ($table === 'user_invitations' && $method !== 'DELETE') {   // an invitation becomes an account with the role written in it
+        if (($rec['role'] ?? '') === 'admin') rpDeny('Only an admin can invite an admin');
+        if (($method === 'POST' || isset($rec['role'])) && !rpHas($pdo, $s, 'hr.edit_team') && !rpHas($pdo, $s, 'hr.manage_recruitment') && !rpHas($pdo, $s, 'clients.manage')) rpDeny();
+    }
+    if ($table === 'leave_requests') {
+        if ($method === 'POST') {
+            $who = (string)($rec['team_member_id'] ?? '');
+            if (rpCanDecideLeave($pdo, $s, $who)) return $rec;
+            if ($who === $me && !empty($rec['is_company_wide']) && rpHas($pdo, $s, 'hr.approve_leave')) return $rec;   // a holiday declared for everyone includes the person declaring it
+            if ($who !== $me) rpDeny();
+            unset($rec['is_company_wide'], $rec['decided_at'], $rec['decision_note']);   // your own request always starts as pending
+            $rec['status'] = 'pending';
+            return $rec;
+        }
+        $row = rpRow($pdo, 'leave_requests', $id); if (!$row) rpDeny();
+        if (rpCanDecideLeave($pdo, $s, $row['team_member_id'] ?? '', $row['manager_id'] ?? null)) { unset($rec['team_member_id']); return $rec; }
+        // Otherwise: only your own request, only while it is still pending, and never the decision.
+        if ((string)($row['team_member_id'] ?? '') !== $me || ($row['status'] ?? '') !== 'pending') rpDeny();
+        if (isset($rec['status']) && $rec['status'] !== 'cancelled') rpDeny();
+        unset($rec['team_member_id'], $rec['manager_id'], $rec['manager_name'], $rec['decided_at'], $rec['decision_note'], $rec['is_company_wide']);
+        return $rec;
+    }
+    if (in_array($table, ['leave_credit_events', 'attendance_records'], true)) {
+        $row = $method === 'POST' ? $rec : rpRow($pdo, $table, $id); if (!$row) rpDeny();
+        $who = (string)($row['team_member_id'] ?? '');
+        $hr = $who !== $me && (rpHas($pdo, $s, 'hr.edit_team') || rpHas($pdo, $s, 'hr.upload_attendance'));
+        if (!$hr && !rpCanDecideLeave($pdo, $s, $who)) rpDeny();
+        if ($method === 'PATCH') unset($rec['team_member_id']);
         return $rec;
     }
     if ($method === 'DELETE' && in_array($table, ['clients', 'invoices', 'subscriptions', 'quotes', 'client_users'], true) && !rpHas($pdo, $s, 'clients.manage') && !rpCanFinance($pdo, $s)) rpDeny();
@@ -182,7 +245,8 @@ function rpClientWhereInner(PDO $pdo, array $s, $table, array &$bind) {
 function rpClientFilterRows(array $rows, $table) {
     foreach ($rows as &$r) {
         if ($table === 'team_members') { $r = array_intersect_key($r, array_flip(['id','name','email','role','title','avatar_url','status'])); continue; }
-        if ($table === 'clients') unset($r['notes']);   // the team's internal notes about this client
+        if ($table === 'clients') unset($r['notes'], $r['platform_credentials']);   // the team's internal notes about this client, and the saved platform logins
+        if ($table === 'integrations') { $r = sfMaskCredentials($r); unset($r['webhook_url'], $r['config']); }   // the portal works with a stand-in, never the real tokens
         $re = in_array($table, ['app_settings', 'branding_assets'], true) ? '/key|token|secret|password|smtp|credential|webhook/i' : '/password|token|secret|api_key|smtp|salary/i';
         foreach (array_keys($r) as $k) if (preg_match($re, $k)) unset($r[$k]);
     }
@@ -193,7 +257,7 @@ function rpClientFilterRows(array $rows, $table) {
 /** A client may only write records of its own company. */
 function rpClientCheckWrite(PDO $pdo, array $s, $table, $method, $id, array $rec) {
     if (in_array($table, ['team_members', 'role_permissions', 'app_settings', 'payroll_runs', 'expenses', 'payments', 'subscription_payments',
-        'outstanding_liabilities', 'outstanding_payments', 'finance_client_notes', 'clients', 'auth_sessions', 'auth_attempts'], true)) rpDeny();
+        'outstanding_liabilities', 'outstanding_payments', 'finance_client_notes', 'clients', 'integrations', 'leave_requests', 'leave_credit_events', 'attendance_records', 'auth_sessions', 'auth_attempts'], true)) rpDeny();
     if (in_array($table, ['notifications', 'activity_logs', 'email_logs'], true) && $method === 'POST') return $rec;
     $cl = rpClientInfo($pdo, $s);
     $bind = [];

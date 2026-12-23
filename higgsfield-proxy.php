@@ -5,6 +5,7 @@ require_once __DIR__ . '/auth-lib.php';
 require_once __DIR__ . '/higgsfield-lib.php';
 header('Content-Type: application/json');
 if (!authResolve()) { http_response_code(401); echo json_encode(['error' => 'Not signed in']); exit; }
+if ((authResolve()['session']['user_type'] ?? '') === 'guest') { http_response_code(403); echo json_encode(['error' => 'Not allowed for this link']); exit; } // public link pages never use this paid service
 $mode = $_GET['mode'] ?? 'ping';
 if ($mode === 'ping') { echo json_encode(['connected' => hf_configured()]); exit; }
 if ($mode === 'create') {

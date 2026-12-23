@@ -60,6 +60,13 @@ if (($AUTH['kind'] ?? '') === 'session' && ($AUTH['session']['user_type'] ?? '')
     }
 }
 
+// Client logins and public links: never remove a file, and never write over one that is already there. (An upload repeated within the
+// hour is the browser retrying the same file after a lost connection.) The app removes the record; the file itself just stays on disk.
+if (($AUTH['kind'] ?? '') === 'session' && ($AUTH['session']['user_type'] ?? '') !== 'team') {
+    if ($_SERVER['REQUEST_METHOD'] === 'DELETE') { echo json_encode(['deleted' => false, 'kept' => true]); exit; }
+    if (is_file($dest) && filemtime($dest) < time() - 3600) { http_response_code(409); echo json_encode(['error' => 'A file with this name already exists']); exit; }
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'DELETE') {
     // Not finding the file is not an error from the caller's point of view —
     // the end state (file gone) is already true, so treat it the same as a

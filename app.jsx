@@ -43077,6 +43077,7 @@ function OutstandingTab({expenses, team, currentUser, canManage, onRecordPayment
   const [payAmount, setPayAmount] = useState("");
   const [payDate, setPayDate] = useState(new Date().toISOString().split("T")[0]);
   const [payMethod, setPayMethod] = useState("Cash");
+  const savingPay = useRef(false);
 
   const allOutstandingExpenses = (expenses||[]).filter(e=>e.outstanding_kind);
   // Month filter — keyed off the expense's own date (the month the
@@ -43100,15 +43101,20 @@ function OutstandingTab({expenses, team, currentUser, canManage, onRecordPayment
   const paidSoFar = (expenseId) => (paymentsByExpense[expenseId]||[]).reduce((s,p)=>s+Number(p.amount||0),0);
 
   const handleRecordPayment = async (exp) => {
-    if(!payAmount || Number(payAmount)<=0) return;
-    await ce("OutstandingPayment", [{expense_id: exp.id, amount: Number(payAmount), date: payDate, method: payMethod, recorded_by: currentUser?.email}]);
-    const total = Number(exp.outstanding_total_payable ?? exp.amount);
-    const paid = paidSoFar(exp.id) + Number(payAmount);
-    const status = paid >= total ? "settled" : "partial";
-    await onRecordPayment(exp.id, status);
-    setPayingId(null); setPayAmount("");
-    load();
-    onPaymentRecorded&&onPaymentRecorded();
+    if(!payAmount || Number(payAmount)<=0 || savingPay.current) return;
+    savingPay.current = true;   // a double click must not record the payment twice
+    try {
+      const saved = (await ce("OutstandingPayment", [{expense_id: exp.id, amount: Number(payAmount), date: payDate, method: payMethod, recorded_by: currentUser?.email}]))?.entities?.[0];
+      // The debt changes only when the payment itself was really saved.
+      if(!saved?.id || saved._saveError) { alert("The payment was not saved, so nothing was changed. Check your connection and try again."); return; }
+      const total = Number(exp.outstanding_total_payable ?? exp.amount);
+      const paid = paidSoFar(exp.id) + Number(payAmount);
+      const status = paid >= total ? "settled" : "partial";
+      await onRecordPayment(exp.id, status);
+      setPayingId(null); setPayAmount("");
+      load();
+      onPaymentRecorded&&onPaymentRecorded();
+    } finally { savingPay.current = false; }
   };
 
   // Any Fawry plan bought anywhere from the 1st to the end of a month
@@ -58602,11 +58608,11 @@ function App() {
   // tabs/sessions (or before this tab's window listener was attached).
   const refreshActivityLogs = async () => {
     const res = await qe("ActivityLog",{},"-performed_at",500).catch(()=>({entities:[]}));
-    setData(d=>({...d, activityLogs: res?.entities||d.activityLogs||[]}));
+    setData(d=>({...d, activityLogs: res?.ok?res.entities:(d.activityLogs||[])}));
   };
   const refreshSystemSessions = async () => {
     const res = await qe("SystemSession",{},"-login_at",500).catch(()=>({entities:[]}));
-    setData(d=>({...d, systemSessions: res?.entities||d.systemSessions||[]}));
+    setData(d=>({...d, systemSessions: res?.ok?res.entities:(d.systemSessions||[])}));
   };
   // Finance data can be added from outside this session (WhatsApp Pro) — pull
   // fresh rows whenever the Finance page is opened instead of relying on the
@@ -58618,11 +58624,12 @@ function App() {
       qe("SubscriptionPayment",{},"-payment_date").catch(()=>({entities:[]})),
       qe("FinanceClientNote").catch(()=>({entities:[]})),
     ]);
+    const got = (r,old) => r?.ok ? r.entities : (old||[]);   // a failed request keeps what is already on screen
     setData(d=>({...d,
-      expenses: expR?.entities||d.expenses||[],
-      payments: payR?.entities||d.payments||[],
-      subscriptionPayments: subPayR?.entities||d.subscriptionPayments||[],
-      financeClientNotes: noteR?.entities||d.financeClientNotes||[],
+      expenses: got(expR,d.expenses),
+      payments: got(payR,d.payments),
+      subscriptionPayments: got(subPayR,d.subscriptionPayments),
+      financeClientNotes: got(noteR,d.financeClientNotes),
     }));
   };
 
