@@ -29,7 +29,9 @@ foreach ($all("SELECT * FROM team_members WHERE (status IS NULL OR status <> 'in
                 $w = $min($co) - $min($ci); $sh = 480 - $w;
                 $pl = $all("SELECT 1 FROM leave_requests WHERE team_member_id = ? AND type = 'personal_leave' AND status = 'approved' AND start_date = ?", [$id, $d]);
                 if ($sh > 0 && !$pl && !$off) $want[] = $sh > 240 ? ['left early = absent', null, 8 * (float)($rules['absentDeductDays'] ?? 2)] : ['left early', $sh <= 120 ? 2 : 4, max(1, 2 * $sh / 60)];
-                if ($w - 480 >= 15) $extra = ($w - 480) / 60;
+                $extra = ar_extra_minutes($d, $w, $rules) / 60;
+                if ($extra && ar_weekend($d, $rules)) { $q = $all("SELECT status FROM sf_attendance_appeals WHERE team_member_id = ? AND work_date = ? AND kind = 'weekend'", [$id, $d]); $st2 = $q[0]['status'] ?? 'no request';
+                    if ($st2 !== 'approved') { if ($st2 !== 'rejected') $iss[] = "$d weekend work " . ar_hm($extra) . ": $st2" . ($st2 === 'pending' ? ', waiting for the manager' : ''); $extra = 0; } }
             }
         }
         $c = $sum(['late_arrival', 'left_early', 'absent_left_early', 'appeal_refund', 'wfh_over_quota', 'wfh_checkin_rejected', 'unapproved_absence', 'stale_absence_refund']);

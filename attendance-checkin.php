@@ -128,7 +128,9 @@ if ($act === 'checkin') {
     $note = 'SocialFlow check-in · ' . ($mode === 'office' ? 'office (' . ($officeIp ? 'office network' : 'location') . ')' : ($mode === 'wfh' ? 'WFH' : 'working outside')) . (trim((string)($in['note'] ?? '')) !== '' ? ' — ' . mb_substr(trim($in['note']), 0, 200) : '');
     $msgs = [];
     // WFH: an approved WFH request for today → accepted; otherwise it waits for the manager (rejected = 1 vacation day).
-    if ($mode === 'wfh') {
+    // On a weekend day the hours themselves wait for the manager (at check-out), so no WFH day is used or requested.
+    if (ar_weekend($today, $rules)) $msgs[] = 'Weekend work: your hours are added as extra time after your manager approves them.';
+    elseif ($mode === 'wfh') {
         $aq = $pdo->prepare("SELECT COUNT(*) FROM leave_requests WHERE team_member_id = ? AND type = 'wfh' AND status = 'approved' AND start_date <= ? AND COALESCE(end_date, start_date) >= ?");
         $aq->execute([$me['id'], $today, $today]);
         $b = ar_balances($pdo, $me);
@@ -174,6 +176,6 @@ if ($row && $row['check_in'] && !$row['check_out'] && $hm >= $stillFrom) {
     $l = $pdo->prepare("SELECT still_asked_at IS NULL OR TIMESTAMPDIFF(SECOND, still_asked_at, NOW()) >= 900 FROM sf_attendance_live WHERE team_member_id = ? AND work_date = ?"); $l->execute([$me['id'], $today]);
     $v = $l->fetchColumn(); $askStill = $v === false || (int)$v === 1;
 }
-out(['enabled' => true, 'workday' => $workday, 'now' => $hm, 'at_office' => $atOffice, 'office_set' => !empty($office['lat']),
+out(['enabled' => true, 'workday' => $workday, 'weekend' => ar_weekend($today, $rules), 'now' => $hm, 'at_office' => $atOffice, 'office_set' => !empty($office['lat']),
      'wfh_left' => ar_balances($pdo, $me)['wfh_left'],
      'checked_in' => (bool)($row['check_in'] ?? null), 'check_in' => $row['check_in'] ?? null, 'check_out' => $row['check_out'] ?? null, 'ask_still' => $askStill]);

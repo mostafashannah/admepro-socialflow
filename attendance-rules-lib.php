@@ -10,6 +10,8 @@
 
 const AR_RULES_FROM = '2026-12-21';   // first full day the check-in rules charged late / early / absent (they were switched on during 20 December)
 
+const AR_WEEKEND_FROM = '2026-12-25';   // from this day all hours worked on a weekend day are extra time, once the manager approves them
+
 function ar_member(PDO $pdo, string $id): array {
     $q = $pdo->prepare("SELECT * FROM team_members WHERE id = ?"); $q->execute([$id]);
     return $q->fetch(PDO::FETCH_ASSOC) ?: [];
@@ -178,6 +180,33 @@ function ar_day_off(string $date, array $rules): bool {
     $hol = array_map(fn($h) => is_array($h) ? ($h['date'] ?? '') : $h, (array)($rules['holidays'] ?? []));
     return in_array((int)date('w', strtotime($date)), $wk, true) || in_array($date, $hol, true);
 }
+/** A weekend day from Settings (holidays not included). */
+function ar_weekend(string $date, array $rules): bool { return $date >= AR_WEEKEND_FROM && ar_day_off($date, ['weekendDays' => $rules['weekendDays'] ?? [5, 6]]); }
+/**
+ * Weekend work waits for the manager: saved beside the attendance appeals (kind 'weekend') and decided in attendance-appeal.php.
+ * Nothing is added or deducted before that. Already approved for this day (its times were corrected later): added right away.
+ */
+function ar_weekend_request(PDO $pdo, array $m, string $date, string $in, string $out, int $worked): array {
+    $m = ar_member($pdo, (string)$m['id']); $in = substr($in, 0, 5); $out = substr($out, 0, 5); $day = date('l', strtotime($date)); $h = ar_hm($worked / 60);
+    $q = $pdo->prepare("SELECT id, status FROM sf_attendance_appeals WHERE team_member_id = ? AND work_date = ? AND kind = 'weekend' ORDER BY created_at DESC LIMIT 1"); $q->execute([$m['id'], $date]); $r = $q->fetch(PDO::FETCH_ASSOC);
+    if ($r && $r['status'] === 'approved') { $c = ar_credit_extra($pdo, $m, $worked / 60, $date); return ['message' => "You worked $h on $day: " . $c['text'] . '.'] + $c; }
+    if ($r && $r['status'] === 'rejected') return ['message' => "You worked $h on $day. Your manager did not approve weekend work for this day, so nothing is added."];
+    if ($r) $pdo->prepare("UPDATE sf_attendance_appeals SET check_in = ?, check_out = ? WHERE id = ?")->execute([$in, $out, $r['id']]);
+    else {
+        $q = $pdo->prepare("SELECT id FROM attendance_records WHERE team_member_id = ? AND work_date = ? LIMIT 1"); $q->execute([$m['id'], $date]);
+        $pdo->prepare("INSERT INTO sf_attendance_appeals (id, record_id, team_member_id, member_name, work_date, kind, check_in, check_out, old_values, reason, status, created_at) VALUES (UUID(), ?, ?, ?, ?, 'weekend', ?, ?, '{}', ?, 'pending', ?)")
+            ->execute([(string)$q->fetchColumn(), $m['id'], $m['name'], $date, $in, $out, "Worked on $day $in - $out ($h)", (new DateTime('now', new DateTimeZone('Africa/Cairo')))->format('Y-m-d H:i:s')]);
+        $mgr = null; if (!empty($m['manager_id'])) { $mq = $pdo->prepare("SELECT email FROM team_members WHERE id = ? AND (status IS NULL OR status <> 'inactive')"); $mq->execute([$m['manager_id']]); $mgr = $mq->fetchColumn() ?: null; }
+        foreach ($mgr ? [$mgr] : $pdo->query("SELECT email FROM team_members WHERE role = 'admin' AND (status IS NULL OR status <> 'inactive')")->fetchAll(PDO::FETCH_COLUMN) as $e) { try {
+            $pdo->prepare("INSERT INTO notifications (id, recipient_email, title, message, type, is_read, link_type, link_id) VALUES (UUID(), ?, ?, ?, 'info', 0, 'page', 'dashboard')")->execute([$e, 'Weekend work: approval needed', "{$m['name']} worked on $day $date, $in - $out ($h). Approve it on your dashboard to add it as extra time."]); } catch (Throwable $x) {} }
+    }
+    return ['message' => "You worked $h on $day. It is waiting for your manager's approval, then it is added as extra time."];
+}
+/** Extra minutes of a day: everything on a weekend day (Friday / Saturday), otherwise what is over 8 hours, counted from 15 minutes. */
+function ar_extra_minutes(string $date, int $worked, array $rules): int {
+    if (ar_weekend($date, $rules)) return max(0, $worked);
+    return $worked - 480 >= 15 ? $worked - 480 : 0;
+}
 /** Start time of the day: an approved Personal Leave that covers the morning moves it to the end of that leave (those hours were already deducted). null = the leave has no times, so the day can't be late. */
 function ar_start_after_leave(PDO $pdo, string $mid, string $date, string $start): ?string {
     $q = $pdo->prepare("SELECT start_time, end_time FROM leave_requests WHERE team_member_id = ? AND type = 'personal_leave' AND status = 'approved' AND start_date = ? ORDER BY start_time"); $q->execute([$mid, $date]);
@@ -208,8 +237,9 @@ function ar_checkout(PDO $pdo, array $m, string $checkIn, string $checkOut, stri
     $toMin = fn($t) => (int)substr($t, 0, 2) * 60 + (int)substr($t, 3, 2);
     $worked = $toMin($checkOut) - $toMin($checkIn);
     if ($worked <= 0 || ar_exempt($pdo, $m)) return null;
+    $extra = ar_extra_minutes($date, $worked, $rules);
     $short = 480 - $worked;
-    if ($short > 0) {
+    if ($short > 0 && !$extra) {
         if (ar_day_off($date, $rules)) return null;
         // approved Personal Leave that day → already charged when it was approved
         $q = $pdo->prepare("SELECT COUNT(*) FROM leave_requests WHERE team_member_id = ? AND type = 'personal_leave' AND status = 'approved' AND start_date = ?");
@@ -225,8 +255,8 @@ function ar_checkout(PDO $pdo, array $m, string $checkIn, string $checkOut, stri
         $r = ar_charge($pdo, $m, $pl, $vac, 'left_early', $date);
         return ['message' => 'You are checking out ' . ar_hm($short / 60) . ' early. ' . $r['text'] . '.'] + $r;
     }
-    $extra = $worked - 480;
-    if ($extra >= 15) {   // counted from 15 minutes over the 8 hours (was one hour)
+    if ($extra > 0 && ar_weekend($date, $rules)) return ar_weekend_request($pdo, $m, $date, $checkIn, $checkOut, $worked);
+    if ($extra > 0) {
         $r = ar_credit_extra($pdo, $m, $extra / 60, $date);
         return ['message' => 'You worked ' . ar_hm($worked / 60) . ' today: ' . $r['text'] . '.'] + $r;
     }

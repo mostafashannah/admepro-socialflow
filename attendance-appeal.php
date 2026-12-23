@@ -66,9 +66,10 @@ $ready = true; try { $pdo->query("SELECT 1 FROM sf_attendance_appeals LIMIT 1");
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
     if (isset($_GET['list'])) {
-        if (!$isAdmin) aaOut(403, ['error' => 'Admin only']);
         if (!$ready) aaOut(200, ['ready' => false, 'appeals' => []]);
-        $rows = $pdo->query("SELECT * FROM sf_attendance_appeals " . (!empty($_GET['pending']) ? "WHERE status = 'pending' " : '') . "ORDER BY (status = 'pending') DESC, created_at DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC); $cache = [];
+        $rows = $pdo->query("SELECT * FROM sf_attendance_appeals " . "WHERE " . (!empty($_GET['pending']) ? "status = 'pending'" : '1=1') . ($isAdmin ? '' : " AND kind = 'weekend'") . " ORDER BY (status = 'pending') DESC, created_at DESC LIMIT 100")->fetchAll(PDO::FETCH_ASSOC); $cache = [];
+        // Appeals are for the admin; weekend work is for the person's manager (and whoever may approve leave).
+        if (!$isAdmin) $rows = array_values(array_filter($rows, fn($r) => rpCanDecideLeave($pdo, $s, $r['team_member_id'])));
         foreach ($rows as &$r) { $r['old_values'] = json_decode((string)$r['old_values'], true) ?: []; $k = $r['team_member_id']; $cache[$k] = $cache[$k] ?? aaDays($pdo, $k); $r['now'] = aaText($cache[$k][$r['work_date']] ?? ['pl' => 0, 'vac' => 0, 'sal' => 0]); } unset($r);
         aaOut(200, ['ready' => true, 'appeals' => $rows]);
     }
@@ -98,7 +99,7 @@ if ($act === 'create') {
         if ($ci === substr((string)$rec['check_in'], 0, 5) && (string)$co === substr((string)$rec['check_out'], 0, 5)) aaOut(422, ['error' => 'These are the times already saved. Change the one that is wrong.']);
     } elseif (aaText(aaDays($pdo, $me, $date)[$date] ?? ['pl' => 0, 'vac' => 0, 'sal' => 0]) === 'no deduction') aaOut(422, ['error' => 'This day has no deduction. Choose "The time is wrong" instead.']);
     $lk = $pdo->prepare("SELECT GET_LOCK(?, 5)"); $lk->execute(['appeal' . substr(md5((string)$rec['id']), 0, 20)]);
-    $q = $pdo->prepare("SELECT COUNT(*) FROM sf_attendance_appeals WHERE record_id = ? AND status = 'pending'"); $q->execute([$rec['id']]);
+    $q = $pdo->prepare("SELECT COUNT(*) FROM sf_attendance_appeals WHERE record_id = ? AND status = 'pending' AND kind <> 'weekend'"); $q->execute([$rec['id']]);
     if ((int)$q->fetchColumn() > 0) aaOut(409, ['error' => 'You already have an appeal waiting for this day.']);
     $old = ['check_in' => $rec['check_in'], 'check_out' => $rec['check_out'], 'status' => $rec['status'], 'deduction' => aaText(aaDays($pdo, $me, $date)[$date] ?? ['pl' => 0, 'vac' => 0, 'sal' => 0])];
     $pdo->prepare("INSERT INTO sf_attendance_appeals (id, record_id, team_member_id, member_name, work_date, kind, check_in, check_out, old_values, reason, status, created_at) VALUES (UUID(), ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)")
@@ -108,15 +109,18 @@ if ($act === 'create') {
 }
 
 if ($act === 'decide') {
-    if (!$isAdmin) aaOut(403, ['error' => 'Only an admin can decide on an appeal.']);
     $approve = ($in['decision'] ?? '') === 'approve'; $note = mb_substr(trim((string)($in['note'] ?? '')), 0, 500) ?: null;
     $pdo->beginTransaction();
     try {
         $q = $pdo->prepare("SELECT * FROM sf_attendance_appeals WHERE id = ? FOR UPDATE"); $q->execute([(string)($in['id'] ?? '')]); $ap = $q->fetch(PDO::FETCH_ASSOC);
         if (!$ap) { $pdo->rollBack(); aaOut(404, ['error' => 'Appeal not found']); }
         if ($ap['status'] !== 'pending') { $pdo->rollBack(); aaOut(409, ['error' => 'This appeal was already ' . $ap['status'] . '.']); }
+        if (!$isAdmin && !($ap['kind'] === 'weekend' && rpCanDecideLeave($pdo, $s, $ap['team_member_id']))) { $pdo->rollBack(); aaOut(403, ['error' => $ap['kind'] === 'weekend' ? 'Only their manager can decide on this.' : 'Only an admin can decide on an appeal.']); }
         $m = ar_member($pdo, $ap['team_member_id']); $date = $ap['work_date']; $result = '';
-        if ($approve) {
+        if ($ap['kind'] === 'weekend') {
+            if ($approve && $m) { $w = (strtotime($ap['check_out']) - strtotime($ap['check_in'])) / 60; if ($w > 0) { ar_credit_extra($pdo, $m, $w / 60, $date); $result = ar_hm($w / 60) . ' extra time added to the vacation credit.'; } }
+            elseif (!$approve) $result = 'Nothing was added or deducted.';
+        } elseif ($approve) {
             $q = $pdo->prepare("SELECT * FROM attendance_records WHERE id = ? FOR UPDATE"); $q->execute([$ap['record_id']]); $rec = $q->fetch(PDO::FETCH_ASSOC);
             if (!$rec || !$m) { $pdo->rollBack(); aaOut(404, ['error' => 'The attendance record no longer exists.']); }
             if ($ap['kind'] === 'time') {
@@ -132,7 +136,7 @@ if ($act === 'decide') {
                     $charged = $date >= AR_RULES_FROM;
                     if ($charged && $workday && ar_late($pdo, $m, $ap['check_in'], $date, (string)($rules['lateThresholdTime'] ?? '11:00'))) $late = 1;
                     if ($ap['check_out'] && $charged) ar_checkout($pdo, $m, $ap['check_in'], $ap['check_out'], $date, $rules);
-                    elseif ($ap['check_out']) { $w = (strtotime($ap['check_out']) - strtotime($ap['check_in'])) / 60 - 480; if ($w >= 15) ar_credit_extra($pdo, $m, $w / 60, $date); }
+                    elseif ($ap['check_out']) { $w = ar_extra_minutes($date, (int)((strtotime($ap['check_out']) - strtotime($ap['check_in'])) / 60), $rules); if ($w > 0) ar_credit_extra($pdo, $m, $w / 60, $date); }
                 }
                 $pdo->prepare("UPDATE attendance_records SET check_in = ?, check_out = ?, status = ?, late_deducted = ?, absence_deducted = 0, note = ? WHERE id = ?")
                     ->execute([$ap['check_in'], $ap['check_out'], $status, $late, mb_substr(trim((string)($rec['note'] ?? '') . ' · Corrected by appeal'), 0, 240), $rec['id']]);
@@ -146,10 +150,10 @@ if ($act === 'decide') {
         $pdo->prepare("UPDATE sf_attendance_appeals SET status = ?, decided_by = ?, decision_note = ?, result = ?, decided_at = ? WHERE id = ?")->execute([$approve ? 'approved' : 'rejected', $s['email'], $note, $result ?: null, $now, $ap['id']]);
         $pdo->commit();
     } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); error_log('[appeal] ' . $e->getMessage()); aaOut(500, ['error' => 'The appeal could not be decided. Nothing was changed.']); }
-    if (!empty($m['email'])) aaNotify($pdo, $m['email'], 'Your attendance appeal was ' . ($approve ? 'approved' : 'rejected'), "$date. " . trim($result . ' ' . (string)$note));
-    try { $pdo->prepare("INSERT INTO activity_logs (id, action, category, details, status, performed_by) VALUES (UUID(), ?, 'hr', ?, 'success', ?)")->execute(['Attendance appeal ' . ($approve ? 'approved' : 'rejected'), "{$ap['member_name']} — $date. $result", $s['email']]); } catch (Throwable $e) {}
+    if (!empty($m['email'])) aaNotify($pdo, $m['email'], ($ap['kind'] === 'weekend' ? 'Your weekend work was ' : 'Your attendance appeal was ') . ($approve ? 'approved' : 'rejected'), "$date. " . trim($result . ' ' . (string)$note));
+    try { $pdo->prepare("INSERT INTO activity_logs (id, action, category, details, status, performed_by) VALUES (UUID(), ?, 'hr', ?, 'success', ?)")->execute([($ap['kind'] === 'weekend' ? 'Weekend work ' : 'Attendance appeal ') . ($approve ? 'approved' : 'rejected'), "{$ap['member_name']} — $date. $result", $s['email']]); } catch (Throwable $e) {}
     // A salary refund only reaches a payroll that is still waiting.
-    $paid = false; if ($approve) { try { $q = $pdo->prepare("SELECT COUNT(*) FROM payroll_runs WHERE team_member_id = ? AND salary_month = ? AND status = 'approved'"); $q->execute([$ap['team_member_id'], substr($date, 0, 7)]); $paid = (int)$q->fetchColumn() > 0 && str_contains((string)(json_decode((string)$ap['old_values'], true)['deduction'] ?? ''), 'salary'); } catch (Throwable $e) {} }
+    $paid = false; if ($approve && $ap['kind'] !== 'weekend') { try { $q = $pdo->prepare("SELECT COUNT(*) FROM payroll_runs WHERE team_member_id = ? AND salary_month = ? AND status = 'approved'"); $q->execute([$ap['team_member_id'], substr($date, 0, 7)]); $paid = (int)$q->fetchColumn() > 0 && str_contains((string)(json_decode((string)$ap['old_values'], true)['deduction'] ?? ''), 'salary'); } catch (Throwable $e) {} }
     $q = $pdo->prepare("SELECT * FROM attendance_records WHERE id = ?"); $q->execute([$ap['record_id']]);
     aaOut(200, ['ok' => true, 'result' => $result, 'record' => $q->fetch(PDO::FETCH_ASSOC) ?: null, 'warning' => $paid ? 'The salary of that month was already approved: return the difference by hand.' : null]);
 }
