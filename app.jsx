@@ -10723,7 +10723,38 @@ function leadClientMatch(lead, clients) {
   const list=(clients||[]).filter(c=>!/^admepro$/i.test(String(c.name||"").trim()));
   return list.find(c=>names.includes(n(c.name))) || list.find(c=>em&&String(c.email||"").trim().toLowerCase()===em) || list.find(c=>ph.length===9&&d(c.phone)===ph) || null;
 }
+// Files attached to a lead with the Proposal / Quotation button, newest first.
+function leadFiles(acts) {
+  const seen=new Set();
+  return (acts||[]).filter(a=>a.type==="proposal").sort((a,b)=>new Date(b.created_date||b.created_at||0)-new Date(a.created_date||a.created_at||0)).map(a=>{
+    const t=String(a.content||""), url=(t.match(/https?:\/\/\S+/)||[])[0], m=t.match(/^(PROPOSAL|QUOTATION) SENT: (.+)/);
+    return url?{url, name:(m?.[2]||url.split("/").pop()).trim(), kind:m?.[1]==="QUOTATION"?"quotation":"proposal", date:String(a.created_date||a.created_at||"").slice(0,10)}:null;
+  }).filter(f=>f&&!seen.has(f.url)&&seen.add(f.url));
+}
+// One lead file as something Claude can read. PDFs and images go in as they are, so scans and Arabic files work too.
+async function leadFileBlock(f) {
+  const r=await fetchFileUrl(f.url,60000); if(!r.ok) throw new Error("the file could not be opened");
+  const blob=await r.blob(), ext=(f.url.split("?")[0].split(".").pop()||"").toLowerCase();
+  const b64=()=>new Promise((ok,no)=>{ const rd=new FileReader(); rd.onload=()=>ok(String(rd.result).split(",")[1]||""); rd.onerror=()=>no(new Error("the file could not be read")); rd.readAsDataURL(blob); });
+  if(ext==="pdf") { if(blob.size>15*1024*1024) throw new Error("the PDF is over 15 MB"); return {size:blob.size, block:{type:"document",source:{type:"base64",media_type:"application/pdf",data:await b64()}}}; }
+  if(["png","jpg","jpeg","webp"].includes(ext)) { if(blob.size>3.5*1024*1024) throw new Error("the image is over 3.5 MB"); return {size:blob.size, block:{type:"image",source:{type:"base64",media_type:ext==="png"?"image/png":ext==="webp"?"image/webp":"image/jpeg",data:await b64()}}}; }
+  let text="";
+  if(ext==="docx") { if(!(await window.sfLib("mammoth"))) throw new Error("the Word reader did not load"); text=(await window.mammoth.extractRawText({arrayBuffer:await blob.arrayBuffer()})).value||""; }
+  else if(ext==="pptx") {
+    if(!(await window.sfLib("JSZip"))) throw new Error("the PowerPoint reader did not load");
+    const z=await window.JSZip.loadAsync(blob), num=n=>Number((n.match(/slide(\d+)\.xml$/)||[])[1]);
+    for(const n of Object.keys(z.files).filter(n=>/^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a,b)=>num(a)-num(b))) {
+      const x=new DOMParser().parseFromString(await z.files[n].async("string"),"application/xml");
+      const ps=[...x.getElementsByTagName("a:p")].map(p=>[...p.getElementsByTagName("a:t")].map(t=>t.textContent).join("")).filter(s=>s.trim());
+      if(ps.length) text+=`\n--- Slide ${num(n)} ---\n${ps.join("\n")}`;
+    } }
+  else throw new Error("this file type can't be read");
+  text=text.trim(); if(!text) throw new Error("no text was found in it");
+  return {size:text.length, block:{type:"text",text:text.slice(0,200000)}};
+}
 function LeadWonModal({lead, clients, team, onClose, onConfirm, onOpenClient, onInvoice}) {
+  const [learn, setLearn] = useState(null);   // reading the lead's files after the client is created: {busy} | {ok, read, failed} | {error}
+  const runLearn = async (fn) => { if(!fn) return; setLearn({busy:true}); try { setLearn(await fn()); } catch(e) { setLearn({error:e.message||"Something went wrong"}); } };
   const managers = (team||[]).filter(t=>["account_manager","account_director","account_executive"].includes(t.role) && t.status!=="inactive");
   const [match] = useState(()=>leadClientMatch(lead, clients));
   const [useExisting, setUseExisting] = useState(!!match);
@@ -10744,7 +10775,7 @@ function LeadWonModal({lead, clients, team, onClose, onConfirm, onOpenClient, on
   const ready = existing || (f.name.trim() && f.ams.length && !badMail);
   const go = async () => {
     setBusy(true); setErr("");
-    try { setDone(await onConfirm({...f,name:f.name.trim(),email:f.email.trim()}, existing)); } catch(e) { setErr(e.message||"Something went wrong. Please try again."); }
+    try { const r=await onConfirm({...f,name:f.name.trim(),email:f.email.trim()}, existing); setDone(r); runLearn(r.learn); } catch(e) { setErr(e.message||"Something went wrong. Please try again."); }
     setBusy(false);
   };
   const services=parseJ(lead.interested_services,[]);
@@ -10757,7 +10788,12 @@ function LeadWonModal({lead, clients, team, onClose, onConfirm, onOpenClient, on
         <Btn onClick={()=>onOpenClient(done.client)} style={{flex:1}}>Open client</Btn>
       </div>}>
       <div style={{display:"flex",flexDirection:"column",gap:8,fontSize:13,color:"var(--text2)",lineHeight:1.6}}>
-        <p>Any quotes or invoices made for this lead now belong to the client. The sales history stays on the lead, where the client can't see it.</p>
+        <p>Any quotes or invoices made for this lead now belong to the client. Meeting reports, notes and the deal value are in the client's memory, which only the team and Pro can see.</p>
+        {learn&&<div style={{padding:12,borderRadius:12,background:"var(--surface2)"}}>
+          {learn.busy?<span style={{display:"flex",alignItems:"center",gap:8}}><Spinner size={14}/>Pro is reading the proposal and quotation. Keep SocialFlow open for about a minute. You can close this window.</span>
+           :learn.error?<span>The files are saved in the client's documents, but Pro could not read them: {learn.error}. <button onClick={()=>runLearn(done.learn)} style={{fontWeight:700,textDecoration:"underline",color:"var(--text)"}}>Try again</button></span>
+           :<span>✓ Pro has read {learn.read.join(", ")}.{learn.failed.length>0&&<> Not read: {learn.failed.map(x=>`${x.name} (${x.why})`).join(", ")}.</>}</span>}
+        </div>}
         <p>The account manager, the account directors and the accountant were notified.</p>
         {!done.leadSaved&&<p style={{color:"#ef4444"}}>The client was saved, but the lead could not be marked as converted. Refresh the page and open the lead to check it.</p>}
       </div>
@@ -14904,6 +14940,7 @@ Based on ALL of the above, return ONLY valid JSON with these exact keys:
                     <p style={{fontWeight:600,fontSize:13}}>{doc.name}</p>
                     <p style={{fontSize:11,color:"var(--text3)"}}>{doc.doc_type} · {doc.char_count||0} chars · {fmtDate(doc.created_date)}</p>
                   </div>
+                  {(()=>{ const u=(String(doc.content||"").match(/^File: (https?:\/\/\S+)/)||[])[1]; return u?<a href={u} target="_blank" rel="noreferrer" style={{fontSize:12,fontWeight:700,color:"var(--accent)"}}>Open file</a>:null; })()}
                   {!!doc.analyzed&&<Badge label="Analyzed" color="#10b981" xs/>}
                 </div>
               ))}
@@ -32087,14 +32124,15 @@ function LeadRecordBox({lead, leadActs, currentUser, onUpdateLead, onAddActivity
     try{ const r=await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:lead.id,action:"upload",file_data:prop.file.data,file_name:prop.file.name})}); const j=await r.json().catch(()=>({error:"Bad response"}));
       if(j.error){ setErr(j.error); setBusy(false); return; }
       const v=parseFloat(prop.value)||0;
+      const asKind=x=>prop.kind==="quotation"?String(x).replace(/proposal/g,"quotation").replace(/Proposal/g,"Quotation").replace(/العرض/g,"عرض السعر"):x;
       let mailed="";
       if(prop.email && prop.to.trim()){   // also email it to the lead with the fixed proposal email, file attached
         const ar=/[\u0600-\u06FF]/.test(String(lead.name||""));
         const tp=(window.__SF_LEAD_MAIL_TPLS||[]).find(x=>x.id===(ar?"proposal_ar":"proposal_en"))||LEAD_EMAIL_TEMPLATES.find(x=>x.id===(ar?"proposal_ar":"proposal_en"));
-        try{ const r2=await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:lead.id,action:"email",no_log:1,to:prop.to.trim(),subject:leadMailFill(tp.subject,lead,currentUser?.name),body:leadMailFill(tp.body,lead,currentUser?.name),file_data:prop.file.data,file_name:prop.file.name})}); const j2=await r2.json().catch(()=>({}));
+        try{ const r2=await fetch("/lead-action.php",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({lead_id:lead.id,action:"email",no_log:1,to:prop.to.trim(),subject:asKind(leadMailFill(tp.subject,lead,currentUser?.name)),body:asKind(leadMailFill(tp.body,lead,currentUser?.name)),file_data:prop.file.data,file_name:prop.file.name})}); const j2=await r2.json().catch(()=>({}));
           mailed = j2.sent?`\nEmailed to ${prop.to.trim()}.`:`\nEmail NOT sent: ${j2.error||j2.send_error||"unknown"}`; if(!j2.sent) setErr("Proposal saved, but the email was not sent: "+(j2.error||j2.send_error||"unknown")); }catch(_){ mailed="\nEmail NOT sent (connection)."; }
       }
-      await onAddActivity({lead_id:lead.id,type:"proposal",content:`PROPOSAL SENT: ${j.name}\n${j.url}${v?`\nValue: ${v.toLocaleString()}`:""}${prop.note?`\nNote: ${prop.note}`:""}${mailed}`,followup_date:prop.followup||undefined,author_name:currentUser?.name||"User",author_email:currentUser?.email});
+      await onAddActivity({lead_id:lead.id,type:"proposal",content:`${prop.kind==="quotation"?"QUOTATION":"PROPOSAL"} SENT: ${j.name}\n${j.url}${v?`\nValue: ${v.toLocaleString()}`:""}${prop.note?`\nNote: ${prop.note}`:""}${mailed}`,followup_date:prop.followup||undefined,author_name:currentUser?.name||"User",author_email:currentUser?.email});
       let tags=lead.tags; if(typeof tags==="string"){ try{tags=JSON.parse(tags);}catch(_){tags=[];} } tags=Array.isArray(tags)?tags:[];
       await onUpdateLead({...lead, tags:[...new Set([...tags,"proposal_sent"])], ...(v?{value:v}:{}), ...(prop.followup?{followup_date:prop.followup}:{}),
         ...(["new","contacted","follow_up","no_answer","meeting"].includes(lead.status||"new")?{status:"negotiation"}:{})});
@@ -32148,17 +32186,18 @@ function LeadRecordBox({lead, leadActs, currentUser, onUpdateLead, onAddActivity
     </div>}
     {mode==="proposal"&&<div style={{display:"flex",flexDirection:"column",gap:6,padding:10,border:"1px solid var(--border)",borderRadius:12}}>
       <input ref={fileRef} type="file" accept="application/pdf,.pptx,.docx,image/png,image/jpeg,image/webp" style={{display:"none"}} onChange={pick}/>
-      <button onClick={()=>fileRef.current?.click()} style={{...btn(false),alignSelf:"flex-start"}}><span style={{display:"inline-flex",alignItems:"center",gap:6}}><Ico d={Icons.paperclip} size={13}/>{prop.file?prop.file.name:"Attach the proposal (PDF, PPTX, DOCX)"}</span></button>
-      <input type="number" placeholder="Proposal value" value={prop.value} onChange={e=>setProp({...prop,value:e.target.value})} style={inp}/>
+      <button onClick={()=>fileRef.current?.click()} style={{...btn(false),alignSelf:"flex-start"}}><span style={{display:"inline-flex",alignItems:"center",gap:6}}><Ico d={Icons.paperclip} size={13}/>{prop.file?prop.file.name:`Attach the ${prop.kind||"proposal"} (PDF, PPTX, DOCX)`}</span></button>
+      <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{[["proposal","Proposal"],["quotation","Quotation"]].map(([k,l])=><button key={k} onClick={()=>setProp({...prop,kind:k})} style={btn((prop.kind||"proposal")===k)}>{l}</button>)}</div>
+      <input type="number" placeholder={prop.kind==="quotation"?"Quotation value":"Proposal value"} value={prop.value} onChange={e=>setProp({...prop,value:e.target.value})} style={inp}/>
       <input dir="auto" placeholder="Note (e.g. sent on WhatsApp, package B)" value={prop.note} onChange={e=>setProp({...prop,note:e.target.value})} style={inp}/>
       <label style={{fontSize:11.5,color:"var(--text2)"}}>Follow up on <input type="date" value={prop.followup} onChange={e=>setProp({...prop,followup:e.target.value})} style={{...inp,width:"auto",marginLeft:6}}/></label>
-      <label style={{display:"flex",alignItems:"center",gap:8,fontSize:12.5,fontWeight:700}}><input type="checkbox" checked={prop.email} onChange={e=>setProp({...prop,email:e.target.checked})}/> Also email it to the lead (proposal email, file attached)</label>
+      <label style={{display:"flex",alignItems:"center",gap:8,fontSize:12.5,fontWeight:700}}><input type="checkbox" checked={prop.email} onChange={e=>setProp({...prop,email:e.target.checked})}/> Also email it to the lead ({prop.kind||"proposal"} email, file attached)</label>
       {prop.email&&<input type="email" placeholder="Lead's email" value={prop.to} onChange={e=>setProp({...prop,to:e.target.value})} style={inp}/>}
-      <p style={{fontSize:11,color:"var(--text3)",margin:0}}>The file is saved on the lead{prop.email?" and emailed to them":" only"}. The lead moves to Negotiation.</p>
-      <button disabled={busy} onClick={saveProposal} style={{...btn(true),alignSelf:"flex-start"}}>{busy?"Saving…":"Save proposal"}</button>
+      <p style={{fontSize:11,color:"var(--text3)",margin:0}}>The file is saved on the lead{prop.email?" and emailed to them":" only"}. The lead moves to Negotiation. If they become a client, this file goes into their documents and Pro learns from it, so attach only files the client may see.</p>
+      <button disabled={busy} onClick={saveProposal} style={{...btn(true),alignSelf:"flex-start"}}>{busy?"Saving…":`Save ${prop.kind||"proposal"}`}</button>
     </div>}
     {err&&<p style={{fontSize:12,color:"#ef4444",margin:0}}>{err}</p>}
-    {!controlled&&[...proposals].slice(0,3).map(a=>{ const url=(String(a.content).match(/https?:\/\/\S+/)||[])[0]; return <div key={a.id} style={{fontSize:12,padding:"7px 10px",borderRadius:8,background:"var(--surface2)"}}>Proposal · {fmtDateTime(a.created_date)} · {url?<a href={url} target="_blank" rel="noreferrer" style={{color:"var(--accent)",fontWeight:700}}>Open file</a>:"no file"}</div>; })}
+    {!controlled&&[...proposals].slice(0,3).map(a=>{ const url=(String(a.content).match(/https?:\/\/\S+/)||[])[0]; return <div key={a.id} style={{fontSize:12,padding:"7px 10px",borderRadius:8,background:"var(--surface2)"}}>{/^QUOTATION/.test(a.content||"")?"Quotation":"Proposal"} ·{fmtDateTime(a.created_date)} · {url?<a href={url} target="_blank" rel="noreferrer" style={{color:"var(--accent)",fontWeight:700}}>Open file</a>:"no file"}</div>; })}
   </div>;
 }
 
@@ -32377,7 +32416,7 @@ function LeadDetail({lead, activities, team, onClose, onUpdateLead, onAddActivit
                       <span style={{fontSize:10.5,color:"var(--text3)",textTransform:"capitalize"}}>{String(a.type||"").replace(/_/g," ")}</span>
                       <span style={{fontSize:10.5,color:"var(--text3)",marginLeft:"auto"}}>{fmtDateTime(a.created_date)}</span>
                     </div>
-                    <p dir="auto" style={{fontSize:13,lineHeight:1.5,whiteSpace:"pre-wrap",overflowWrap:"anywhere",margin:0}}>{String(a.content||"").split(/(https?:\/\/\S+)/).map((x,i)=>/^https?:\/\//.test(x)?<a key={i} href={x} target="_blank" rel="noreferrer" style={{color:"var(--accent)",fontWeight:700}}>{a.type==="proposal"?"Open the proposal file":x}</a>:x)}</p>
+                    <p dir="auto" style={{fontSize:13,lineHeight:1.5,whiteSpace:"pre-wrap",overflowWrap:"anywhere",margin:0}}>{String(a.content||"").split(/(https?:\/\/\S+)/).map((x,i)=>/^https?:\/\//.test(x)?<a key={i} href={x} target="_blank" rel="noreferrer" style={{color:"var(--accent)",fontWeight:700}}>{a.type==="proposal"?(/^QUOTATION/.test(a.content||"")?"Open the quotation file":"Open the proposal file"):x}</a>:x)}</p>
                     {a.followup_date&&<p style={{fontSize:11,color:"#f59e0b",margin:"3px 0 0"}}>Follow-up: {fmtFollowup(a.followup_date)}</p>}
                   </div>
                 </div>))}
@@ -60427,11 +60466,19 @@ Return ONLY the JSON array, no markdown.`;
       setData(d=>({...d,[key]:(d[key]||[]).map(x=>mine.some(y=>y.id===x.id)?{...x,...p}:x)}));
       mine.forEach(x=>{ ue(ent,x.id,p).catch(()=>{}); });
     });
-    // The client's own portal login can read clients.notes and client_memory, so only harmless facts go there. Sales notes, the deal value and
-    // the history stay on the lead and in the hand-over notification.
+    // Internal sales information goes to client_memory: the server never sends that table to a client's portal login (api.php). Client documents
+    // and the knowledge profile CAN be read by the client, so only what they were already sent (proposal, quotation) goes there.
     if(String(teamNotes||"").trim()) await addLeadActivity({lead_id:lead.id,type:"note",content:`Hand-over note: ${teamNotes.trim()}`,author_name:currentUser?.name||"User",author_email:currentUser?.email});
-    const acts=(data.leadActivities||[]).filter(a=>a.lead_id===lead.id && !["status_change","converted"].includes(a.type) && String(a.content||"").trim())
-      .sort((a,b)=>new Date(a.created_date||a.created_at||0)-new Date(b.created_date||b.created_at||0)).slice(-3);
+    const allActs=(data.leadActivities||[]).filter(a=>a.lead_id===lead.id && !["status_change","converted"].includes(a.type) && String(a.content||"").trim())
+      .sort((a,b)=>new Date(a.created_date||a.created_at||0)-new Date(b.created_date||b.created_at||0));
+    const acts=allActs.slice(-3);
+    const lines=(list,each)=>list.map(a=>`${String(a.created_date||a.created_at||"").slice(0,10)} ${a.author_name||""}: ${String(a.content).trim().slice(0,each)}`).join("\n");
+    const reports=allActs.filter(a=>a.type==="contact_report"), talks=allActs.filter(a=>a.type!=="contact_report");
+    if(reports.length) autoLearn(client.id, client.name, "sales_meeting_reports", lines(reports.slice(-6),2500).slice(-12000));
+    if(talks.length) autoLearn(client.id, client.name, "sales_history", lines(talks.slice(-25),500).slice(-8000));
+    if(Number(lead.value)) autoLearn(client.id, client.name, "deal_value", `${Number(lead.value).toLocaleString()} ${lead.currency||""} (agreed at closing, ${new Date().toLocaleDateString("en-GB")})`);
+    if(String(lead.notes||"").trim()) autoLearn(client.id, client.name, "lead_notes", String(lead.notes).slice(0,6000));
+    if(String(teamNotes||"").trim()) autoLearn(client.id, client.name, "sales_handover_note", teamNotes.trim());
     const services=parseJ(lead.interested_services,[]);
     autoLearn(client.id, client.name, "conversion_source", `Came from lead "${lead.name||lead.company}" (source: ${lead.source||"manual"}), won on ${new Date().toLocaleDateString("en-GB")}`);
     if(services.length) autoLearn(client.id, client.name, "services_wanted", services.join(", "));
@@ -60443,7 +60490,49 @@ Return ONLY the JSON array, no markdown.`;
     notifyPeople([...amMails,...emailsOfRoles(["account_director"])], `New client: ${client.name}`, `${currentUser?.name||"Sales"} closed the deal.${about}${history?" "+history:""} Full history: Leads → ${lead.name||lead.company||"the lead"}.`, link);
     notifyPeople(emailsOfRoles(["accountant"]), `New client to bill: ${client.name}`, `The deal is closed.${about} Please set up the first invoice or subscription.`, {link_type:"page",link_id:"invoices"});
     logActivity("Lead Converted to Client","leads",`${client.name} ${existing?"linked to":"converted from"} lead ${lead.name||""}`,"success","",currentUser?.email||"admin");
-    return {client, leadSaved:saved!=null};
+    const files=leadFiles(allActs), quotes=(data.quotes||[]).filter(q=>sfDocMeta(q).lead_id===lead.id);
+    const rows={};   // url -> saved document id, so "Try again" never saves a file twice
+    return {client, leadSaved:saved!=null, learn:(files.length||quotes.length)?()=>learnFromLeadFiles(client, files, quotes, rows, !existing):null};
+  };
+  // The proposal / quotation the client agreed to → their documents, their knowledge profile (new clients only) and "agreed_scope" in memory.
+  const learnFromLeadFiles = async (client, files, quotes, rows, isNew) => {
+    // Save the files first, so they are never lost if the reading fails or the page is closed.
+    for(const f of files) { if(rows[f.url]) continue;
+      const base={client_id:client.id,client_name:client.name,name:f.name,doc_type:f.kind,content:`File: ${f.url}\n${f.kind==="quotation"?"Quotation":"Proposal"} from admepro, ${f.date}`,char_count:0,uploaded_by:currentUser?.email||""};
+      const real=(await ce("ClientDocument",[base]))?.entities?.[0];
+      if(!real?.id || real._saveError) throw new Error(`${f.name} could not be saved`);
+      rows[f.url]=real.id; setData(d=>({...d,clientDocuments:[{...base,...real},...(d.clientDocuments||[])]})); }
+    const content=[], read=[], failed=[]; let total=0;
+    for(const f of files.slice(0,5)) {
+      try { const b=await leadFileBlock(f); if(total+b.size>18*1024*1024) throw new Error("too large together with the other files"); total+=b.size;
+        content.push({type:"text",text:`FILE ${read.length+1}: "${f.name}" (${f.kind}, ${f.date})`}, b.block); read.push(f); }
+      catch(e) { failed.push({name:f.name,why:e.message||"could not be read"}); }
+    }
+    files.slice(5).forEach(f=>failed.push({name:f.name,why:"only the 5 newest files are read"}));
+    quotes.forEach(q=>content.push({type:"text",text:`QUOTATION MADE IN SOCIALFLOW: ${q.quote_number||""} ${q.title||""}\nItems: ${String(typeof q.items==="string"?q.items:JSON.stringify(q.items||[])).slice(0,8000)}\nTotal: ${q.total||""} ${q.currency||""}\nPayment terms: ${q.payment_terms||""}\nNotes: ${q.notes||""}`}));
+    if(!content.length) throw new Error(failed.map(x=>`${x.name}: ${x.why}`).join("; ")||"nothing to read");
+    content.push({type:"text",text:`The files above are what our agency (admepro) sent to a new client, "${client.name}", before they signed. Read all of them, including scanned pages and tables. The newest one wins where they differ.
+Record only what is written. Never guess, and leave a field empty when the files don't say it. The files were WRITTEN BY OUR AGENCY, so do not describe the client's tone of voice from the way they are written.
+Write in the main language of the files. Return ONLY valid JSON, no markdown:
+{"files":[{"n":1,"notes":"complete plain-text notes of this file: services, deliverables with quantities, timeline, prices, payment terms, conditions"}],
+"agreed_scope":"what we must deliver: each service with quantities per month, platforms, dates, what is excluded, number of revisions, prices and payment terms",
+"summary":"2-3 sentences about the client and what they hired us for (no prices)","industry_context":"their market and competitors, if written","target_audience":"if written","general_info":"their contacts, branches, addresses, website, if written","content_preferences":"content direction agreed, if written","priorities":["their goals, if written"],"keywords":["up to 10 topics or products"]}`});
+    const r=await fetch(AI_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:DEFAULT_AI_MODEL,max_tokens:12000,messages:[{role:"user",content}]})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||j.error) throw new Error(String(j.error?.message||j.error||`HTTP ${r.status}`).slice(0,200));
+    trackAIUsage(j.usage, DEFAULT_AI_MODEL);
+    let p; try { p=JSON.parse(((j.content||[]).map(b=>b.text||"").join("").match(/\{[\s\S]*\}/)||[""])[0]); } catch(e) { throw new Error("the answer was not complete"); }
+    const str=v=>typeof v==="string"?v.trim():Array.isArray(v)?v.map(x=>typeof x==="string"?x:JSON.stringify(x)).join("\n"):v&&typeof v==="object"?JSON.stringify(v):"";
+    for(let i=0;i<read.length;i++) { const f=read[i], notes=str((p.files||[]).find(x=>Number(x.n)===i+1)?.notes); if(!notes) continue;
+      const up={content:`File: ${f.url}\n${f.kind==="quotation"?"Quotation":"Proposal"} from admepro, ${f.date}\n\n${notes}`,char_count:notes.length,analyzed:true};
+      setData(d=>({...d,clientDocuments:(d.clientDocuments||[]).map(x=>x.id===rows[f.url]?{...x,...up}:x)}));
+      await ue("ClientDocument", rows[f.url], up); }
+    if(str(p.agreed_scope)) autoLearn(client.id, client.name, "agreed_scope", str(p.agreed_scope).slice(0,12000));
+    // An existing client already has a profile written by the team: never overwrite it from a proposal.
+    if(isNew) await saveClientKnowledge({client_id:client.id,client_name:client.name,summary:str(p.summary),tone:"",content_preferences:str(p.content_preferences),industry_context:str(p.industry_context),
+      target_audience:str(p.target_audience),general_info:str(p.general_info),keywords:JSON.stringify(Array.isArray(p.keywords)?p.keywords:[]),priorities:JSON.stringify(Array.isArray(p.priorities)?p.priorities:[]),skills:"[]",
+      sources_count:read.length+quotes.length,last_analyzed:new Date().toISOString(),analyzed_by:currentUser?.email||"",version:1});
+    return {ok:true, read:[...read.map(f=>f.name),...quotes.map(q=>`quote ${q.quote_number||q.title||""}`.trim())], failed};
   };
 
   const saveAppSettings = async (settings) => {
