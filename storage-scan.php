@@ -41,6 +41,7 @@ if (!authTeamOk(false)) {
     echo json_encode(['error' => 'Invalid or missing API key']);
     exit;
 }
+sfRequireTeamPerm('admin'); // Settings → Storage is an admin page
 
 $pdo = new PDO(
     'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4',

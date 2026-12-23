@@ -60,7 +60,7 @@ function guestSafeSettingsRow(array $row) {
     foreach (array_keys($row) as $k) {
         if (preg_match('/key|token|secret|password|smtp|credential|webhook/i', $k)) unset($row[$k]);
     }
-    return $row;
+    return sfStripNestedSecrets($row);
 }
 
 function guestOnly(array $row, array $cols) { return array_intersect_key($row, array_flip($cols)); }

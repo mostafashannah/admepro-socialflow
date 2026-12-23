@@ -14,6 +14,7 @@
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/auth-lib.php';
 if (!authResolve()) { http_response_code(401); header('Content-Type: application/json'); echo json_encode(['error' => 'Not signed in']); exit; } // needs a login session (or the app key until stage 3)
+if ((authResolve()['session']['user_type'] ?? '') === 'guest') { http_response_code(403); echo json_encode(['error' => 'Not allowed for this link']); exit; }
 require_once __DIR__ . '/trello-lib.php';
 header("Content-Type: application/json");
 header("Access-Control-Allow-Origin: *");

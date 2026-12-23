@@ -29,6 +29,40 @@ function authPdo() {
     return $pdo;
 }
 
+/**
+ * Removes passwords, tokens and API keys saved INSIDE a settings field (for example the mailbox password in recruitment_email_settings).
+ * The rest of the field stays as it is. For everyone except admins, who edit these settings.
+ */
+function sfStripNestedSecrets(array $row): array {
+    $clean = function ($v) use (&$clean) {
+        if (!is_array($v)) return $v;
+        foreach ($v as $k => $x) {
+            if (is_string($k) && preg_match('/(password|passwd|secret|api_?key|private_?key|(^|_)token|credentials?)$/i', $k)) unset($v[$k]);
+            else $v[$k] = $clean($x);
+        }
+        return $v;
+    };
+    foreach ($row as $k => $v) {
+        if (is_array($v)) { $row[$k] = $clean($v); continue; }
+        if (!is_string($v) || $v === '' || ($v[0] !== '{' && $v[0] !== '[')) continue;
+        $d = json_decode($v, true); if (!is_array($d)) continue;
+        $c = $clean($d); if ($c !== $d) $row[$k] = json_encode($c, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+    return $row;
+}
+
+/** Stops the request unless the caller is a team member with this permission (admins always pass). */
+function sfRequireTeamPerm(?string $permission): void {
+    $a = authResolve(); if (($a['kind'] ?? '') === 'key') return; // legacy key, off unless switched on in config.php
+    $s = $a['session'] ?? null; $ok = false;
+    if ($s && ($s['user_type'] ?? '') === 'team') {
+        require_once __DIR__ . '/role-policy.php';
+        $ok = $permission === null ? true : ($permission === 'admin' ? rpIsAdmin($s) : rpHas(authPdo(), $s, $permission));
+    }
+    if ($ok) return;
+    http_response_code(403); header('Content-Type: application/json'); echo json_encode(['error' => "You don't have permission to do that"]); exit;
+}
+
 function authNow($offsetSeconds = 0) { return gmdate('Y-m-d H:i:s', time() + $offsetSeconds); }
 
 // Creates the two small tables this needs the first time they are used, so

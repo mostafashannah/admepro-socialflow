@@ -102,6 +102,7 @@ function rpTeamFilterRows(PDO $pdo, array $s, $table, array $rows) {
         return [];
     }
     $me = (string)$s['user_id'];
+    if ($table === 'app_settings') return array_map('sfStripNestedSecrets', $rows);   // only an admin edits the settings, so only an admin gets saved passwords
     if ($table === 'team_members') {
         $sal = rpCanSalary($pdo, $s);
         foreach ($rows as &$r) {
@@ -144,7 +145,19 @@ function rpTeamCheckWrite(PDO $pdo, array $s, $table, $method, $id, array $rec) 
     if ($table === 'app_settings') {
         // Staff only ever save their own prize request here — nothing else in the settings row.
         if ($method !== 'PATCH') rpDeny();
-        return array_intersect_key($rec, ['points_system' => 1]);
+        if (!array_key_exists('points_system', $rec)) return [];
+        // Start from what is saved and add only this person's own NEW requests, waiting for approval: rules, points and other requests can't be changed here.
+        $st = $pdo->prepare("SELECT points_system FROM app_settings WHERE id = ? LIMIT 1"); $st->execute([(string)$id]);
+        $saved = json_decode((string)$st->fetchColumn(), true); if (!is_array($saved)) $saved = [];
+        $sent = is_string($rec['points_system']) ? json_decode($rec['points_system'], true) : $rec['points_system'];
+        $have = array_column((array)($saved['redemptions'] ?? []), 'id'); $new = [];
+        foreach ((array)($sent['redemptions'] ?? []) as $r) {
+            if (!is_array($r) || in_array($r['id'] ?? null, $have, true) || strcasecmp((string)($r['email'] ?? ''), (string)$s['email']) !== 0) continue;
+            unset($r['decided_by'], $r['decided_at']); $r['status'] = 'pending'; $new[] = $r;
+        }
+        if (!$new) return [];
+        $saved['redemptions'] = array_merge(array_values((array)($saved['redemptions'] ?? [])), $new);
+        return ['points_system' => $saved];
     }
     if ($table === 'team_members') {
         if ($method === 'DELETE' || ($method === 'POST' && !rpHas($pdo, $s, 'hr.edit_team'))) rpDeny();
@@ -249,6 +262,7 @@ function rpClientFilterRows(array $rows, $table) {
         if ($table === 'integrations') { $r = sfMaskCredentials($r); unset($r['webhook_url'], $r['config']); }   // the portal works with a stand-in, never the real tokens
         $re = in_array($table, ['app_settings', 'branding_assets'], true) ? '/key|token|secret|password|smtp|credential|webhook/i' : '/password|token|secret|api_key|smtp|salary/i';
         foreach (array_keys($r) as $k) if (preg_match($re, $k)) unset($r[$k]);
+        if ($table === 'app_settings') $r = sfStripNestedSecrets($r);
     }
     unset($r);
     return $rows;

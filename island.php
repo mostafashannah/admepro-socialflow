@@ -61,6 +61,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if (($req['status'] ?? '') !== 'pending') sf_out(200, ['ok' => true, 'already' => $req['status']]);
         $st = $pdo->prepare("SELECT * FROM team_members WHERE id = ?"); $st->execute([$req['team_member_id']]); $member = $st->fetch(PDO::FETCH_ASSOC) ?: null;
         if (!($CAN_DECIDE_ALL || ($member && $memberId && ($member['manager_id'] ?? '') === $memberId))) sf_out(403, ['error' => 'Not allowed']);
+        if ($role !== 'admin' && $memberId !== '' && (string)$req['team_member_id'] === $memberId) sf_out(403, ['error' => "You can't decide on your own request"]);
         $status = ($in['decision'] ?? '') === 'approve' ? 'approved' : 'rejected';
         $note = trim((string)($in['note'] ?? '')) ?: null;
         $pdo->prepare("UPDATE leave_requests SET status = ?, decision_note = ?, decided_at = ? WHERE id = ?")->execute([$status, $note, gmdate('Y-m-d H:i:s'), $req['id']]);

@@ -47,6 +47,7 @@ if (!authTeamOk(false)) {
     echo json_encode(['error' => 'Invalid or missing API key']);
     exit;
 }
+sfRequireTeamPerm('hr.upload_attendance'); // same people who see the Attendance tab
 
 $pdo = new PDO(
     'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4',
