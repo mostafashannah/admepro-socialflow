@@ -4287,7 +4287,9 @@ body,body *{font-family:Inter,-apple-system,sans-serif!important;letter-spacing:
 @media (max-width:760px){.sf-lead-nudges{bottom:calc(env(safe-area-inset-bottom) + 76px)!important;right:12px!important}}
 @media (max-width:760px){.modal-box{max-height:calc(var(--app-height,100vh) - env(safe-area-inset-top) - 14px)!important}.modal-header{background:var(--surface)!important;position:sticky;top:0;z-index:3}.modal-header button{min-height:36px}}
 @media (max-width:760px){.sf-voice-wrap{flex-direction:column}.sf-voice-chat{border-right:none!important;border-bottom:1px solid var(--border);flex:1 1 50%!important}.sf-voice-side{flex:0 0 52%!important;gap:12px!important;padding:12px 16px calc(env(safe-area-inset-bottom) + 12px)!important;justify-content:flex-start!important}.sf-voice-side>div:first-child{position:static!important;width:100%;order:-1;margin-bottom:6px}.sf-voice-side>button{width:120px!important;height:120px!important}.sf-voice-chat{padding-top:calc(env(safe-area-inset-top) + 16px)!important}}
-@media (max-width:760px){.sf-member-page{padding:14px 12px!important}.sf-member-page [style*="grid-template-columns"]{grid-template-columns:1fr!important}.sf-member-page .sf-mrow{gap:12px;align-items:baseline}.sf-member-page .sf-mrow-l{flex:0 0 42%;min-width:0}.sf-member-page .sf-mrow-v{flex:1;min-width:0;text-align:right;word-break:break-word}}
+.sf-att-top{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:18px}.sf-att-top>div{grid-column:auto!important}.sf-att-g{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:1100px){.sf-att-top{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:760px){.sf-member-page .sf-att-top [style*="grid-template-columns"]{grid-template-columns:1fr 1fr!important}.sf-member-page{padding:14px 12px!important}.sf-member-page [style*="grid-template-columns"]{grid-template-columns:1fr!important}.sf-member-page .sf-mrow{gap:12px;align-items:baseline}.sf-member-page .sf-mrow-l{flex:0 0 42%;min-width:0}.sf-member-page .sf-mrow-v{flex:1;min-width:0;text-align:right;word-break:break-word}}
 @media(max-width:768px){
   .main-content{padding-bottom:calc(76px + env(safe-area-inset-bottom))!important}
   .main-content.mc-scroll{padding-top:6px!important}
@@ -23660,15 +23662,6 @@ function workedHoursFor(checkIn, checkOut) {
   if(mins < 0) mins += 24*60;
   return mins/60;
 }
-// Shortfall against the 9h workday, but with a 1h grace window — checking
-// out anywhere from 8h to 9h is NOT deducted. Only once someone worked
-// LESS than 8h does the shortfall (still measured against the full 9h)
-// count as a deduction.
-function shortfallHoursFor(worked) {
-  if(worked==null) return 0;
-  if(worked >= 8) return 0;
-  return Math.max(0, 9 - worked);
-}
 // Extra hours over the 8h day, counted from 15 minutes (same as the daily rows and attendance-rules-lib.php), from
 // attendance rows — total plus a per-month breakdown for the monthly sheet.
 function calcExtraHours(records) {
@@ -25041,15 +25034,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
   const [dayInfo] = useAttendanceDays(member.id);
   const allMyAttendance = (attendanceRecords||[]).filter(a=>a.team_member_id===member.id || a.member_name===member.name).sort((a,b)=>new Date(b.work_date)-new Date(a.work_date));
   const overtime = calcExtraHours(allMyAttendance);
-  // Mirror of calcExtraHours above, but for the shortfall on a day someone
-  // clocked in but worked LESS than the daily threshold — the "opposite"
-  // total the extra-hours figure doesn't cover.
-  const deductionHours = allMyAttendance.reduce((sum, a) => {
-    if (a.status !== "present") return sum;
-    const worked = workedHoursFor(a.check_in, a.check_out);
-    return sum + (sfIsWeekendWork(a.work_date)?0:shortfallHoursFor(worked));
-  }, 0);
-  // The import never stores a row for a weekend/holiday day (see
+ // The import never stores a row for a weekend/holiday day (see
   // attendance-import.php) — imported days off never count as an absence,
   // but that also left visible gaps in this list with no indication of
   // WHY that day is missing. Fill them in here, display-only, so a day
@@ -25340,9 +25325,9 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
         </div>
       </div>
 
-      <div style={{display:"flex",gap:3,background:"var(--surface2)",padding:4,borderRadius:"var(--rs)",border:"1px solid var(--border2)",alignSelf:"flex-start"}}>
+      <div className="sf-hscroll" style={{maxWidth:"100%",overflowX:"auto",display:"flex",gap:3,background:"var(--surface2)",padding:4,borderRadius:"var(--rs)",border:"1px solid var(--border2)",alignSelf:"flex-start"}}>
         {[["overview","Overview"],["tasks","Tasks & Scheduled"],["attendance","Attendance"],["payroll","Payroll"],["history","Career History"],["scoring","Scoring"],...(["account_manager","account_director","account_executive"].includes(member.role)?[["mai_reports","Mai Reports"]]:[]),...(member.source_application_id?[["hiring","Hiring"]]:[])].map(([k,l])=>(
-          <button key={k} onClick={()=>setTab(k)} style={{padding:"7px 16px",borderRadius:"var(--rxs)",fontSize:12,fontWeight:700,background:tab===k?"var(--accent)":"none",color:tab===k?"#fff":"var(--text2)"}}>{l}</button>
+          <button key={k} onClick={()=>setTab(k)} style={{flexShrink:0,whiteSpace:"nowrap",padding:"7px 16px",borderRadius:"var(--rxs)",fontSize:12,fontWeight:700,background:tab===k?"var(--accent)":"none",color:tab===k?"#fff":"var(--text2)"}}>{l}</button>
         ))}
       </div>
 
@@ -25528,176 +25513,56 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
         )
       )}
 
-      {tab==="attendance"&&(()=>{
-        // Counts drive the summary tiles below — computed from the SAME
-        // list (with weekend/holiday/leave gaps filled + absent-but-
-        // approved rows overridden) that the day-by-day list itself uses,
-        // so the numbers always match what's actually shown underneath.
-        const counts = allMyAttendanceWithGaps.reduce((acc,a)=>{
-          const k = a.status==="wfh"||a.status==="leave" ? "leave" : (a.status==="weekend"||a.status==="holiday" ? "dayoff" : a.status);
-          acc[k] = (acc[k]||0)+1;
-          return acc;
-        }, {});
-        return (
-        <div style={{display:"flex",flexDirection:"column",gap:12}}>
-          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
-            <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"14px 18px"}}>
-              <div style={{fontSize:12,color:"var(--text3)",fontWeight:600}}>Total Extra Hours</div>
-              <div style={{fontSize:20,fontWeight:800,color:"#f59e0b"}}>+{overtime.total.toFixed(1)}h</div>
-            </div>
-            <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"14px 18px"}}>
-              <div style={{fontSize:12,color:"var(--text3)",fontWeight:600}}>Total Deduction Hours</div>
-              {/* Personal Leave hours already used (see the credit tile below)
-                  cover part of this shortfall — it's an allowed, already-
-                  spent credit, not an additional real deduction on top, so
-                  it's netted out here rather than double-counted. */}
-              <div style={{fontSize:20,fontWeight:800,color:"#ef4444"}}>-{Math.max(0,deductionHours-Number(member.personal_leave_hours_used||0)).toFixed(1)}h</div>
-            </div>
-          </div>
-          <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:12}}>
-            <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"12px 14px"}}>
-              <div style={{fontSize:11,color:"var(--text3)",fontWeight:600}}>Present</div>
-              <div style={{fontSize:18,fontWeight:800,color:"var(--text)"}}>{counts.present||0}</div>
-            </div>
-            <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"12px 14px"}}>
-              <div style={{fontSize:11,color:"var(--text3)",fontWeight:600}}>Absent (No Request)</div>
-              <div style={{fontSize:18,fontWeight:800,color:"#ef4444"}}>{counts.absent||0}</div>
-            </div>
-            <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"12px 14px"}}>
-              <div style={{fontSize:11,color:"var(--text3)",fontWeight:600}}>WFH / Leave (Approved)</div>
-              <div style={{fontSize:18,fontWeight:800,color:"var(--accent)"}}>{counts.leave||0}</div>
-            </div>
-            <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"12px 14px"}}>
-              <div style={{fontSize:11,color:"var(--text3)",fontWeight:600}}>Weekend / Holiday</div>
-              <div style={{fontSize:18,fontWeight:800,color:"var(--text2)"}}>{counts.dayoff||0}</div>
-            </div>
-          </div>
-          <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:12}}>
+      {tab==="attendance"&&(
+        <div style={{display:"flex",flexDirection:"column",gap:16}}>
+          <div className="sf-att-top" style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"16px 18px"}}>
             <VacationCounters member={member}/>
-            <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"12px 14px"}}>
-              <div style={{fontSize:11,color:"var(--text3)",fontWeight:600}}>WFH Days Credit</div>
-              <div style={{fontSize:18,fontWeight:800,color:"var(--text)"}}>{Number(member.wfh_days_used||0)} / {Number(member.wfh_days_total??2)}</div>
-              <div style={{fontSize:11,color:"var(--text3)"}}>used / total (this month)</div>
-            </div>
-            <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"12px 14px"}}>
-              <div style={{fontSize:11,color:"var(--text3)",fontWeight:600}}>Personal Leave Credit</div>
-              <div style={{fontSize:18,fontWeight:800,color:"var(--text)"}}>{fmtPersonalLeave(member.personal_leave_hours_used, member.personal_leave_hours_total)}</div>
-              <div style={{fontSize:11,color:"var(--text3)"}}>used / total (this month)</div>
+            <div>
+              <div style={{fontSize:11,color:"var(--text3)",fontWeight:600,marginBottom:6}}>This month (used / total)</div>
+              <div className="sf-att-g">
+                {[["WFH days",`${Number(member.wfh_days_used||0)} / ${Number(member.wfh_days_total??2)}`],["Personal Leave",fmtPersonalLeave(member.personal_leave_hours_used, member.personal_leave_hours_total)]].map(([l,v])=>
+                  <div key={l} style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"12px 14px",minWidth:0}}>
+                    <div style={{fontSize:11,color:"var(--text3)",fontWeight:600}}>{l}</div>
+                    <div style={{fontSize:18,fontWeight:800,color:"var(--text)"}}>{v}</div>
+                  </div>)}
+              </div>
             </div>
           </div>
-          <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,overflow:"hidden"}}>
-            <div style={{padding:"14px 18px",borderBottom:"1px solid var(--border)",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
-              <h3 style={{fontWeight:700,fontSize:14}}>All Attendance</h3>
+          <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"16px 18px",display:"flex",flexDirection:"column",gap:12}}>
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+              <h3 style={{fontWeight:700,fontSize:14}}>Attendance</h3>
               <span style={{fontSize:12,color:"var(--text3)"}}>{allMyAttendance.length} record{allMyAttendance.length!==1?"s":""}</span>
             </div>
-            {allMyAttendanceWithGaps.length===0?(
-              <div style={{padding:20,textAlign:"center",color:"var(--text2)",fontSize:13}}>No attendance records imported yet.</div>
-            ):(()=>{
-              // Group into month buckets (already sorted newest-first) so a
-              // long history reads as distinct months instead of one huge
-              // flat list.
-              const groups = [];
-              allMyAttendanceWithGaps.forEach(a=>{
-                const mKey = (a.work_date||"").slice(0,7);
-                let g = groups.find(g=>g.key===mKey);
-                if(!g) { g = {key:mKey, label: mKey ? new Date(mKey+"-01T00:00:00").toLocaleDateString("en-US",{month:"long",year:"numeric"}) : "Unknown", rows:[]}; groups.push(g); }
-                g.rows.push(a);
-              });
-              // Personal Leave hours only exist as a single running total on
-              // the member record, reset monthly — there's no historical
-              // per-month breakdown to net out for a PAST month, so that
-              // offset only applies to the current calendar month.
-              const currentMonthKey = new Date().toISOString().slice(0,7);
-              return groups.map(g=>{
-                let present=0, absentCt=0, wfhCt=0, dayOffCt=0, extraH=0, deductH=0;
-                g.rows.forEach(a=>{
-                  if(a.status==="present") present++;
-                  else if(a.status==="absent") absentCt++;
-                  else if(a.status==="wfh"||a.status==="leave") wfhCt++;
-                  else if(a.status==="weekend"||a.status==="holiday") dayOffCt++;
-                  const worked = workedHoursFor(a.check_in, a.check_out);
-                  if(worked!=null) {
-                    extraH += sfSheetExtra(a);
-                    if(a.status==="present"&&!sfIsWeekendWork(a.work_date)) deductH += shortfallHoursFor(worked);
-                  }
-                });
-                const isCurrentMonth = g.key===currentMonthKey;
-                const rawExtraH = extraH, rawDeductH = deductH;
-                // Prefer the permanent per-month history log — it's the only
-                // place a PAST month's real Personal Leave usage still
-                // exists (the running total on the member record itself
-                // gets reset every month). Fall back to the live running
-                // total only for the current month if no history rows
-                // exist yet (e.g. before this log started recording).
-                const monthPlUsed = myCreditEventsByMonth[g.key]?.personal_leave_hours ?? (isCurrentMonth ? Number(member.personal_leave_hours_used||0) : 0);
-                const plUsedApplied = Math.min(rawDeductH, monthPlUsed);
-                const extraBankedApplied = isCurrentMonth ? Number(member.extra_hours_banked||0) : 0;
-                deductH = Math.max(0, rawDeductH - plUsedApplied);
-                extraH = rawExtraH + extraBankedApplied;
-                const netH = extraH - deductH;
-                return (
-                <div key={g.key}>
-                  <div style={{padding:"8px 18px",background:"var(--surface2)",display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:8}}>
-                    <span style={{fontSize:12,fontWeight:700,color:"var(--text2)"}}>{g.label}</span>
-                    <div style={{display:"flex",alignItems:"center",gap:10,fontSize:11,color:"var(--text3)",flexWrap:"wrap"}}>
-                      <span>Present {present}</span>
-                      <span>Absent {absentCt}</span>
-                      <span>WFH/Leave {wfhCt}</span>
-                      <span>Off {dayOffCt}</span>
-                      <span>Personal Leave {monthPlUsed}h{isCurrentMonth?`/${Number(member.personal_leave_hours_total??4)}h`:"h"}</span>
-                      <span>Extra <b style={{color:"#f59e0b"}}>+{rawExtraH.toFixed(1)}h</b></span>
-                      {extraBankedApplied>0&&<span>Credit <b style={{color:"#f59e0b"}}>+{extraBankedApplied.toFixed(1)}h</b></span>}
-                      <span>Shortfall <b style={{color:"#ef4444"}}>-{rawDeductH.toFixed(1)}h</b></span>
-                      {plUsedApplied>0&&<span>PL Offset <b style={{color:"#10b981"}}>-{plUsedApplied.toFixed(1)}h</b></span>}
-                      <span style={{fontWeight:800,color:netH>=0?"#10b981":"#ef4444"}}>{netH>=0?"+":""}{netH.toFixed(1)}h</span>
-                    </div>
-                  </div>
-                  {g.rows.map((a,i)=>{
-                    const worked = workedHoursFor(a.check_in, a.check_out);
-                    const isDayOff = a.status==="weekend" || a.status==="holiday";
-                    const isEditingThis = editingAttendanceId===a.id;
-                    if(isEditingThis) return (
-                      <div key={a.id} style={{padding:"10px 18px",borderBottom:i<g.rows.length-1?"1px solid var(--border)":"none",display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",background:"var(--surface2)"}}>
-                        <span style={{fontSize:13,minWidth:100}}>{a.work_date?new Date(a.work_date).toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"}):""}</span>
-                        <input type="time" value={attendanceEditDraft.check_in||""} onChange={e=>setAttendanceEditDraft(d=>({...d,check_in:e.target.value}))} style={{fontSize:12,padding:"5px 8px",borderRadius:6,border:"1px solid var(--border)",background:"var(--surface)",color:"var(--text1)"}}/>
-                        <span style={{fontSize:12,color:"var(--text3)"}}>–</span>
-                        <input type="time" value={attendanceEditDraft.check_out||""} onChange={e=>setAttendanceEditDraft(d=>({...d,check_out:e.target.value}))} style={{fontSize:12,padding:"5px 8px",borderRadius:6,border:"1px solid var(--border)",background:"var(--surface)",color:"var(--text1)"}}/>
-                        <select value={attendanceEditDraft.status} onChange={e=>setAttendanceEditDraft(d=>({...d,status:e.target.value}))} style={{fontSize:12,padding:"5px 8px",borderRadius:6,border:"1px solid var(--border)",background:"var(--surface)",color:"var(--text1)"}}>
-                          <option value="present">present</option>
-                          <option value="absent">absent</option>
-                          <option value="late">late</option>
-                          <option value="half_day">half_day</option>
-                          <option value="leave">Approved Vacation</option>
-                          <option value="wfh">wfh</option>
-                        </select>
-                        {a.status==="absent"&&attendanceEditDraft.status==="leave"&&(
-                          <span style={{fontSize:11,color:"#f59e0b",width:"100%"}}>Saving will create an approved vacation day for {member.name} on this date and refund the absence penalty.</span>
-                        )}
-                        <button onClick={()=>saveAttendanceEdit(a)} style={{fontSize:12,fontWeight:700,padding:"5px 12px",borderRadius:6,border:"none",background:"var(--accent)",color:"#fff"}}>Save</button>
-                        <button onClick={()=>setEditingAttendanceId(null)} style={{fontSize:12,fontWeight:600,padding:"5px 12px",borderRadius:6,border:"1px solid var(--border)",background:"var(--surface)",color:"var(--text2)"}}>Cancel</button>
-                      </div>
-                    );
-                    return (
-                      <div key={a.id} style={{padding:"10px 18px",borderBottom:i<g.rows.length-1?"1px solid var(--border)":"none",display:"flex",alignItems:"center",gap:12,opacity:isDayOff?0.6:1}}>
-                        <span style={{fontSize:13,flex:1}}>{a.work_date?new Date(a.work_date).toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"}):""}</span>
-                        {a.check_in&&<span style={{fontSize:12,color:"var(--text3)"}}>{a.check_in}{a.check_out?` – ${a.check_out}`:""}{worked!=null?` (${worked.toFixed(1)}h)`:""}</span>}
-                        {(()=>{ const day=dayInfo.days?.[String(a.work_date).slice(0,10)], cost=sfDayCost(day), ex=sfDayExtra(day,a), sx=ex||a._synthetic?0:sfSheetExtra(a); return <>
-                          {ex>0?<span style={{fontSize:11,fontWeight:700,color:"#10b981"}}>Extra + {sfHm(ex)}</span>:sx>0&&<span title="Worked over 8 hours, but not added to the vacation credit" style={{fontSize:11,color:"var(--text3)"}}>Extra {sfHm(sx)} (not credited)</span>}
-                          {cost&&<span style={{fontSize:11,fontWeight:700,color:"#ef4444"}}>Deducted − {cost}</span>}
-                        </>; })()}
-                        <span style={{textTransform:a.status==="wfh"?"uppercase":"capitalize",fontSize:11,fontWeight:600,padding:"3px 10px",borderRadius:6,background:isDayOff?"var(--accentbg)":(a.status==="absent"?"#ef444422":"var(--surface2)"),color:isDayOff?"var(--accent)":(a.status==="absent"?"#ef4444":"var(--text2)")}}>{a.status==="absent"?"Absent (No Request)":a.status}</span>
-                        {canEdit&&onUpdateAttendance&&<button onClick={()=>startEditAttendance(a)} title="Edit time/status" style={{fontSize:11,fontWeight:600,color:"var(--text3)",padding:"3px 6px",borderRadius:6,border:"1px solid var(--border)",background:"var(--surface)"}}>Edit</button>}
-                      </div>
-                    );
-                  })}
-                </div>
-                );
-              });
-            })()}
+            {!allMyAttendanceWithGaps.length&&<p style={{fontSize:13,color:"var(--text2)"}}>No attendance records yet.</p>}
+            {/* Personal Leave of a past month only exists in the per-month log; the running total on the member is for the current month. */}
+            <AttendanceMonths rows={allMyAttendanceWithGaps} dayInfo={dayInfo}
+              monthStats={(mk,stat)=>{ const now=mk===new Date().toISOString().slice(0,7), pl=Number(myCreditEventsByMonth[mk]?.personal_leave_hours ?? (now?member.personal_leave_hours_used:0))||0, bank=now?Number(member.extra_hours_banked||0):0;
+                return <>{stat("Personal Leave used",`${+pl.toFixed(2)}h`)}{bank>0&&stat("Extra hours credit",`+ ${sfHm(bank)}`)}</>; }}
+              actionHead={canEdit&&onUpdateAttendance?"Edit":null}
+              action={a=><button onClick={()=>startEditAttendance(a)} title="Edit time/status" style={{fontSize:12,fontWeight:700,padding:"4px 10px",borderRadius:7,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",cursor:"pointer"}}>Edit</button>}
+              editRow={a=>editingAttendanceId===a.id&&(
+                <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+                  <span style={{fontSize:13,minWidth:100}}>{a.work_date?new Date(a.work_date).toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"}):""}</span>
+                  <input type="time" value={attendanceEditDraft.check_in||""} onChange={e=>setAttendanceEditDraft(d=>({...d,check_in:e.target.value}))} style={{fontSize:12,padding:"5px 8px",borderRadius:6,border:"1px solid var(--border)",background:"var(--surface)",color:"var(--text1)"}}/>
+                  <span style={{fontSize:12,color:"var(--text3)"}}>–</span>
+                  <input type="time" value={attendanceEditDraft.check_out||""} onChange={e=>setAttendanceEditDraft(d=>({...d,check_out:e.target.value}))} style={{fontSize:12,padding:"5px 8px",borderRadius:6,border:"1px solid var(--border)",background:"var(--surface)",color:"var(--text1)"}}/>
+                  <select value={attendanceEditDraft.status} onChange={e=>setAttendanceEditDraft(d=>({...d,status:e.target.value}))} style={{fontSize:12,padding:"5px 8px",borderRadius:6,border:"1px solid var(--border)",background:"var(--surface)",color:"var(--text1)"}}>
+                    <option value="present">present</option>
+                    <option value="absent">absent</option>
+                    <option value="late">late</option>
+                    <option value="half_day">half_day</option>
+                    <option value="leave">Approved Vacation</option>
+                    <option value="wfh">wfh</option>
+                  </select>
+                  {a.status==="absent"&&attendanceEditDraft.status==="leave"&&(
+                    <span style={{fontSize:11,color:"#f59e0b",width:"100%"}}>Saving will create an approved vacation day for {member.name} on this date and refund the absence penalty.</span>
+                  )}
+                  <button onClick={()=>saveAttendanceEdit(a)} style={{fontSize:12,fontWeight:700,padding:"5px 12px",borderRadius:6,border:"none",background:"var(--accent)",color:"#fff"}}>Save</button>
+                  <button onClick={()=>setEditingAttendanceId(null)} style={{fontSize:12,fontWeight:600,padding:"5px 12px",borderRadius:6,border:"1px solid var(--border)",background:"var(--surface)",color:"var(--text2)"}}>Cancel</button>
+                </div>)}/>
           </div>
         </div>
-        );
-      })()}
+      )}
 
       {tab==="overview"&&(<>
         {(()=>{ const all=avgDailyHours(member.email,null,""); const m30=avgDailyHours(member.email,null,new Date(Date.now()-30*864e5).toISOString().slice(0,10)); const m7=avgDailyHours(member.email,null,new Date(Date.now()-7*864e5).toISOString().slice(0,10)); return (
@@ -40788,6 +40653,68 @@ function MacIslandKeyCard(){
 // history, and vacation/WFH requests (submit + track status of your own).
 // Its own component (not inline) for the same hooks-order reason as
 // NotificationPrefsTab above: it only mounts when tab==="work".
+// Attendance by month, newest first, each month opens to its own summary and table. One block for the member's own page and the admin's view of a
+// member, so both always show the same numbers. `action` fills the last column, `editRow` can replace a day with a form, `monthStats` adds tiles.
+function AttendanceMonths({rows:allRows, limit=999, dayInfo, actionHead, action, editRow, monthStats}) {
+  // A day with a clock-in is never an absence (old imports sometimes stored it that way).
+  const attStatus = a => (String(a.status||"").toLowerCase()==="absent" && a.check_in) ? "present" : String(a.status||"").toLowerCase();
+  const attMonths = (()=>{ const m=new Map(); allRows.forEach(a=>{ const k=String(a.work_date).slice(0,7); if(!m.has(k)) m.set(k,[]); m.get(k).push(a); }); return [...m.entries()].slice(0,limit); })();
+  const [openMonth, setOpenMonth] = React.useState(null);
+  const toMin = t => { const x=String(t||"").match(/^(\d{1,2}):(\d{2})/); return x?(+x[1])*60+(+x[2]):null; };
+  const hhmm = n => n==null?"—":`${String(Math.floor(n/60)).padStart(2,"0")}:${String(Math.round(n%60)).padStart(2,"0")}`;
+  return <>
+        {attMonths.map(([mk,rows],mi)=>{
+          const st=rows.map(attStatus); const c=k=>st.filter(x=>x===k).length;
+          const ins=rows.map(r=>toMin(r.check_in)).filter(x=>x!=null);
+          const worked=rows.map(r=>{ const i=toMin(r.check_in), o=toMin(r.check_out); return i!=null&&o!=null&&o>i?o-i:null; }).filter(x=>x!=null);
+          const avgIn=ins.length?ins.reduce((x,y)=>x+y,0)/ins.length:null, avgH=worked.length?worked.reduce((x,y)=>x+y,0)/worked.length/60:null;
+          const missingOut=rows.filter(r=>r.check_in&&!r.check_out).length;
+          const isOpen=openMonth===null?mi===0:openMonth===mk;
+          const label=new Date(mk+"-15").toLocaleDateString("en-GB",{month:"long",year:"numeric"});
+          const stat=(l,v,col,sub)=><div style={{padding:"8px 12px",borderRadius:"var(--rs)",background:"var(--surface2)",minWidth:92}}><div style={{fontSize:11,color:"var(--text3)"}}>{l}</div><div style={{fontSize:16,fontWeight:700,color:col||"var(--text)"}}>{v}</div>{sub&&<div style={{fontSize:11,color:"var(--text3)"}}>{sub}</div>}</div>;
+          return <div key={mk} style={{border:"1px solid var(--border)",borderRadius:"var(--r)",overflow:"hidden"}}>
+            <button onClick={()=>setOpenMonth(isOpen?"__none":mk)} style={{width:"100%",display:"flex",alignItems:"center",gap:12,padding:"14px 16px",background:"var(--surface)",border:"none",cursor:"pointer",color:"var(--text)",textAlign:"left",flexWrap:"wrap"}}>
+              <span style={{fontSize:15,fontWeight:700,flex:"1 1 160px"}}>{label}</span>
+              <span style={{fontSize:12.5,color:"var(--text2)"}}>{c("present")+c("late")} present · {c("absent")} absent{c("wfh")?` · ${c("wfh")} WFH`:""}{c("leave")?` · ${c("leave")} leave`:""}</span>
+              <span style={{fontSize:12,color:"var(--text3)"}}>{isOpen?"Hide":"Show"}</span>
+            </button>
+            {isOpen&&<div style={{padding:"0 16px 16px",display:"flex",flexDirection:"column",gap:12}}>
+              <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+                {stat("Present",c("present")+c("late"),"#05944F")}{stat("Absent",c("absent"),c("absent")?"#E11900":undefined)}{stat("WFH",c("wfh"))}{stat("Leave",c("leave"))}{c("weekend")+c("holiday")?stat("Days off",c("weekend")+c("holiday")):null}
+                {stat("Avg check-in",hhmm(avgIn))}{stat("Avg hours/day",avgH==null?"—":avgH.toFixed(1))}{missingOut?stat("No check-out",missingOut,"#B7791F"):null}
+                {(()=>{ const day=a=>dayInfo.days?.[String(a.work_date).slice(0,10)], sum=f=>rows.reduce((x,a)=>x+f(a),0);
+                  const credited=sum(a=>sfDayExtra(day(a),a)), total=sum(a=>sfDayExtra(day(a),a)||sfSheetExtra(a)), same=Math.abs(total-credited)<0.01;
+                  const pl=sum(a=>day(a)?.pl||0), vacH=sum(a=>sfVacH(day(a)?.vac)), sal=sum(a=>day(a)?.sal||0), lost=pl+vacH+sal;
+                  return <>{stat("Deductions",lost>0?`− ${sfHm(lost)}`:"0h",lost>0?"#E11900":undefined,lost>0&&([pl,vacH,sal].filter(v=>v>0).length>1?sfDayCost({pl,vacH,sal}):`from ${vacH>0?"vacation":pl>0?"Personal Leave":"salary"}`))}
+                    {stat("Extra time",total>0?`+ ${sfHm(total)}`:"0h",total>0?"#05944F":undefined,total>0&&same&&"added to vacation")}
+                    {!same&&stat("Added to vacation",credited>0?`+ ${sfHm(credited)}`:"0h")}</>; })()}
+                {monthStats&&monthStats(mk,stat)}
+              </div>
+              <div style={{overflowX:"auto"}}>
+                <table style={{width:"100%",borderCollapse:"collapse",minWidth:720}}>
+                  <thead><tr>{["Date","Check in","Check out","Hours","Status","Deduction","Extra time",...(actionHead?[actionHead]:[])].map(h=><th key={h} style={{textAlign:"left",padding:"6px 10px",fontSize:11,color:"var(--text3)",borderBottom:"1px solid var(--border)"}}>{h}</th>)}</tr></thead>
+                  <tbody>{rows.map(a=>{ const s2=attStatus(a); const i=toMin(a.check_in), o=toMin(a.check_out);
+                    const off=s2==="weekend"||s2==="holiday", editing=editRow&&editRow(a);
+                    if(editing) return <tr key={a.id}><td colSpan={8} style={{padding:"10px",borderBottom:"1px solid var(--border)",background:"var(--surface2)"}}>{editing}</td></tr>;
+                    const col=s2==="absent"?"#E11900":s2==="present"||s2==="late"?"#05944F":"var(--text2)";
+                    return <tr key={a.id} style={off?{opacity:0.55}:undefined}>
+                      <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}}>{new Date(a.work_date+"T12:00").toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"})}</td>
+                      <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}}>{a.check_in?String(a.check_in).slice(0,5):"—"}</td>
+                      <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}}>{a.check_out?String(a.check_out).slice(0,5):"—"}</td>
+                      <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}}>{i!=null&&o!=null&&o>i?((o-i)/60).toFixed(1):"—"}</td>
+                      <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)",fontWeight:600,color:col,textTransform:s2==="wfh"?"uppercase":"capitalize"}}>{s2==="absent"&&a._synthetic?"Absent (no request)":s2||"—"}</td>
+                      {(()=>{ const day=dayInfo.days?.[String(a.work_date).slice(0,10)], cost=sfDayCost(day), ex=sfDayExtra(day,a), sx=ex?0:sfSheetExtra(a), ap=(dayInfo.appeals||[]).find(x=>x.record_id===a.id&&x.kind!=="weekend"), wk=(dayInfo.appeals||[]).find(x=>x.record_id===a.id&&x.kind==="weekend"); const td={padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}; return <>
+                        <td style={{...td,color:cost?"#E11900":"var(--text3)",fontWeight:cost?600:400}}>{cost?`− ${cost}`:"—"}</td>
+                        <td style={{...td,color:ex?"#05944F":"var(--text3)",fontWeight:ex?600:400}} title={sx?"Worked over 8 hours, but not added to the vacation credit":undefined}>{ex?`+ ${sfHm(ex)}`:sx?`${sfHm(sx)} (${wk?.status==="pending"?"waiting for manager":wk?.status==="rejected"?"not approved":"not credited"})`:"—"}</td>
+                        {actionHead&&<td style={td}>{action(a,ap)}</td>}
+                      </>; })()}
+                    </tr>; })}</tbody>
+                </table>
+              </div>
+            </div>}
+          </div>; })}
+  </>;
+}
 function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
   const [showRequest, setShowRequest] = React.useState(false);
   const [reqType, setReqType] = React.useState("vacation");
@@ -40801,14 +40728,8 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
   const [appealFor, setAppealFor] = React.useState(null);
   const [reqKind, setReqKind] = React.useState("wfh");
 
-  // A day with a clock-in is never an absence (old imports sometimes stored it that way).
-  const attStatus = a => (String(a.status||"").toLowerCase()==="absent" && a.check_in) ? "present" : String(a.status||"").toLowerCase();
   const myAttendance = (attendanceRecords||[]).filter(a=>a.team_member_id===member.id || a.member_name===member.name)
     .sort((a,b)=>new Date(b.work_date)-new Date(a.work_date));
-  const attMonths = (()=>{ const m=new Map(); myAttendance.forEach(a=>{ const k=String(a.work_date).slice(0,7); if(!m.has(k)) m.set(k,[]); m.get(k).push(a); }); return [...m.entries()].slice(0,12); })();
-  const [openMonth, setOpenMonth] = React.useState(null);
-  const toMin = t => { const x=String(t||"").match(/^(\d{1,2}):(\d{2})/); return x?(+x[1])*60+(+x[2]):null; };
-  const hhmm = n => n==null?"—":`${String(Math.floor(n/60)).padStart(2,"0")}:${String(Math.round(n%60)).padStart(2,"0")}`;
   const myRequests = (leaveRequests||[]).filter(r=>r.team_member_id===member.id)
     .sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
 
@@ -40904,57 +40825,11 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
       {/* Attendance — one block per month, newest first, each with its own summary */}
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:24,display:"flex",flexDirection:"column",gap:12}}>
         <p style={{fontSize:11,fontWeight:800,color:"var(--accent)",letterSpacing:"0.08em",textTransform:"uppercase"}}>Attendance</p>
-        {!attMonths.length&&<p style={{fontSize:13,color:"var(--text2)"}}>No attendance records yet.</p>}
-        {attMonths.map(([mk,rows],mi)=>{
-          const st=rows.map(attStatus); const c=k=>st.filter(x=>x===k).length;
-          const ins=rows.map(r=>toMin(r.check_in)).filter(x=>x!=null);
-          const worked=rows.map(r=>{ const i=toMin(r.check_in), o=toMin(r.check_out); return i!=null&&o!=null&&o>i?o-i:null; }).filter(x=>x!=null);
-          const avgIn=ins.length?ins.reduce((x,y)=>x+y,0)/ins.length:null, avgH=worked.length?worked.reduce((x,y)=>x+y,0)/worked.length/60:null;
-          const missingOut=rows.filter(r=>r.check_in&&!r.check_out).length;
-          const isOpen=openMonth===null?mi===0:openMonth===mk;
-          const label=new Date(mk+"-15").toLocaleDateString("en-GB",{month:"long",year:"numeric"});
-          const stat=(l,v,col,sub)=><div style={{padding:"8px 12px",borderRadius:"var(--rs)",background:"var(--surface2)",minWidth:92}}><div style={{fontSize:11,color:"var(--text3)"}}>{l}</div><div style={{fontSize:16,fontWeight:700,color:col||"var(--text)"}}>{v}</div>{sub&&<div style={{fontSize:11,color:"var(--text3)"}}>{sub}</div>}</div>;
-          return <div key={mk} style={{border:"1px solid var(--border)",borderRadius:"var(--r)",overflow:"hidden"}}>
-            <button onClick={()=>setOpenMonth(isOpen?"__none":mk)} style={{width:"100%",display:"flex",alignItems:"center",gap:12,padding:"14px 16px",background:"var(--surface)",border:"none",cursor:"pointer",color:"var(--text)",textAlign:"left",flexWrap:"wrap"}}>
-              <span style={{fontSize:15,fontWeight:700,flex:"1 1 160px"}}>{label}</span>
-              <span style={{fontSize:12.5,color:"var(--text2)"}}>{c("present")+c("late")} present · {c("absent")} absent{c("wfh")?` · ${c("wfh")} WFH`:""}{c("leave")?` · ${c("leave")} leave`:""}</span>
-              <span style={{fontSize:12,color:"var(--text3)"}}>{isOpen?"Hide":"Show"}</span>
-            </button>
-            {isOpen&&<div style={{padding:"0 16px 16px",display:"flex",flexDirection:"column",gap:12}}>
-              <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-                {stat("Present",c("present")+c("late"),"#05944F")}{stat("Absent",c("absent"),c("absent")?"#E11900":undefined)}{stat("WFH",c("wfh"))}{stat("Leave",c("leave"))}
-                {stat("Avg check-in",hhmm(avgIn))}{stat("Avg hours/day",avgH==null?"—":avgH.toFixed(1))}{missingOut?stat("No check-out",missingOut,"#B7791F"):null}
-                {(()=>{ const day=a=>dayInfo.days?.[String(a.work_date).slice(0,10)], sum=f=>rows.reduce((x,a)=>x+f(a),0);
-                  const credited=sum(a=>sfDayExtra(day(a),a)), total=sum(a=>sfDayExtra(day(a),a)||sfSheetExtra(a)), same=Math.abs(total-credited)<0.01;
-                  const pl=sum(a=>day(a)?.pl||0), vacH=sum(a=>sfVacH(day(a)?.vac)), sal=sum(a=>day(a)?.sal||0), lost=pl+vacH+sal;
-                  return <>{stat("Deductions",lost>0?`− ${sfHm(lost)}`:"0h",lost>0?"#E11900":undefined,lost>0&&([pl,vacH,sal].filter(v=>v>0).length>1?sfDayCost({pl,vacH,sal}):`from ${vacH>0?"vacation":pl>0?"Personal Leave":"salary"}`))}
-                    {stat("Extra time",total>0?`+ ${sfHm(total)}`:"0h",total>0?"#05944F":undefined,total>0&&same&&"added to vacation")}
-                    {!same&&stat("Added to vacation",credited>0?`+ ${sfHm(credited)}`:"0h")}</>; })()}
-              </div>
-              <div style={{overflowX:"auto"}}>
-                <table style={{width:"100%",borderCollapse:"collapse",minWidth:720}}>
-                  <thead><tr>{["Date","Check in","Check out","Hours","Status","Deduction","Extra time",...(dayInfo.ready?["Appeal"]:[])].map(h=><th key={h} style={{textAlign:"left",padding:"6px 10px",fontSize:11,color:"var(--text3)",borderBottom:"1px solid var(--border)"}}>{h}</th>)}</tr></thead>
-                  <tbody>{rows.map(a=>{ const s2=attStatus(a); const i=toMin(a.check_in), o=toMin(a.check_out);
-                    const col=s2==="absent"?"#E11900":s2==="present"||s2==="late"?"#05944F":"var(--text2)";
-                    return <tr key={a.id}>
-                      <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}}>{new Date(a.work_date+"T12:00").toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"})}</td>
-                      <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}}>{a.check_in?String(a.check_in).slice(0,5):"—"}</td>
-                      <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}}>{a.check_out?String(a.check_out).slice(0,5):"—"}</td>
-                      <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}}>{i!=null&&o!=null&&o>i?((o-i)/60).toFixed(1):"—"}</td>
-                      <td style={{padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)",fontWeight:600,color:col,textTransform:s2==="wfh"?"uppercase":"capitalize"}}>{s2||"—"}</td>
-                      {(()=>{ const day=dayInfo.days?.[String(a.work_date).slice(0,10)], cost=sfDayCost(day), ex=sfDayExtra(day,a), sx=ex?0:sfSheetExtra(a), ap=(dayInfo.appeals||[]).find(x=>x.record_id===a.id&&x.kind!=="weekend"), wk=(dayInfo.appeals||[]).find(x=>x.record_id===a.id&&x.kind==="weekend"); const td={padding:"7px 10px",fontSize:12.5,borderBottom:"1px solid var(--border)"}; return <>
-                        <td style={{...td,color:cost?"#E11900":"var(--text3)",fontWeight:cost?600:400}}>{cost?`− ${cost}`:"—"}</td>
-                        <td style={{...td,color:ex?"#05944F":"var(--text3)",fontWeight:ex?600:400}} title={sx?"Worked over 8 hours, but not added to the vacation credit":undefined}>{ex?`+ ${sfHm(ex)}`:sx?`${sfHm(sx)} (${wk?.status==="pending"?"waiting for manager":wk?.status==="rejected"?"not approved":"not credited"})`:"—"}</td>
-                        {dayInfo.ready&&<td style={td}>
-                          {ap&&<span title={[ap.reason,ap.result,ap.decision_note].filter(Boolean).join(" · ")} style={{fontWeight:700,color:APPEAL_COLORS[ap.status],textTransform:"capitalize",marginRight:8}}>{ap.status==="pending"?"Waiting":ap.status}</span>}
-                          {(!ap||ap.status==="rejected")&&<button onClick={()=>setAppealFor(a)} style={{fontSize:12,fontWeight:700,padding:"4px 10px",borderRadius:7,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",cursor:"pointer"}}>Appeal</button>}
-                        </td>}
-                      </>; })()}
-                    </tr>; })}</tbody>
-                </table>
-              </div>
-            </div>}
-          </div>; })}
+        {!myAttendance.length&&<p style={{fontSize:13,color:"var(--text2)"}}>No attendance records yet.</p>}
+        <AttendanceMonths rows={myAttendance} limit={12} dayInfo={dayInfo} actionHead={dayInfo.ready?"Appeal":null} action={(a,ap)=><>
+          {ap&&<span title={[ap.reason,ap.result,ap.decision_note].filter(Boolean).join(" · ")} style={{fontWeight:700,color:APPEAL_COLORS[ap.status],textTransform:"capitalize",marginRight:8}}>{ap.status==="pending"?"Waiting":ap.status}</span>}
+          {(!ap||ap.status==="rejected")&&<button onClick={()=>setAppealFor(a)} style={{fontSize:12,fontWeight:700,padding:"4px 10px",borderRadius:7,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",cursor:"pointer"}}>Appeal</button>}
+        </>}/>
       </div>
 
       {appealFor&&<AppealModal record={appealFor} day={dayInfo.days?.[String(appealFor.work_date).slice(0,10)]} onClose={()=>setAppealFor(null)} onSent={reloadDays}/>}
