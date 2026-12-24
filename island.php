@@ -145,8 +145,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     $txt = function ($c) { if (is_string($c)) return $c; if (is_array($c)) { $o = ''; foreach ($c as $p) if (is_array($p) && ($p['type'] ?? '') === 'text') $o .= ($p['text'] ?? ''); return $o; } return ''; };
     if ($act === 'pro_chats') {
         $mac = !empty($in['island']);      // only the chats made in the Mac island
-        $st = $pdo->prepare("SELECT id, title, updated_at, messages FROM pro_chat_sessions WHERE user_email = ?" . ($mac ? " AND (title = 'Island' OR title LIKE 'Island until %' OR CAST(messages AS CHAR) LIKE '%mac_island%')" : '') . " ORDER BY updated_at DESC LIMIT " . ($mac ? 100 : 15)); $st->execute([$email]); $out = [];
-        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $st = $pdo->prepare("SELECT id FROM pro_chat_sessions WHERE user_email = ?" . ($mac ? " AND (title = 'Island' OR title LIKE 'Island until %' OR CAST(messages AS CHAR) LIKE '%mac_island%')" : '') . " ORDER BY updated_at DESC LIMIT " . ($mac ? 100 : 15)); $st->execute([$email]); $out = [];
+        $one = $pdo->prepare("SELECT id, title, updated_at, messages FROM pro_chat_sessions WHERE id = ?");      // one by one: MySQL can't sort chats this big
+        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $cid) {
+            $one->execute([$cid]); $r = $one->fetch(PDO::FETCH_ASSOC); if (!$r) continue;
             $msgs = json_decode((string)$r['messages'], true) ?: []; $last = '';
             for ($i = count($msgs) - 1; $i >= 0 && $last === ''; $i--) $last = trim($txt($msgs[$i]['content'] ?? ''));
             $out[] = ['id' => (string)$r['id'], 'title' => (string)($r['title'] ?: 'Conversation'), 'updated' => substr((string)$r['updated_at'], 0, 16), 'preview' => mb_substr(preg_replace('/\s+/', ' ', $last), 0, 90)];
@@ -166,7 +168,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     }
     // The island always talks in one saved chat called "Island". fresh = "start a new session": the old one is kept, with its date in the name.
     if ($act === 'island_chat') {
-        $st = $pdo->prepare("SELECT id, messages FROM pro_chat_sessions WHERE user_email = ? AND title = 'Island' AND (is_shared_copy IS NULL OR is_shared_copy = 0) ORDER BY created_at DESC, updated_at DESC LIMIT 1"); $st->execute([$email]); $r = $st->fetch(PDO::FETCH_ASSOC);
+        $st = $pdo->prepare("SELECT id FROM pro_chat_sessions WHERE user_email = ? AND title = 'Island' AND (is_shared_copy IS NULL OR is_shared_copy = 0) ORDER BY created_at DESC, updated_at DESC LIMIT 1"); $st->execute([$email]); $cid = $st->fetchColumn(); $r = null;
+        if ($cid !== false) { $st = $pdo->prepare("SELECT id, messages FROM pro_chat_sessions WHERE id = ?"); $st->execute([$cid]); $r = $st->fetch(PDO::FETCH_ASSOC); }
         $now = gmdate('Y-m-d H:i:s'); $keep = [];
         if ($r) {
             $all = json_decode((string)$r['messages'], true) ?: [];

@@ -232,9 +232,23 @@ try {
         }
         if ($TEAM && !rpTeamTableAllowed($pdo, $TEAM, $table) && $table !== 'payroll_runs') { echo json_encode([]); exit; }
         $sql = "SELECT * FROM " . ident($table) . " $where $order LIMIT $limit";
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute($bindings);
-        $rawRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if ($table === 'pro_chat_sessions' && $order !== '') {
+            // Long chats are too big for MySQL to sort ("Out of sort memory"): sort only the ids, then read those chats and keep that order.
+            $stmt = $pdo->prepare("SELECT id FROM " . ident($table) . " $where $order LIMIT $limit");
+            $stmt->execute($bindings);
+            $ids = $stmt->fetchAll(PDO::FETCH_COLUMN); $rawRows = [];
+            if ($ids) {
+                $stmt = $pdo->prepare("SELECT * FROM " . ident($table) . " WHERE id IN (" . implode(',', array_fill(0, count($ids), '?')) . ")");
+                $stmt->execute($ids);
+                $at = array_flip($ids);
+                $rawRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                usort($rawRows, fn($a, $b) => $at[$a['id']] <=> $at[$b['id']]);
+            }
+        } else {
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($bindings);
+            $rawRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        }
         if ($GUEST) $rawRows = guestFilterRows($pdo, $GUEST, $table, $rawRows, $_GET);
         if ($ANON) $rawRows = array_map('guestSafeSettingsRow', $rawRows);
         if ($TEAM) $rawRows = rpTeamFilterRows($pdo, $TEAM, $table, $rawRows);

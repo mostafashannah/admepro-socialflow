@@ -41761,13 +41761,13 @@ function NbAddMenu({go, can=()=>true}){
     </div>
   );
 }
-function UserMenu({currentUser, userProfile, dark, setDark, onNavigate, onLogout, wallpaper, onWallpaperChange}) {
+function UserMenu({currentUser, userProfile, dark, setDark, onNavigate, onLogout, wallpaper, onWallpaperChange, compact}) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   const isAdmin = currentUser?.role==="admin";
 
   useEffect(()=>{
-    const fn = e=>{ if(ref.current&&!ref.current.contains(e.target)) setOpen(false); };
+    const fn = e=>{ if(ref.current&&!ref.current.contains(e.target)&&!e.target.closest?.(".sf-um-pop")) setOpen(false); };
     document.addEventListener("mousedown",fn);
     return ()=>document.removeEventListener("mousedown",fn);
   },[]);
@@ -41801,12 +41801,13 @@ function UserMenu({currentUser, userProfile, dark, setDark, onNavigate, onLogout
   return (
     <div ref={ref} style={{position:"relative"}}>
       {/* Dropdown */}
-      {open&&(
-        <div className="fade-in" style={{
+      {open&&(pop=>compact?ReactDOM.createPortal(pop, document.body):pop)(
+        <div className="fade-in sf-um-pop" style={{
           position:"absolute",bottom:"calc(100% + 8px)",left:0,right:0,
           background:"var(--surface)",border:"1px solid var(--border2)",
           borderRadius:"var(--r)",overflow:"hidden",
           boxShadow:"0 -16px 48px rgba(0,0,0,0.3)",zIndex:600,minWidth:180,
+          ...(compact?{position:"fixed",left:(ref.current?.getBoundingClientRect().right||60)+14,right:"auto",bottom:12,width:240}:{}),
         }}>
           {/* User info header */}
           <div style={{padding:"12px 14px",borderBottom:"1px solid var(--border)",display:"flex",alignItems:"center",gap:10}}>
@@ -41834,19 +41835,19 @@ function UserMenu({currentUser, userProfile, dark, setDark, onNavigate, onLogout
       )}
 
       {/* Trigger button */}
-      <button onClick={()=>setOpen(o=>!o)} style={{
+      <button onClick={()=>setOpen(o=>!o)} title={compact?displayName:undefined} aria-label="Profile menu" aria-expanded={open} style={{
         display:"flex",alignItems:"center",gap:8,width:"100%",
-        padding:"10px 8px",borderRadius:"var(--rs)",
+        padding:compact?"6px 0":"10px 8px",borderRadius:"var(--rs)",justifyContent:compact?"center":undefined,
         transition:"background 0.12s",
       }}
       onMouseEnter={e=>e.currentTarget.style.background="var(--surface2)"}
       onMouseLeave={e=>e.currentTarget.style.background=""}>
         <ProfilePhoto photoUrl={photo} name={currentUser?.name} role={currentUser?.role} size={32}/>
-        <div style={{flex:1,minWidth:0,textAlign:"left"}}>
+        {!compact&&<><div style={{flex:1,minWidth:0,textAlign:"left"}}>
           <p style={{fontSize:12,fontWeight:700,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{displayName}</p>
           <p style={{fontSize:10,color:"var(--text3)"}}>{ROLES[currentUser?.role]?.label||"User"}</p>
         </div>
-        <Ico d={Icons.chevD} size={13} stroke="var(--text3)" style={{transform:open?"rotate(180deg)":"none",transition:"transform 0.2s",flexShrink:0}}/>
+        <Ico d={Icons.chevD} size={13} stroke="var(--text3)" style={{transform:open?"rotate(180deg)":"none",transition:"transform 0.2s",flexShrink:0}}/></>}
       </button>
     </div>
   );
@@ -52796,10 +52797,7 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
       <SidebarContent compact={collapsed}/>
       {collapsed && <SideFly/>}
       <div style={{padding:"8px",borderTop:"1px solid var(--border)",flexShrink:0}}>
-        {collapsed
-          ? <button onClick={onLogout} title="Logout" style={{width:"100%",display:"flex",justifyContent:"center",padding:"8px",borderRadius:"var(--rs)",color:"var(--text3)"}}><Ico d={Icons.logout} size={18}/></button>
-          : <UserMenu currentUser={currentUser} userProfile={userProfile} dark={dark} setDark={setDark} onNavigate={setPage} onLogout={onLogout} wallpaper={wallpaper} onWallpaperChange={onWallpaperChange}/>
-        }
+        <UserMenu compact={collapsed} currentUser={currentUser} userProfile={userProfile} dark={dark} setDark={setDark} onNavigate={setPage} onLogout={onLogout} wallpaper={wallpaper} onWallpaperChange={onWallpaperChange}/>
       </div>
     </div>
   );
@@ -57884,6 +57882,8 @@ RULES:
             {[[false,"All"],[true,"Mac island"]].map(([v,l])=><button key={l} aria-pressed={nbMacOnly===v} onClick={()=>setNbMacOnly(v)} style={{height:36,padding:"0 14px",borderRadius:8,background:nbMacOnly===v?"#000":"#F3F3F3",color:nbMacOnly===v?"#fff":"#000",fontWeight:600,fontSize:13}}>{l}</button>)}
           </div>
           {nbMacOnly&&nbListChats.length>0&&!nbListChats.some(isIslandChat)&&<p style={{color:"#757575",padding:"40px 0",textAlign:"center"}}>No chats from the Mac island yet.</p>}
+          {nbListChats.length>0&&(nbChatsState==="error"||nbChatsState==="loading"&&!nbServerChats)&&<div role="status" style={{display:"flex",alignItems:"center",gap:12,marginBottom:16,padding:"12px 16px",borderRadius:12,background:"#F3F3F3",color:"#545454",fontSize:13}}>
+            {nbChatsState==="loading" ? "Loading your other chats…" : <><span style={{flex:1}}>Your other chats couldn't be loaded. This is only what is saved in this browser.</span><button onClick={()=>setNbRetry(x=>x+1)} style={{height:36,padding:"0 14px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:13,flexShrink:0}}>Try again</button></>}</div>}
           {nbListChats.length===0 ? (nbChatsState==="loading"||nbChatsState==="idle" ? <p style={{color:"#757575",padding:"40px 0",textAlign:"center"}}>Loading your chats…</p>
             : nbChatsState==="error" ? <div style={{textAlign:"center",padding:"40px 0"}}><p style={{color:"#545454"}}>Couldn't load your chats from the server.</p><button onClick={()=>setNbRetry(x=>x+1)} style={{marginTop:12,height:40,padding:"0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600}}>Try again</button></div>
             : <p style={{color:"#757575",padding:"40px 0",textAlign:"center"}}>No chats yet. Start a new one.</p>) :
