@@ -586,8 +586,9 @@ function amIsLate(p, now=new Date()) {
   do{ lim.setDate(lim.getDate()+1); }while(off(lim));
   return now>lim;
 }
-function countOverdueTasks(member, posts) {
-  if(SF_ACCT_ROLES.includes(member?.role)) return (posts||[]).filter(p=>p.assigned_to===member.email && !sfAiOwned(p) && amIsLate(p)).length;
+const countOverdueTasks = (member, posts) => overdueTasksOf(member, posts).length;
+function overdueTasksOf(member, posts) {
+  if(SF_ACCT_ROLES.includes(member?.role)) return (posts||[]).filter(p=>p.assigned_to===member.email && !sfAiOwned(p) && amIsLate(p));
   const ownedStage = ROLE_OWNED_STAGE[member?.role];
   const today = new Date().toISOString().split("T")[0];
   return (posts||[]).filter(p=>{
@@ -597,12 +598,19 @@ function countOverdueTasks(member, posts) {
     if (["published","scheduled","approved","rejected","on_hold"].includes(p.stage)) return false;
     if (ownedStage && p.stage !== ownedStage) return false;
     return true;
-  }).length;
+  });
 }
 // 8 points per overdue task, capped at 40 — a real, visible hit without one
 // bad week being able to zero someone out entirely.
 function applyOverduePenalty(score, overdueCount) {
   return overdueCount ? Math.max(0, score - Math.min(40, overdueCount*8)) : score;
+}
+// Final score of one person. A task that already costs the 8 overdue points doesn't also cost the live delay points (its returns still count).
+function scoreWithOverdue(member, perf, posts) {
+  const late = overdueTasksOf(member, posts), dup = late.reduce((a,p)=>a+(perf.live?.delayById?.[p.id]||0),0);
+  const penalty = dup ? Math.min(SCORE_RULES.totalCap, Math.round(Math.max(0, perf.live.delayPts-dup)+perf.live.returnPts)) : perf.livePenalty;
+  const rawScore = Math.max(0, perf.baseScore-penalty);
+  return {...perf, livePenalty:penalty, overdueCount:late.length, rawScore, score:applyOverduePenalty(rawScore, late.length)};
 }
 // Mirrors commission_multiplier() in commission-cron.php — a low score
 // means the commission isn't earned at all, not just docked a little.
@@ -1706,7 +1714,7 @@ function calcMaiCheckinScore(sessions) {
 // (Once a task is finished, the on-time flag and sent-back count in the performance log take over, so nothing is counted twice.)
 const SCORE_RULES = {delayBase:1, delayPerHour:0.75, delayCapPerTask:6, returnPerRound:3, returnCapPerTask:9, totalCap:30};
 function liveScorePenalty(userEmail) {
-  const out = {delayPts:0, returnPts:0, openDelayed:0, openReturned:0, delayHours:0};
+  const out = {delayPts:0, returnPts:0, openDelayed:0, openReturned:0, delayHours:0, delayById:{}};
   try {
     (perfBridge.posts||[]).forEach(p=>{
       if(!p || p.is_routine || p.is_plan_parent || !["design","content_creation"].includes(p.stage)) return;
@@ -1715,7 +1723,8 @@ function liveScorePenalty(userEmail) {
       const d = postDelayInfo(p);
       if(d && d.live && d.secs > 0) {
         const hrs = d.secs/3600;
-        out.delayPts += Math.min(SCORE_RULES.delayCapPerTask, SCORE_RULES.delayBase + hrs*SCORE_RULES.delayPerHour);
+        out.delayById[p.id] = Math.min(SCORE_RULES.delayCapPerTask, SCORE_RULES.delayBase + hrs*SCORE_RULES.delayPerHour);
+        out.delayPts += out.delayById[p.id];
         out.openDelayed++; out.delayHours += hrs;
       }
       const rounds = Number(p.revision_count)||0;
@@ -1764,8 +1773,7 @@ function calcAllPerf(team, perfLogs, includeAll, maiSessions, posts) {
     .filter(m=>includeAll || !["admin","accountant"].includes(m.role))
     .map(m=>{
       const perf = calcUserPerf(m.email, perfLogs, maiSessions);
-      const overdueCount = countOverdueTasks(m, posts);
-      return {...m, perf:{...perf, overdueCount, rawScore:perf.score, score:applyOverduePenalty(perf.score, overdueCount)}};
+      return {...m, perf:scoreWithOverdue(m, perf, posts)};
     })
     .sort((a,b)=>b.perf.score-a.perf.score);
 }
@@ -24688,9 +24696,7 @@ function computeClientPaymentsInRange(clientName, {invoices=[],payments=[],subsc
 // is never just a number someone has to trust blindly (useful both for the
 // member themselves and for backing an appraisal conversation).
 function MemberScoringTab({member, perfLogs, maiReportSessions, posts=[]}) {
-  const rawPerf = calcUserPerf(member.email, perfLogs, maiReportSessions);
-  const overdueCount = countOverdueTasks(member, posts);
-  const perf = {...rawPerf, score: applyOverduePenalty(rawPerf.score, overdueCount)};
+  const perf = scoreWithOverdue(member, calcUserPerf(member.email, perfLogs, maiReportSessions), posts), overdueCount = perf.overdueCount;
   const hasTaskData = perf.total > 0;
   const hasMaiData = perf.maiScore != null;
   const ownedStage = ROLE_OWNED_STAGE[member?.role];
@@ -24746,7 +24752,7 @@ function MemberScoringTab({member, perfLogs, maiReportSessions, posts=[]}) {
           <span style={{fontSize:22}}>⚠</span>
           <div>
             <p style={{fontSize:13,fontWeight:800,color:"#ef4444"}}>{overdueCount} task{overdueCount===1?"":"s"} overdue{ownedStage?` in ${STAGE_MAP[ownedStage]?.label||ownedStage}`:""} — {SF_ACCT_ROLES.includes(member?.role)?"past the due date, or waiting for review more than one working day":"past due date, not yet handed off"}</p>
-            <p style={{fontSize:11,color:"var(--text3)",marginTop:2}}>Costing {Math.min(40,overdueCount*8)} points off the score below (raw task+check-in score was {rawPerf.score}).</p>
+            <p style={{fontSize:11,color:"var(--text3)",marginTop:2}}>Costing {Math.min(40,overdueCount*8)} points off the score below (raw task+check-in score was {perf.rawScore}).</p>
           </div>
         </div>
       )}
@@ -26044,9 +26050,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
       )}
 
       {(()=>{
-        const rawPerf = calcUserPerf(member.email, perfLogs, maiReportSessions);
-        const overdueCount = countOverdueTasks(member, posts);
-        const score = applyOverduePenalty(rawPerf.score, overdueCount);
+        const rawPerf = scoreWithOverdue(member, calcUserPerf(member.email, perfLogs, maiReportSessions), posts), {overdueCount, score} = rawPerf;
         return (
           <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:20,display:"flex",alignItems:"center",justifyContent:"space-between",gap:16,flexWrap:"wrap"}}>
             <div style={{display:"flex",alignItems:"center",gap:16}}>
@@ -26113,9 +26117,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
         const totalEarnedSoFar = rows.reduce((s,r)=>s+r.earnedSoFar,0);
         const totalExpectedForCycle = rows.reduce((s,r)=>s+r.expectedForCycle,0);
         const cycleLabel = rows.find(r=>r.cycleRange)?.cycleRange?.label || "this cycle";
-        const memberScoreRaw = calcUserPerf(member.email, perfLogs, maiReportSessions).score;
-        const memberOverdue = countOverdueTasks(member, posts);
-        const memberScore = applyOverduePenalty(memberScoreRaw, memberOverdue);
+        const {overdueCount:memberOverdue, score:memberScore} = scoreWithOverdue(member, calcUserPerf(member.email, perfLogs, maiReportSessions), posts);
         const rate = commissionMultiplierForScore(memberScore);
         return (
         <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,overflow:"hidden"}}>
@@ -46447,7 +46449,7 @@ function perfRecommendations(m, hrs) {
   const p = m.perf, out = [];
   const isAM = ["account_manager","account_director","account_executive"].includes(m.role);
   if (!p.total && p.maiScore == null && !p.overdueCount) return [{tone:"warn", text:"No delivered tasks logged yet, so there is nothing to judge. Check that their work is being moved through the stages."}];
-  if (p.overdueCount > 0) out.push({tone:"bad", w:100, text:`${p.overdueCount} overdue task${p.overdueCount===1?"":"s"}: clear these first, or ask for a new due date before the deadline passes.`});
+  if (p.overdueCount > 0) out.push({tone:"bad", w:100, text:isAM ? `${p.overdueCount} late task${p.overdueCount===1?"":"s"}: approve or send back the reviews waiting more than one working day, and finish briefs past their date.` : `${p.overdueCount} overdue task${p.overdueCount===1?"":"s"}: clear these first, or ask for a new due date before the deadline passes.`});
   if (p.total >= 3 && p.onTimeRate < 75) out.push({tone:"bad", w:90, text:`Only ${p.onTimeRate}% delivered on time: split work into earlier checkpoints and raise blockers before the due date.`});
   if (p.maiScore != null && p.maiScore < 70) out.push({tone:"warn", w:88, text:`Check-in score is ${p.maiScore}%: complete both daily reports on time.`});
   if (!isAM && hrs && hrs.days >= 3 && hrs.avg < 7) out.push({tone:"warn", w:85, text:`Tracks ${fmtHrsMin(hrs.avg)} a day on average (target 7h+): make sure the timer runs on every task.`});
