@@ -840,7 +840,11 @@ function sfLaneLayout(slots, posts, date){
     const st=Math.max(A,x.start_mins), en=Math.min(B,Math.max(st+15,x.end_mins));
     let best=null, t=st; for(const [a,b] of [...occ].sort((p,q)=>p[0]-q[0])){ if(b<=t) continue; if(a>=en) break; if(a-t>=15&&(!best||a-t>best[1]-best[0])) best=[t,a]; t=Math.max(t,b); }
     if(en-t>=15&&(!best||en-t>best[1]-best[0])) best=[t,en];
-    if(!best){ const d=Math.min(30,en-st); let g=sfGap(occ,d,st,B); if(g==null) g=sfGap(occ,d,A,B); if(g!=null) best=[g,g+d]; }
+    // No room left where it was done (work done in parallel): the nearest gap, but finished work never goes after "now": then the longest finished block gives it 15 minutes.
+    if(!best){ const d=Math.min(30,en-st), T=date===sfLocalDay()&&x.completed_today?Math.max(A+15,Math.min(B,sfDayMins(new Date()))):B; let g=sfGap(occ,d,A,T), len=d; if(T===B){ const g2=sfGap(occ,d,st,B); if(g2!=null) g=g2; } else if(g==null){ g=sfGap(occ,15,A,T); len=15;
+        if(g==null){ const big=out.filter(o=>o.completed_today&&o.end_mins<=T&&o.end_mins-o.start_mins>=30).sort((p,q)=>(q.end_mins-q.start_mins)-(p.end_mins-p.start_mins))[0];
+          if(big){ const oc=occ.find(o=>o[0]===big.start_mins&&o[1]===big.end_mins); big.end_mins-=15; big.duration_mins-=15; oc[1]-=15; g=big.end_mins; } } }
+      if(g==null){ len=d; g=sfGap(occ,d,A,B); } if(g!=null) best=[g,g+len]; }
     best?put(x,best[0],best[1]):rest.push(x);
   });
   const order=x=>x.early?4:x.waiting?3:x.carried?0:(x.step_to!=null||P(x.post_id).due_time)?1:2;
@@ -900,20 +904,32 @@ const sfWaiting = (posts, member) => [...sfToApprove(posts, member.email).map(x=
 // Long waits in working days (10 working hours each).
 const sfWaitText = m => m==null?"–":m>=600?`${Math.floor(m/600)} day${m>=1200?"s":""}`:sfHM(m);
 const sfHM = m => m>=60?`${Math.floor(m/60)}h${m%60?` ${m%60}m`:""}`:`${m}m`;
+// Tasks on hold that this person keeps until they are resumed. Longest hold first.
+const sfHeldBy = (posts, member) => (posts||[]).filter(p=>p.stage==="on_hold"&&!p.is_routine&&!p.is_plan_parent&&sfHoldOwner(p)===member.email&&!(window.__sfData?.clients||[]).some(c=>c.id===p.client_id&&c.status==="hidden")).map(p=>{ const d=new Date(sfCs(p)._hold?.at||NaN); return {p, late:false, mins:isNaN(d)?null:Math.round(workingDelaySecs(d.getTime(),Date.now())/60)}; }).sort((a,b)=>(b.mins??-1)-(a.mins??-1));
+// Small icons under the name: work waiting for this person's approval, and tasks on hold. Click = the list.
 function ApproveBadge({posts, team, member, onOpen}){
-  const [open,setOpen]=useState(false), list=sfWaiting(posts, member); if(!list.length) return null; const late=list.filter(x=>x.late).length, red=late>0, acct=SF_ACCT_ROLES.includes(member.role);
-  return <><button data-nohover="" onClick={e=>{e.stopPropagation();setOpen(true);}} title="Work waiting for this person's approval" style={{marginTop:3,padding:"2px 8px",borderRadius:7,border:"none",fontSize:10.5,fontWeight:800,cursor:"pointer",textAlign:"left",lineHeight:1.35,whiteSpace:"normal",background:red?"#FDE8E5":"#FFF3D9",color:red?"#b01400":"#7a5200"}}>{list.length} to approve{acct&&late?` · ${late} late`:""}{list[0].mins!=null?` · oldest ${sfWaitText(list[0].mins)}`:""}</button>
-    {open&&<Modal open onClose={()=>setOpen(false)} title={`Waiting for ${member.name.split(" ")[0]}'s approval`} width={520}><div style={{display:"flex",flexDirection:"column",gap:8}}>{acct&&<p style={{fontSize:12.5,color:"var(--text2)",lineHeight:1.5}}>Open a task to approve it or send it back. After one working day it counts as late in the score.</p>}{list.map(({p,mins,late})=>{ const w=(team||[]).find(m=>m.email===(["design","design_review"].includes(p.stage)?p.design_assigned_to:p.content_assigned_to)) || (["design","content_creation"].includes(p.stage)?(team||[]).find(m=>m.email===p.assigned_to):null);
-      return <button key={p.id} onClick={()=>{setOpen(false);onOpen&&onOpen(p);}} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",borderRadius:10,border:"1px solid var(--border)",background:"var(--surface2)",color:"var(--text)",cursor:"pointer",textAlign:"left"}}><span style={{flex:1,minWidth:0}}><b style={{display:"block",fontSize:13.5}}>{p.title}</b><span style={{fontSize:12,color:"var(--text2)"}}>{[w?.name,p.client_name,acct?STAGE_MAP[p.stage]?.label:null].filter(Boolean).join(" · ")}</span></span><b style={{fontSize:12.5,color:late?"#E11900":"var(--text2)",whiteSpace:"nowrap"}}>{sfWaitText(mins)}{acct&&late?" · late":""}</b></button>; })}</div></Modal>}</>;
+  const [open,setOpen]=useState(null), first=member.name.split(" ")[0], acct=SF_ACCT_ROLES.includes(member.role), wait=sfWaiting(posts, member), held=sfHeldBy(posts, member), late=wait.filter(x=>x.late).length;
+  if(!wait.length&&!held.length) return null;
+  const old=l=>l[0].mins!=null?` · oldest ${sfWaitText(l[0].mins)}`:"", nm=e=>(team||[]).find(m=>m.email===e)?.name;
+  const who=p=>p.stage==="on_hold"?nm(sfCs(p)._hold?.worker):nm(["design","design_review"].includes(p.stage)?p.design_assigned_to:p.content_assigned_to)||(["design","content_creation"].includes(p.stage)?nm(p.assigned_to):null);
+  const btn=(k,list,icon,label,bg,col)=>list.length>0&&<button type="button" data-nohover="" className={`sf-tl-ic sf-tl-${k}`} onClick={e=>{e.stopPropagation();setOpen(k);}} title={label} aria-label={label} style={{display:"inline-flex",alignItems:"center",gap:3,height:22,padding:"0 5px",borderRadius:7,border:"none",fontSize:11,fontWeight:800,lineHeight:1,cursor:"pointer",background:bg,color:col}}><Ico d={icon} size={11} stroke={col} sw={2.6}/>{list.length}</button>;
+  const list=open==="hold"?held:wait;
+  return <><div style={{display:"flex",flexWrap:"wrap",gap:3,marginTop:3}}>
+      {btn("wait",wait,Icons.check,`${wait.length} to approve${acct&&late?` · ${late} late`:""}${wait.length?old(wait):""}`,late?"#FDE8E5":"#FFF3D9",late?"#b01400":"#7a5200")}
+      {btn("hold",held,Icons.pause,`${held.length} on hold${held.length?old(held):""}`,"#FFE8D1","#9a3d00")}
+    </div>
+    {open&&<Modal open onClose={()=>setOpen(null)} title={open==="hold"?`On hold with ${first}`:`Waiting for ${first}'s approval`} width={520}><div style={{display:"flex",flexDirection:"column",gap:8}}>
+      {(open==="hold"||acct)&&<p style={{fontSize:12.5,color:"var(--text2)",lineHeight:1.5}}>{open==="hold"?"Open a task and press Resume to give it a person and a new slot.":"Open a task to approve it or send it back. After one working day it counts as late in the score."}</p>}
+      {list.map(({p,mins,late:l})=><button key={p.id} onClick={()=>{setOpen(null);onOpen&&onOpen(p);}} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",borderRadius:10,border:"1px solid var(--border)",background:"var(--surface2)",color:"var(--text)",cursor:"pointer",textAlign:"left"}}><span style={{flex:1,minWidth:0}}><b style={{display:"block",fontSize:13.5}}>{p.title}</b><span style={{fontSize:12,color:"var(--text2)"}}>{[who(p),p.client_name,open==="hold"?null:acct?STAGE_MAP[p.stage]?.label:null].filter(Boolean).join(" · ")}</span></span><b style={{fontSize:12.5,color:l?"#E11900":"var(--text2)",whiteSpace:"nowrap"}}>{sfWaitText(mins)}{acct&&l?" · late":""}</b></button>)}</div></Modal>}</>;
 }
 const TIMELINE_RULES = [
   ["One lane each", ["Every person has one lane, and blocks never sit on top of each other.","The due time is when a task must be finished. Its block ends at the due time.","Late work comes first, then tasks by their due time, then tasks with no time.","If a task can't be ready on time, its block keeps its full length and shows the real due time with ⚠.","A new task can't be booked on top of another one. The first free time is suggested."]],
   ["Finished work stays", ["A finished task stays green in its slot, on its day.","Work finished early shows at the time it was really done, and its planned slot becomes free.","If it is sent back from review, the green slot stays and the person chosen gets a new slot."]],
-  ["Team leader approval", ["When work is sent to the team leader, the designer's part is done: green, \"Done · waiting for …\". They go on with the next task.","The leader sees a badge with how many tasks are waiting and for how long, not blocks on the lane. After 1 working hour they are reminded, after 2 the account manager is told.","Sent back: the leader picks how long the fix takes and when. The next free time moves nothing.","Right after the current task moves the following tasks later, so their account managers must agree first. Until then the fix stays in its free slot."]],
-  ["Hold", ["Putting a task on hold ends its block at that moment (green, \"Held\") and frees the rest of the time.","It stays orange on the account manager's lane every day until it is resumed. It has no timer and doesn't block their time.","Resuming it needs a person and a new free slot. The old slot stays."]],
-  ["Account managers", ["Their lane shows tasks in Brief, their own open step in a shared task, and tasks they have on hold.","When a task moves to Content or Design it leaves their lane, and someone must be chosen to do it.","Work waiting for their review is a badge under their name, not blocks on the lane. After one working day it counts as late."]],
+  ["Team leader approval", ["When work is sent to the team leader, the designer's part is done: green, \"Done · waiting for …\". They go on with the next task.","The leader sees a ✓ icon with how many tasks are waiting, not blocks on the lane. After 1 working hour they are reminded, after 2 the account manager is told.","Sent back: the leader picks how long the fix takes and when. The next free time moves nothing.","Right after the current task moves the following tasks later, so their account managers must agree first. Until then the fix stays in its free slot."]],
+  ["Hold", ["Putting a task on hold ends its block at that moment (green, \"Held\") and frees the rest of the time.","The account manager keeps it in the ⏸ icon under their name until it is resumed. It has no timer and doesn't block their time.","Resuming it needs a person and a new free slot. The old slot stays."]],
+  ["Account managers", ["Their lane shows tasks in Brief and their own open step in a shared task. The ⏸ icon under their name shows the tasks on hold.","When a task moves to Content or Design it leaves their lane, and someone must be chosen to do it.","Work waiting for their review is the ✓ icon under their name, not blocks on the lane. After one working day it counts as late."]],
   ["Shared tasks", ["Each person has their own block and finishes their own part.","With steps, step 2 waits for step 1. Steps with the same number run together.","Not finished that day? It carries over to today for everyone who still has work on it."]],
-  ["Colours", ["Blue = open · Red = late · Green = finished, held or waiting for the team leader · Orange = on hold with the account manager."]],
+  ["Colours", ["Blue = open · Red = late · Green = finished, held or waiting for the team leader."]],
 ];
 // What a block means, in words.
 function sfSlotNote(sl, sep=" — "){
@@ -47711,7 +47727,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
   // can be moved across days this way, not just within the same one.
   const [copiedTask, setCopiedTask] = useState(null); // {postId, durationMins}
   const {isMobile} = useResponsive();
-  const nameColW = isMobile ? 118 : 166;
+  const nameColW = isMobile ? 118 : 180;
   const [timeOpen, setTimeOpen] = useState(false); // narrower sticky names column on phones so the timeline itself gets the room
   const [viewDate, setViewDate] = useState(()=>initialJump?.date ? new Date(initialJump.date+"T00:00:00") : new Date());
   const [tick, setTick] = useState(0);
@@ -48054,7 +48070,8 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
             const _dayOff = sfMemberOff(member, dateStr);
             const _lw = _dayOff ? sfLeaveWindow(member, dateStr) : null; // hourly personal leave: only hide tasks inside the leave hours
             const memberSlots = generateDailySchedule(posts, member.email, dateStr, member.role, true)
-              .filter(sl=>!_dayOff || sl.completed_today || sl.snapshot || sl.waiting || (_lw && !(sl.start_mins<_lw[1] && sl.end_mins>_lw[0]))) // day off: no open/late tasks on the lane (only work actually done that day)
+              .filter(sl=>!sl.waiting)   // on hold: an icon under the name (ApproveBadge), not a block
+              .filter(sl=>!_dayOff || sl.completed_today || sl.snapshot || (_lw && !(sl.start_mins<_lw[1] && sl.end_mins>_lw[0]))) // day off: no open/late tasks on the lane (only work actually done that day)
               .map(slot=>{
               const ov = (scheduleOverrides||[]).find(o=>o.post_id===slot.post_id && o.user_email===member.email && o.date===dateStr);
               if(!ov) return slot;
@@ -48083,11 +48100,11 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
             );
             return (
               <div key={member.email} style={{display:"flex",alignItems:"center",padding:"14px 16px",borderBottom:"1px solid var(--border)",gap:10}}>
-                <MemberHoverCard member={member} slots={lanedSlots} dateStr={dateStr} members={timelineMembers} style={{width:nameColW,flexShrink:0,position:"sticky",left:0,marginLeft:-16,paddingLeft:16,alignSelf:"stretch",zIndex:4,display:"flex",alignItems:"center",gap:10,background:"var(--surface)",zIndex:3}}>
+                <MemberHoverCard member={member} slots={lanedSlots} dateStr={dateStr} members={timelineMembers} style={{width:nameColW,flexShrink:0,position:"sticky",left:0,marginLeft:-16,paddingLeft:16,alignSelf:"stretch",zIndex:4,display:"flex",alignItems:"center",gap:isMobile?4:10,background:"var(--surface)",zIndex:3}}>
                   <span style={{position:"relative",display:"inline-flex",flexShrink:0,paddingBottom:2}}><Avatar name={member.name} size={30} role={member.role} photoUrl={member.avatar_url}/><MemberRatingBadge member={member}/></span>
                   <div style={{overflow:"hidden"}}>
                     <p style={{fontSize:13,fontWeight:800,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{member.name}{member.email===currentUser?.email?" (You)":""}</p>
-                    <p style={{...(sfMemberOff(member,dateStr)?{display:"none"}:{}),fontSize:10,fontWeight:600,color:"var(--text3)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{member.title||ROLES[member.role]?.label||""}</p>
+                    <p style={{...(sfMemberOff(member,dateStr)||sfWaiting(postsRaw,member).length||sfHeldBy(postsRaw,member).length?{display:"none"}:{}),fontSize:10,fontWeight:600,color:"var(--text3)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{member.title||ROLES[member.role]?.label||""}</p>
                     {(()=>{ // Approved WFH / day off for this day → small label so everyone knows
                       const lr=(window.__sfData?.leaveRequests||[]).find(r=>r.status==="approved" && (r.is_company_wide || r.team_member_id===member.id) && String(r.start_date||"").slice(0,10)<=dateStr && String(r.end_date||r.start_date||"").slice(0,10)>=dateStr);
                       if(!lr){ // part-time member's day off
