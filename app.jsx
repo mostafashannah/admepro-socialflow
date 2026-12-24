@@ -780,7 +780,7 @@ function sfGap(busy, dur, from, to){
 }
 function sfFreeStart(posts, team, email, date, dur, excludeId){
   const role=((team||[]).find(m=>m.email===email)||{}).role;
-  let busy=[]; try{ busy=generateDailySchedule((posts||[]).filter(p=>p.id!==excludeId), email, date, role).filter(x=>!x.ghost).map(x=>[x.start_mins,x.end_mins]); }catch(_){}
+  let busy=[]; try{ busy=generateDailySchedule((posts||[]).filter(p=>p.id!==excludeId), email, date, role).filter(x=>!x.ghost&&!x.early).map(x=>[x.start_mins,x.end_mins]); }catch(_){}
   let from=WORKING_START*60; if(date===sfLocalDay()) from=Math.max(from, Math.ceil(sfDayMins(new Date())/15)*15);
   return sfGap(busy, dur, from, WORKING_END*60);
 }
@@ -832,9 +832,9 @@ function sfFreezeWork(post, team){
 // Nothing overlaps. An open block that is moved keeps its full length, and `misses` says it can't be ready by its due time. `rest` = what no longer fits in the day.
 function sfLaneLayout(slots, posts, date){
   const A=WORKING_START*60, B=WORKING_END*60, occ=[], out=[], rest=[]; const P=id=>(posts||[]).find(x=>x.id===id)||{};
-  const fixed=x=>!x.waiting&&!!(x.completed_today||x.snapshot||x.ghost||x.held);
+  const fixed=x=>!x.waiting&&!x.early&&!!(x.completed_today||x.snapshot||x.ghost||x.held);
   const put=(x,st,en)=>{ occ.push([st,en]); const o={...x,start_mins:st,end_mins:en,start_time:minsToAmPm(st),end_time:minsToAmPm(en),duration_mins:en-st,lane:0};
-    if(!fixed(x)&&!x.waiting){ const p=P(x.post_id), due=x.step_to!=null?x.step_to:timeToMins(p.due_time); if(due!=null&&!x.carried&&en!==due){ o.due_mins=due; o.misses=en>due; } }
+    if(!fixed(x)&&!x.waiting&&!x.early){ const p=P(x.post_id), due=x.step_to!=null?x.step_to:timeToMins(p.due_time); if(due!=null&&!x.carried&&en!==due){ o.due_mins=due; o.misses=en>due; } }
     out.push(o); };
   slots.filter(fixed).sort((a,b)=>a.start_mins-b.start_mins).forEach(x=>{
     const st=Math.max(A,x.start_mins), en=Math.min(B,Math.max(st+15,x.end_mins));
@@ -843,10 +843,11 @@ function sfLaneLayout(slots, posts, date){
     if(!best){ const d=Math.min(30,en-st); let g=sfGap(occ,d,st,B); if(g==null) g=sfGap(occ,d,A,B); if(g!=null) best=[g,g+d]; }
     best?put(x,best[0],best[1]):rest.push(x);
   });
-  const order=x=>x.waiting?3:x.carried?0:(x.step_to!=null||P(x.post_id).due_time)?1:2;
+  const order=x=>x.early?4:x.waiting?3:x.carried?0:(x.step_to!=null||P(x.post_id).due_time)?1:2;
   slots.filter(x=>!fixed(x)).sort((a,b)=>order(a)-order(b)||a.start_mins-b.start_mins).forEach(x=>{
     const d=Math.max(15,x.end_mins-x.start_mins), from=Math.max(A,Math.min(x.start_mins,B-15));
     let g=sfGap(occ,d,from,B); if(g==null) g=sfGap(occ,d,A,B);
+    if(g==null&&x.early){ g=sfGap(occ,15,A,B); g==null?rest.push(x):put(x,g,g+15); return; }
     g==null?rest.push(x):put(x,g,g+d);
   });
   return {slots:out.sort((a,b)=>a.start_mins-b.start_mins), rest};
@@ -855,7 +856,7 @@ function sfLaneLayout(slots, posts, date){
 // Routines, shared tasks, late and finished work never move. Null = no room today.
 function sfPushPlan(who, postId, dur){
   const D=window.__sfData||{}, today=sfLocalDay(), B=WORKING_END*60, now=sfDayMins(new Date()), r15=x=>Math.ceil(x/15)*15; let posts=(D.posts||[]).filter(p=>p.id!==postId);
-  const role=((D.team||[]).find(m=>m.email===who)||{}).role, slots=generateDailySchedule(posts, who, today, role).filter(x=>!x.ghost), P=id=>posts.find(p=>p.id===id)||{};
+  const role=((D.team||[]).find(m=>m.email===who)||{}).role, slots=generateDailySchedule(posts, who, today, role).filter(x=>!x.ghost&&!x.early), P=id=>posts.find(p=>p.id===id)||{};
   const run=(D.timeEntries||[]).find(t=>t.user_email===who&&t.status==="active"&&t.post_id!==postId), open=x=>!x.completed_today&&!x.snapshot;
   const cur=(run&&slots.find(x=>x.post_id===run.post_id&&open(x)))||slots.find(x=>open(x)&&x.start_mins<=now&&x.end_mins>now)||null;
   let start=Math.max(WORKING_START*60, r15(now));
@@ -1419,6 +1420,17 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
       fixedOnes.push({a:sl.start_mins, b:sl.end_mins});
     }
   }
+  // Finished work never takes time that hasn't come yet. Sent on today: the block ends at that moment. Otherwise (finished on another day, a routine
+  // closed early) it stays visible but is marked `early`: bookings ignore it and the lane gives its place to open work.
+  if (date >= today) slots.forEach(sl => {
+    const now = date===today ? nowFloorMins : -1; if (!sl.completed_today || sl.ghost || sl.waiting || sl.end_mins <= now) return;
+    const p = posts.find(x=>x.id===sl.post_id)||{}, raw = p.is_routine || sl.step_id || sl.held ? null : ((isDesignerRole(userRole) ? p.design_completed_at : userRole==="content_creator" ? p.content_completed_at : null) || sfCs(p)._sent), at = raw ? parseSqlUtc(raw) : null;
+    let a = sl.start_mins, b;
+    if (date===today && at && !isNaN(at) && sfLocalDay(at)===date && sfDayMins(at)<=now) { b = Math.max(WORKING_START*60+15, sfDayMins(at)); if (a >= b) a = Math.max(WORKING_START*60, b - sfWorkedMins(sl.post_id, userEmail, date, Math.min(60, sl.end_mins-sl.start_mins))); }
+    else if (a < now) b = Math.max(a+15, now);
+    else { sl.early = true; return; }
+    b = Math.max(b, a+15); Object.assign(sl, {start_mins:a, end_mins:b, start_time:minsToAmPm(a), end_time:minsToAmPm(b), duration_mins:b-a});
+  });
   return slots;
 }
 
@@ -1538,7 +1550,7 @@ const stageRoleMatches = (roleNeeded, role) => role === roleNeeded
 // (free / freeDue = start and due time of the first open slot that day, or null).
 function sfFindClash(posts, team, email, date, hhmm, dur) {
   const role = ((team||[]).find(m=>m.email===email)||{}).role, d = Number(dur)||60;
-  let busy=[]; try{ busy = generateDailySchedule(posts||[], email, date, role).filter(sl=>!sl.ghost); }catch(_){ return null; }
+  let busy=[]; try{ busy = generateDailySchedule(posts||[], email, date, role).filter(sl=>!sl.ghost&&!sl.early); }catch(_){ return null; }
   const due = timeToMins(hhmm); if(due==null) return null;
   const start = Math.max(WORKING_START*60, Math.min(due-d, WORKING_END*60-d)), end = start+d;
   const hit = busy.find(sl=>start<sl.end_mins && end>sl.start_mins); if(!hit) return null;
@@ -10132,7 +10144,7 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
       })();
       const assigneeConflicts = (assignForm.assigned_to && chosenRange)
         ? generateDailySchedule(allPosts, assignForm.assigned_to, assignForm.scheduled_date, (team||[]).find(m=>m.email===assignForm.assigned_to)?.role)
-            .filter(s=>s.post_id!==post.id && chosenRange.start<s.end_mins && chosenRange.end>s.start_mins)
+            .filter(s=>!s.early && s.post_id!==post.id && chosenRange.start<s.end_mins && chosenRange.end>s.start_mins)
             .map(s=>({...s, title: allPosts.find(p=>p.id===s.post_id)?.title||"Untitled"}))
         : [];
       return (
@@ -47355,7 +47367,7 @@ function AssignExistingTaskModal({open, onClose, slot, posts, team, clients, onA
     const durationMins = manualTime ? Math.max(1,Math.round((Number(manualHours)||0)*60)) : estimateDuration(selectedTask);
     const startMins = timeToMins(slot.due_time) ?? WORKING_START*60;
     const endMins = startMins + durationMins;
-    const daySlots = generateDailySchedule(posts, slot.assigned_to, slot.due_date, member?.role).filter(s=>s.post_id!==taskId);
+    const daySlots = generateDailySchedule(posts, slot.assigned_to, slot.due_date, member?.role).filter(s=>!s.early&&s.post_id!==taskId);
     if (endMins > WORKING_END*60) return {fits:false, durationMins, reason:"day-end", freeMins: WORKING_END*60-startMins};
     const blocker = daySlots.filter(s=>s.start_mins<endMins && s.end_mins>startMins).sort((a,b)=>a.start_mins-b.start_mins)[0];
     if (blocker) {
@@ -48132,7 +48144,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                     // another of this person's tasks — slide forward to the
                     // next real gap of at least its own duration instead, so
                     // dragging never creates a new time collision.
-                    const targetSlots = generateDailySchedule(posts, member.email, dateStr, member.role).filter(s=>s.post_id!==dragged.postId);
+                    const targetSlots = generateDailySchedule(posts, member.email, dateStr, member.role).filter(s=>!s.early&&s.post_id!==dragged.postId);
                     let startMins = hour*60;
                     const durMins = dragged.durationMins || 60;
                     let guard = 0;
@@ -48158,7 +48170,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                     const relX = Math.min(0.999,Math.max(0,(e.clientX-rect.left)/rect.width));
                     const dropHourFloor = dateStr===new Date().toISOString().split("T")[0] ? Math.max(WORKING_START, new Date().getHours()) : WORKING_START;
                     const hour = Math.max(dropHourFloor, Math.min(WORKING_END-1, WORKING_START + Math.floor(relX*(WORKING_END-WORKING_START))));
-                    const targetSlots = generateDailySchedule(posts, member.email, dateStr, member.role).filter(s=>s.post_id!==copiedTask.postId);
+                    const targetSlots = generateDailySchedule(posts, member.email, dateStr, member.role).filter(s=>!s.early&&s.post_id!==copiedTask.postId);
                     let startMins = hour*60;
                     const durMins = copiedTask.durationMins || 60;
                     let guard = 0;
@@ -59573,7 +59585,7 @@ function App() {
     if(postData.assigned_to && postData.due_date && !postData.due_time && !postData.is_routine) {
       const _d=String(postData.due_date).slice(0,10), _dur=estimateDuration(postData);
       const _role=(data.team.find(m=>m.email===postData.assigned_to)||{}).role;
-      let _busy=[]; try{ _busy=generateDailySchedule(data.posts, postData.assigned_to, _d, _role).filter(sl=>!sl.ghost).map(sl=>[sl.start_mins, sl.end_mins]).sort((a,b)=>a[0]-b[0]); }catch(_){}
+      let _busy=[]; try{ _busy=generateDailySchedule(data.posts, postData.assigned_to, _d, _role).filter(sl=>!sl.ghost&&!sl.early).map(sl=>[sl.start_mins, sl.end_mins]).sort((a,b)=>a[0]-b[0]); }catch(_){}
       let t=WORKING_START*60; if(_d===sfLocalDay()){ const n=new Date(); t=Math.max(t, Math.ceil((n.getHours()*60+n.getMinutes())/15)*15); }
       for(const [a,b] of _busy){ if(t+_dur<=a) break; if(b>t) t=b; }
       if(t+_dur<=DELAY_WINDOW.to*60){ const e=t+_dur; postData={...postData, due_time:`${String(Math.floor(e/60)).padStart(2,"0")}:${String(e%60).padStart(2,"0")}`}; }
