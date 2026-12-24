@@ -23981,7 +23981,9 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
 // guarding against an overnight shift where check_out's clock time is
 // numerically earlier than check_in's.
 // "2h / 4h" normally; once a prize adds hours the stored "used" goes negative, so say it plainly: "0h / 4h + 4h bonus".
-const fmtPersonalLeave = (used, total) => { const u = Number(used||0), t = Number(total??4); return u < 0 ? `0h / ${t}h + ${-u}h bonus` : `${u}h / ${t}h`; };
+// Personal Leave hours won with points in a month (kept as minus rows in the leave log).
+const sfPlPrize = (id, mk=new Date().toLocaleDateString("en-CA",{timeZone:"Africa/Cairo"}).slice(0,7)) => Math.max(0, -(window.__sfData?.leaveCreditEvents||[]).filter(e=>e.team_member_id===id && e.month_key===mk && e.credit_type==="personal_leave_hours" && e.reason==="points_prize").reduce((a,e)=>a+(Number(e.amount)||0),0));
+const fmtPersonalLeave = (used, total, prize=0) => { const u = Number(used||0), t = Number(total??4); if (prize>0) return `${+Math.max(0,u+prize).toFixed(2)}h / ${+(t+prize).toFixed(2)}h (with ${+prize.toFixed(2)}h prize)`; return u < 0 ? `0h / ${t}h + ${-u}h bonus` : `${u}h / ${t}h`; };
 // Vacation days for this calendar year (the server uses the same rule: ar_vac_total). Who joined this year gets yearly/12 per month from the joining
 // month to December, except the people kept on their full number. The rule is on once attendance_rules.vacation_year exists.
 function sfVacationYear(member) {
@@ -25904,7 +25906,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
             <div>
               <div style={{fontSize:11,color:"var(--text3)",fontWeight:600,marginBottom:6}}>This month (used / total)</div>
               <div className="sf-att-g">
-                {[["WFH days",`${Number(member.wfh_days_used||0)} / ${Number(member.wfh_days_total??2)}`],["Personal Leave",fmtPersonalLeave(member.personal_leave_hours_used, member.personal_leave_hours_total)]].map(([l,v])=>
+                {[["WFH days",`${Number(member.wfh_days_used||0)} / ${Number(member.wfh_days_total??2)}`],["Personal Leave",fmtPersonalLeave(member.personal_leave_hours_used, member.personal_leave_hours_total, sfPlPrize(member.id))]].map(([l,v])=>
                   <div key={l} style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"12px 14px",minWidth:0}}>
                     <div style={{fontSize:11,color:"var(--text3)",fontWeight:600}}>{l}</div>
                     <div style={{fontSize:18,fontWeight:800,color:"var(--text)"}}>{v}</div>
@@ -25921,7 +25923,8 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
             {/* Personal Leave of a past month only exists in the per-month log; the running total on the member is for the current month. */}
             <AttendanceMonths rows={allMyAttendanceWithGaps} dayInfo={dayInfo}
               monthStats={(mk,stat)=>{ const now=mk===new Date().toISOString().slice(0,7), pl=Number(myCreditEventsByMonth[mk]?.personal_leave_hours ?? (now?member.personal_leave_hours_used:0))||0, bank=now?Number(member.extra_hours_banked||0):0;
-                return <>{stat("Personal Leave used",`${+pl.toFixed(2)}h`)}{bank>0&&stat("Extra hours credit",`+ ${sfHm(bank)}`)}</>; }}
+                const prize=sfPlPrize(member.id,mk);
+                return <>{stat("Personal Leave used",`${+(pl+prize).toFixed(2)}h`)}{prize>0&&stat("Points prize",`+ ${sfHm(prize)}`)}{bank>0&&stat("Extra hours credit",`+ ${sfHm(bank)}`)}</>; }}
               actionHead={canEdit&&onUpdateAttendance?"Edit":null}
               action={a=><button onClick={()=>startEditAttendance(a)} title="Edit time/status" style={{fontSize:12,fontWeight:700,padding:"4px 10px",borderRadius:7,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",cursor:"pointer"}}>Edit</button>}
               editRow={a=>editingAttendanceId===a.id&&(
@@ -25986,7 +25989,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
           <h3 style={{fontWeight:700,fontSize:14,marginBottom:8}}>Leave & WFH Credits</h3>
           {row("Vacation Days", `${Number(member.vacation_days_used||0)} used / ${sfVacationYear(member).total} total · year ${new Date().getFullYear()}, renews 1 January${sfVacationYear(member).note?` · ${sfVacationYear(member).note}`:""}`)}
           {row("WFH Days (this month)", `${Number(member.wfh_days_used||0)} used / ${Number(member.wfh_days_total??2)} total`)}
-          {row("Personal Leave Hours (this month)", Number(member.personal_leave_hours_used||0) < 0 ? `0 used / ${Number(member.personal_leave_hours_total??4)} total + ${-Number(member.personal_leave_hours_used)}h bonus` : `${Number(member.personal_leave_hours_used||0)} used / ${Number(member.personal_leave_hours_total??4)} total`)}
+          {row("Personal Leave Hours (this month, used / total)", fmtPersonalLeave(member.personal_leave_hours_used, member.personal_leave_hours_total, sfPlPrize(member.id)))}
         </div>
       </div>
 
@@ -41181,7 +41184,7 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
           </div>
           <div>
             <p style={{fontSize:11,color:"var(--text3)"}}>Personal Leave Hours (this month)</p>
-            <p style={{fontSize:14,fontWeight:700}}>{fmtPersonalLeave(member.personal_leave_hours_used, member.personal_leave_hours_total)}</p>
+            <p style={{fontSize:14,fontWeight:700}}>{fmtPersonalLeave(member.personal_leave_hours_used, member.personal_leave_hours_total, sfPlPrize(member.id))}</p>
           </div>
         </div>
         <div>
@@ -60158,7 +60161,7 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
       // no stale-absence refund logic applies since it's not a full day off.
       const found = data.team.find(t=>t.id===req.team_member_id), member = found && await freshLeave(found);
       if(member) {
-        const newUsed = Math.max(0, Number(member.personal_leave_hours_used||0) + Number(req.hours||0));
+        const newUsed = Number(member.personal_leave_hours_used||0) + Number(req.hours||0);   // may stay below 0: prize hours not used yet
         await updateTeamMember(member.id, {personal_leave_hours_used: newUsed});
         const monthKey = (req.start_date||"").slice(0,7);
         ce("LeaveCreditEvent",[{team_member_id:member.id, member_name:member.name, credit_type:"personal_leave_hours", amount:Number(req.hours||0), month_key:monthKey, work_date:req.start_date, reason:"leave_request_approved"}]).catch(()=>{});

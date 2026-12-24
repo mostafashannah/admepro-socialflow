@@ -69,7 +69,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $month = substr((string)$req['start_date'], 0, 7);
         if ($status === 'approved' && $member) {
             if ($req['type'] === 'personal_leave') {
-                $pdo->prepare("UPDATE team_members SET personal_leave_hours_used = GREATEST(0, COALESCE(personal_leave_hours_used,0) + ?) WHERE id = ?")->execute([(float)$req['hours'], $member['id']]);
+                $pdo->prepare("UPDATE team_members SET personal_leave_hours_used = COALESCE(personal_leave_hours_used,0) + ? WHERE id = ?")->execute([(float)$req['hours'], $member['id']]);
                 sf_credit($pdo, $member['id'], 'personal_leave_hours', (float)$req['hours'], $month, $req['start_date'], 'leave_request_approved');
             } else {
                 $col = $req['type'] === 'vacation' ? 'vacation_days_used' : 'wfh_days_used';
