@@ -5606,7 +5606,7 @@ function postDelayInfo(post, asOfDate) {
   const secs = workingDelaySecs(dueTs.getTime(), endTs) - (Number(post.leader_paused_secs)||0);
   if(secs <= 0) return null;
   if(waitingLeader) return {secs, live:false, frozenDay:false, waitingLeader:true, pausedNow:true};
-  return {secs, live: inOwnerStage && !frozenDay, frozenDay, pausedNow: inOwnerStage && !frozenDay && !insideDelayWindow()};
+  return {secs, sentAt: inOwnerStage?null:endTs, live: inOwnerStage && !frozenDay, frozenDay, pausedNow: inOwnerStage && !frozenDay && !insideDelayWindow()};
 }
 function DelayBadge({post, light=false, big=false, asOf=null}) {
   const [,setTick] = useState(0);
@@ -8003,7 +8003,7 @@ function NcTimeRow({post, me, timeEntries, onStart, onPause, onResume}){
   if(!late&&!t&&!can) return null;
   const btn={marginLeft:"auto",padding:"7px 16px",borderRadius:8,fontSize:13,fontWeight:700,cursor:"pointer",border:"none",background:running?"var(--surface)":"#000",color:running?"var(--text)":"#fff",boxShadow:running?"inset 0 0 0 1px var(--border2)":"none"};
   return <div className="sf-nc-time" style={{display:"flex",alignItems:"center",flexWrap:"wrap",gap:"6px 10px",padding:"10px 14px",borderRadius:10,background:late?"#FDE8E5":"var(--surface2)",border:`1px solid ${late?"#F7C8C1":"var(--border)"}`,fontSize:14}}>
-    {late&&<b style={{color:"#E11900"}}>Late {hm(late.secs)}{late.pausedNow?" (paused)":""}</b>}
+    {late&&<b style={{color:"#E11900"}}>{late.sentAt?`${post.is_routine?"Done":"Sent"} ${fmtDate(sfLocalDay(new Date(late.sentAt)))}, ${minsToAmPm(sfDayMins(new Date(late.sentAt)))} · ${hm(late.secs)} late`:`Late ${hm(late.secs)}${late.pausedNow?" (paused)":""}`}</b>}
     <span style={{color:late?"#000":"var(--text)"}}><b>{hm(t?.tracked||0)}</b> worked of {hm(est)}{t&&left<0?` · ${hm(-left)} over the plan`:!late&&t&&SF_WORK_STAGES.includes(post.stage)?` · ${hm(left)} left`:""}</span>
     {t?.running&&<span style={{fontSize:12,fontWeight:700,color:"#05944F"}}>● {t.who&&!running?`${t.who.split(" ")[0]} is working`:"Timer on"}</span>}
     {can&&<button style={btn} onClick={()=>(running?onPause:paused?onResume:onStart)?.(post.id)}>{running?"Pause":paused?"Resume":"Start"}</button>}
