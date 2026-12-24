@@ -7860,7 +7860,30 @@ function PostFinalPreview({post}) {
 // Task title edits in place (click it, type, Enter or click away to save, Esc to cancel) — like Trello.
 // Resume a held task, or send one back: a person and a new free slot. Blocks already worked stay on the timeline (sfFreezeWork).
 const sfTrackedTotal = id => Math.round((window.__sfData?.timeEntries||[]).filter(t=>t.post_id===id).reduce((a,t)=>a+(Number(t.total_seconds)||0)+(t.status==="active"?Math.max(0,(Date.now()-parseSqlUtc(t.started_at).getTime())/1000):0),0));
-function SfResumeModal({post, team, onCancel, onResume, toStageOverride, title, currentUser, leader}){
+// ── Work feedback (work-feedback.php) ── why work was sent back, and 1-5 stars for approved work. Collected only: no rating or commission uses it yet.
+const SF_WHY = [["ours","Our mistake","The work needs fixing"],["client","Client changed their mind","The work was right"],["brief","Brief not clear","Information was missing or wrong"]];
+const sfFbSend = body => fetch("/work-feedback.php",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(async r=>{ const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||"Couldn't save"); return j; });
+function SfWhy({value, onPick}){
+  return <div role="group" aria-label="Why is it going back?" style={{display:"flex",flexDirection:"column",gap:6}}>{SF_WHY.map(([k,t,d])=><button key={k} type="button" onClick={()=>onPick(k)} aria-pressed={value===k} style={{textAlign:"left",padding:"9px 12px",borderRadius:10,cursor:"pointer",color:"var(--text)",border:`${value===k?2:1}px solid ${value===k?"#000":"var(--border2)"}`,background:"var(--surface)"}}><b style={{fontSize:13.5}}>{t}</b><span style={{display:"block",fontSize:12,color:"var(--text2)"}}>{d}</span></button>)}</div>;
+}
+// Asks after the task has already moved, so it can never hold the work up. Several at once wait in line.
+function SfFeedbackAsk({team, onError}){
+  const [q,setQ]=useState([]), [hov,setHov]=useState(0), it=q[0], next=()=>{ setHov(0); setQ(x=>x.slice(1)); };
+  useEffect(()=>{ window.__sfFeedback=async x=>{ if(x.kind==="stars"){ try{ const r=await sfFbSend({action:"need",post_id:x.post_id,stage:x.stage,worker:x.worker}); if(!r.need) return; }catch(_){ return; } } setQ(l=>[...l,x]); }; return ()=>{ delete window.__sfFeedback; }; },[]);
+  if(!it) return null;
+  const who=(team||[]).find(m=>m.email===it.worker)?.name?.split(" ")[0]||"the team";
+  const save=extra=>{ sfFbSend({action:it.kind,post_id:it.post_id,stage:it.stage,worker:it.worker,...extra}).catch(e=>onError(e.message)); next(); };
+  return ReactDOM.createPortal(<div style={{position:"fixed",inset:0,background:"rgba(0,0,0,.5)",zIndex:10050,display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+    <div role="dialog" aria-modal="true" aria-label={it.kind==="stars"?"Score the work":"Why is it going back?"} className="sf-fb-ask" style={{width:"min(400px,100%)",background:"var(--surface)",color:"var(--text)",border:"1px solid var(--border)",borderRadius:14,padding:20,display:"flex",flexDirection:"column",gap:14}}>
+      <div><p style={{fontWeight:800,fontSize:17,margin:0}}>{it.kind==="stars"?`How good was ${who}'s work?`:"Why is it going back?"}</p><p style={{fontSize:12.5,color:"var(--text2)",margin:"4px 0 0",overflowWrap:"anywhere"}}>{it.title}{q.length>1?` · ${q.length-1} more after this`:""}</p></div>
+      {it.kind==="back"?<SfWhy onPick={k=>save({reason:k})}/>:<>
+        <div onMouseLeave={()=>setHov(0)} style={{display:"flex",justifyContent:"space-between"}}>{[1,2,3,4,5].map(n=><button key={n} type="button" aria-label={`${n} star${n>1?"s":""}`} onMouseEnter={()=>setHov(n)} onFocus={()=>setHov(n)} onClick={()=>save({stars:n})} style={{width:56,height:56,border:"none",background:"transparent",cursor:"pointer",fontSize:38,lineHeight:1,color:n<=hov?"#F5A800":"var(--border2)"}}>★</button>)}</div>
+        <div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:"var(--text2)"}}><span>1 = poor</span><span>5 = excellent</span></div>
+        <div style={{display:"flex",justifyContent:"flex-end"}}><Btn variant="secondary" onClick={next}>Skip</Btn></div></>}
+    </div></div>, document.body);
+}
+function SfResumeModal({post, team, onCancel, onResume:onResumeRaw, toStageOverride, title, currentUser, leader, askWhy}){
+  const [why,setWhy]=useState(""), onResume=(ov,...r)=>onResumeRaw(askWhy?{...ov,_why:why}:ov,...r);
   const h = sfCs(post)._hold||{}, back = !!toStageOverride && post.stage!=="on_hold"; const toStage = toStageOverride || (h.stage && h.stage!=="on_hold" ? h.stage : "planning");
   const making = ["design","content_creation"].includes(toStage), full = Number(h.est)||(back?Number(post.estimated_minutes)||estimateDuration({...post,coworker_since:null}):estimateDuration(post));
   const [fix,setFix]=useState(back&&leader?Math.min(30,full):full), dur = back?fix:full, [when,setWhen]=useState("next");
@@ -7877,6 +7900,7 @@ function SfResumeModal({post, team, onCancel, onResume, toStageOverride, title, 
   const ask = when==="after"&&opt?.after ? sfPushAsk(opt.after, currentUser) : [];
   const soon = useMemo(()=>{ const o={}; if(back) people.forEach(x=>{ const f=sfFreeStart(D.posts, D.team, x.email, sfLocalDay(), dur, post.id); o[x.email]=f==null?"no time today":"free "+minsToAmPm(f); }); return o; },[back,dur]);
   const go=()=>{
+    if(askWhy && !why){ alert("Choose why it is going back."); return; }
     if(back && who && when!=="pick" && opt){
       const plan=when==="after"?opt.after:null; if(when==="after"&&!plan){ alert("There is no room today. Pick another choice."); return; }
       const direct=plan&&!ask.length, s=direct?{date:sfLocalDay(),time:minsToHHMM(plan.due)}:when==="tom"?opt.tom:opt.next, c=JSON.parse(sfFreezeWork(post, team).coworker_since);
@@ -7913,6 +7937,7 @@ function SfResumeModal({post, team, onCancel, onResume, toStageOverride, title, 
   return ReactDOM.createPortal(<div onClick={onCancel} style={{position:"fixed",inset:0,background:"rgba(0,0,0,.5)",zIndex:9999,display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
     <div onClick={e=>e.stopPropagation()} style={{width:"min(460px,100%)",maxHeight:"92vh",overflowY:"auto",background:"var(--surface)",border:"1px solid var(--border)",borderRadius:14,padding:20,display:"flex",flexDirection:"column",gap:14}}>
       <div><p style={{fontWeight:800,fontSize:17,margin:0}}>{title||"Resume task"}</p><p style={{fontSize:12.5,color:"var(--text3)",margin:"4px 0 0"}}>It goes back to {STAGE_MAP[toStage]?.label||toStage} with a new slot. The time already worked stays on the timeline.</p></div>
+      {askWhy&&<div><label style={lab}>Why is it going back?</label><SfWhy value={why} onPick={setWhy}/></div>}
       <div><label style={lab}>Assign to</label><select value={who} onChange={e=>setWho(e.target.value)} style={inputSt}>
         <option value="">Choose who…</option>{people.map(m=><option key={m.email} value={m.email}>{m.name}{m.email===h.worker?" (was working on it)":""}{soon[m.email]?` · ${soon[m.email]}`:""}</option>)}</select></div>
       {back&&<div><label style={lab}>How long is the fix?</label><div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{[...new Set([15,30,60].filter(x=>x<full).concat(full))].map(x=><button key={x} type="button" onClick={()=>setFix(x)} aria-pressed={fix===x} style={{padding:"8px 14px",borderRadius:9,fontSize:13,fontWeight:700,cursor:"pointer",border:`1px solid ${fix===x?"#000":"var(--border2)"}`,background:fix===x?"#000":"var(--surface)",color:fix===x?"#fff":"var(--text)"}}>{x===full?`Full time (${sfHM(x)})`:sfHM(x)}</button>)}</div></div>}
@@ -26848,6 +26873,7 @@ function TaskFlowPanel({post, team=[], allPosts=[], currentUser, onEdit, canEdit
     const fz=sfFreezeWork(post, team);
     const next=JSON.parse(fz.task_steps).map(x=>x.id===st.id?{...x,status:"returned",note,fz:undefined,submitted_at:null,from:minsToHHMM(free),to:minsToHHMM(free+dur)}:x);
     save(next,{coworker_since:fz.coworker_since, due_date:today, due_time:minsToHHMM(free+dur), leader_review_status:null, leader_review_at:null, leader_review_to:null, leader_reviewer:null, leader_review_note:note||null});
+    window.__sfFeedback?.({kind:"back", post_id:post.id, title:`${post.title}${st.part?` · ${st.part}`:""}`, stage:post.stage==="content_creation"?"content_creation":"design", worker:st.email});
     ce("Notification",[{recipient_email:st.email, title:"Your part was sent back", message:`${currentUser?.name||"Your team leader"} sent back "${st.part||"your part"}" of "${post.title}"${note?`: ${note}`:"."}`, type:"info", is_read:false, link_type:"post", link_id:post.id}]).catch(()=>{});
   };
   const leaderView = post.leader_review_status==="pending" && (post.leader_reviewer===me || isManager);
@@ -62022,7 +62048,8 @@ Return ONLY valid JSON (no markdown, no explanation):
       await handleStageChange({...post, ...clear}, to, {_leaderOk:true, _leaderBy:currentUser?.email, completed_at:at});
       setToast(` Approved — moved to ${STAGE_MAP[to]?.label||to}`);
     } else {
-      const {_picked, ...slot} = ov;
+      const {_picked, _why, ...slot} = ov;
+      if(_why) sfFbSend({action:"back",post_id:post.id,stage:post.stage,worker:owner,reason:_why}).catch(e=>setToast(` The reason wasn't saved: ${e.message}`));
       const patch = {...clear, ...slot, leader_paused_secs:0, leader_review_note:note||null,
         // What was sent to the leader is a submission of its own, so the next files don't mix with it.
         design_assets:sfStampRound(await sfFreshAssets(post, data.posts.find(p=>p.id===post.id)), owner, post.leader_review_at?parseSqlUtc(post.leader_review_at).toISOString():new Date().toISOString())};   // new due time, so the waiting time before it can't count as delay
@@ -62354,6 +62381,19 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       published_at: newStage==="published" ? (post.published_at || new Date().toISOString()) : post.published_at,
     };
     setData(d=>({...d,posts:d.posts.map(p=>p.id===post.id?updatedPost:p)}));
+    // Feedback on the work: the reason when it goes back, stars when it is approved (by the team leader, or moved on from review).
+    if(priorStage!==newStage && currentUser?.role!=="client") {
+      const making = {design:"design",design_review:"design",content_creation:"content_creation",internal_review:"content_creation"}, workerOf = st => (st==="design"?post.design_assigned_to:post.content_assigned_to)||"";
+      if(wentBackward && ["design","content_creation"].includes(newStage)) {
+        const fb = {kind:"back", post_id:post.id, title:post.title, stage:newStage, worker:workerOf(newStage)};
+        if(overrides._why) sfFbSend({action:"back",post_id:post.id,stage:newStage,worker:fb.worker,reason:overrides._why}).catch(e=>setToast(` The reason wasn't saved: ${e.message}`));
+        else if(!/@ai\.socialflow$/i.test(fb.worker)) window.__sfFeedback?.(fb);
+      } else if(!wentBackward && making[priorStage] && !["on_hold","published"].includes(newStage)) {
+        const st = making[priorStage], worker = workerOf(st)||(priorStage===st?post.assigned_to:"")||"";
+        const approved = !!overrides._leaderBy || !["design_review","internal_review"].includes(newStage) || making[newStage]!==st;
+        if(approved && worker && worker!==currentUser?.email && !/@ai\.socialflow$/i.test(worker)) window.__sfFeedback?.({kind:"stars", post_id:post.id, title:post.title, stage:st, worker});
+      }
+    }
     // Mai · Review (per-client switch): first-pass check of the work that was just pushed into a review stage.
     if(priorStage!==newStage && !["internal_review","design_review"].includes(priorStage) && ["internal_review","design_review"].includes(newStage) && !wentBackward) setTimeout(()=>runMaiReview(updatedPost),1500);
     // Task log: close the phase that just ended, open the next one for whoever now owns it.
@@ -64437,7 +64477,8 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
     {reconInteg&&<IntegrationWizard open reconnect existingIntegration={reconInteg} currentUser={currentUser} clients={data.clients||[]}
       onClose={()=>setReconInteg(null)}
       onSave={async(d)=>{ await updateIntegration({...reconInteg, ...d, status:"active"}); setReconInteg(null); setToast(" Reconnected"); }}/>}
-    {backPick&&<SfResumeModal post={backPick.post} team={data.team} toStageOverride={backPick.newStage} title={backPick.leader!==undefined?"Send back — new slot":`${backPick.back===false?"Move":"Send back"} to ${STAGE_MAP[backPick.newStage]?.label||backPick.newStage}`} currentUser={currentUser} leader={backPick.leader!==undefined} onCancel={()=>setBackPick(null)} onResume={async(ov,toStage,push)=>{ const bp=backPick; setBackPick(null); await (bp.leader!==undefined?leaderDecide(bp.post, false, bp.leader, ov):handleStageChange(bp.post, toStage, ov)); if(push) afterSendBack(bp.post, ov, push); }}/>}
+    {currentUser&&currentUser.role!=="client"&&<SfFeedbackAsk team={data.team} onError={m=>setToast(` The feedback wasn't saved: ${m}`)}/>}
+    {backPick&&<SfResumeModal post={backPick.post} team={data.team} toStageOverride={backPick.newStage} title={backPick.leader!==undefined?"Send back — new slot":`${backPick.back===false?"Move":"Send back"} to ${STAGE_MAP[backPick.newStage]?.label||backPick.newStage}`} currentUser={currentUser} leader={backPick.leader!==undefined} askWhy={backPick.back!==false} onCancel={()=>setBackPick(null)} onResume={async(ov,toStage,push)=>{ const bp=backPick; setBackPick(null); await (bp.leader!==undefined?leaderDecide(bp.post, false, bp.leader, ov):handleStageChange(bp.post, toStage, ov)); if(push) afterSendBack(bp.post, ov, push); }}/>}
 
     {/* AI Chatbot — global floating bubble; hidden on home page where the full Pro workspace already shows */}
     {!isMobile && page!=="home" && !sidebarOpen && !nbOn() && <Chatbot
