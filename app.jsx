@@ -12651,19 +12651,23 @@ function HRDashboard({team,perfLogs,currentUser,setPage}) {
 // time_entries, live task state) and the score is the SAME one the Team
 // Performance page shows (calcAllPerf), so the two never disagree.
 // ════════════════════════════════════════════════════════════════
-// Accumulated average working hours per day: tracked timer time ÷ number of days the person actually
-// tracked time (days with no timer at all = not working, not counted). sinceStr = "YYYY-MM-DD" or "" for all time.
+// Average working hours per day from the task timers. Only full, finished days count: today is left out (it isn't over), and so is a day with
+// less than 30 minutes of timer (opened by mistake, or a day off). sinceStr = "YYYY-MM-DD" or "" for all time.
+const FULL_DAY_MIN_SECS = 30*60;
 function avgDailyHours(email, entries, sinceStr="") {
-  const byDay = {};
+  const byDay = {}, today = new Date().toISOString().slice(0,10);
   (entries||timerBridge.entries||[]).forEach(t=>{
-    if(t.user_email!==email || !t.date || (sinceStr && String(t.date).slice(0,10) < sinceStr)) return;
-    let s = Number(t.total_seconds)||0;
-    if(t.status==="active" && t.started_at) { const st = parseSqlUtc(t.started_at); if(st && !isNaN(st)) s += Math.max(0,(Date.now()-st.getTime())/1000); }
-    const d = String(t.date).slice(0,10); byDay[d] = (byDay[d]||0) + s;
+    const d = String(t.date||"").slice(0,10);
+    if(t.user_email!==email || !d || d>=today || (sinceStr && d < sinceStr)) return;
+    byDay[d] = (byDay[d]||0) + (Number(t.total_seconds)||0);
   });
-  const days = Object.values(byDay).filter(v=>v>=60).length;
-  const total = Object.values(byDay).reduce((a,v)=>a+v,0);
-  return {days, totalHrs: total/3600, avg: days ? total/3600/days : 0};
+  const full = Object.values(byDay).filter(v=>v>=FULL_DAY_MIN_SECS), total = full.reduce((a,v)=>a+v,0);
+  return {days:full.length, totalHrs: total/3600, avg: full.length ? total/3600/full.length : 0};
+}
+// The same average from check-in to check-out (attendance). Days without both times are not counted.
+function avgAttendanceHours(member, records, sinceStr="") {
+  const today = sfLocalDay(), h = (records||[]).filter(a=>a.team_member_id===member.id && String(a.work_date||"").slice(0,10)<today && (!sinceStr || String(a.work_date).slice(0,10)>=sinceStr)).map(a=>workedHoursFor(a.check_in,a.check_out)).filter(x=>x!=null && x>=0.5);
+  return {days:h.length, avg:h.length ? h.reduce((a,x)=>a+x,0)/h.length : 0};
 }
 const fmtHrsMin = h => { const m = Math.round((h||0)*60); return `${Math.floor(m/60)}h ${String(m%60).padStart(2,"0")}m`; };
 function TeamInsightsPanel({data, dateRange, filterUser, filterClient, onSaveInsights}) {
@@ -12878,22 +12882,21 @@ Return ONLY a JSON array of 5 objects: [{"title":"short","insight":"2 sentences 
 // going out, finance (this month, trend, money owed), pipeline and
 // client health.
 // ════════════════════════════════════════════════════════════════
-// Compact worked / delayed / actual table (admin) used on the timeline card and dashboard tile.
+// Compact worked / late table (admin) used on the timeline card and dashboard tile.
 function TimeBreakdown({rows}) {
   const f = sec => { sec=Math.max(0,Math.round(sec||0)); const h=Math.floor(sec/3600), m=Math.floor(sec%3600/60); return `${h}h ${String(m).padStart(2,"0")}m`; };
   const cell = {padding:"4px 6px",textAlign:"right",whiteSpace:"nowrap"};
   return (
     <div style={{overflowX:"auto",maxWidth:"100%"}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:11,marginTop:6,display:"table",fontFamily:"inherit"}}>
       <thead><tr style={{color:"var(--text3)",fontWeight:700}}>
-        <th style={{...cell,textAlign:"left"}}></th><th style={cell}>Worked</th><th style={cell}>Delayed</th><th style={cell}>Actual</th><th style={cell}>Avg / person</th>
+        <th style={{...cell,textAlign:"left"}}></th><th style={cell}>Worked</th><th style={cell}>Avg / person</th><th style={cell} title="How late the open tasks are. Not working time.">Tasks late by</th>
       </tr></thead>
       <tbody>{rows.map(r=>(
         <tr key={r.label} style={{borderTop:"1px solid var(--border)"}} title={r.names||""}>
           <td style={{...cell,textAlign:"left",fontWeight:700,color:"var(--text2)"}}>{r.label} <span style={{color:"var(--text3)",fontWeight:600}}>({r.n})</span></td>
           <td style={{...cell,fontWeight:700,color:"var(--text)"}}>{f(r.worked)}</td>
+          <td style={{...cell,fontWeight:700,color:"var(--text2)"}}>{r.n?f(r.worked/r.n):"—"}</td>
           <td style={{...cell,fontWeight:700,color:"#ef4444"}}>{f(r.delayed)}</td>
-          <td style={{...cell,fontWeight:800,color:"var(--text)"}}>{f(r.worked+r.delayed)}</td>
-          <td style={{...cell,fontWeight:700,color:"var(--text2)"}}>{r.n?f((r.worked+r.delayed)/r.n):"—"}</td>
         </tr>))}</tbody>
     </table></div>
   );
@@ -25909,12 +25912,14 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
       {tab==="overview"&&(<>
         {(()=>{ const all=avgDailyHours(member.email,null,""); const m30=avgDailyHours(member.email,null,new Date(Date.now()-30*864e5).toISOString().slice(0,10)); const m7=avgDailyHours(member.email,null,new Date(Date.now()-7*864e5).toISOString().slice(0,10)); return (
           <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:16,display:"flex",gap:12,flexWrap:"wrap",alignItems:"center",marginBottom:12}}>
-            <div style={{display:"flex",alignItems:"center",gap:8,flex:"1 1 200px"}}><Ico d={Icons.clock} size={16} stroke="#8b5cf6"/><div><p style={{fontSize:13,fontWeight:800}}>Average working hours / day</p><p style={{fontSize:11,color:"var(--text3)"}}>Timer time ÷ days they actually tracked time</p></div></div>
-            {[["Last 7 days",m7],["Last 30 days",m30],["All time",all]].map(([l,r])=>(
+            <div style={{display:"flex",alignItems:"center",gap:8,flex:"1 1 200px"}}><Ico d={Icons.clock} size={16} stroke="#8b5cf6"/><div><p style={{fontSize:13,fontWeight:800}}>Average working hours / day</p><p style={{fontSize:11,color:"var(--text3)"}}>Task timers and check-in to check-out. Today and days under 30 minutes are left out.</p></div></div>
+            {[["Last 7 days",m7,7],["Last 30 days",m30,30],["All time",all,0]].map(([l,r0,n])=>[l,{...r0,at:avgAttendanceHours(member,attendanceRecords,n?sfLocalDay(new Date(Date.now()-n*864e5)):"")}]).map(([l,r])=>(
               <div key={l} style={{padding:"8px 14px",borderRadius:10,background:"var(--surface2)",border:"1px solid var(--border)",minWidth:120}}>
                 <p style={{fontSize:10,fontWeight:800,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.05em"}}>{l}</p>
                 <p style={{fontSize:18,fontWeight:800}}>{r.days?fmtHrsMin(r.avg):"—"}</p>
-                <p style={{fontSize:10,color:"var(--text3)"}}>{r.days} working day{r.days!==1?"s":""} · {r.totalHrs.toFixed(1)}h total</p>
+                <p style={{fontSize:10,color:"var(--text3)"}}>timers · {r.days} day{r.days!==1?"s":""} · {r.totalHrs.toFixed(1)}h total</p>
+                <p style={{fontSize:13,fontWeight:700,marginTop:5}}>{r.at.days?fmtHrsMin(r.at.avg):"—"}</p>
+                <p style={{fontSize:10,color:"var(--text3)"}}>at work · {r.at.days} day{r.at.days!==1?"s":""}</p>
               </div>))}
           </div>); })()}
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16}}>
@@ -47465,10 +47470,12 @@ function MemberHoverCard({member, slots:allSlots=[], dateStr, members=[], style,
             <p style={{fontSize:11,color:"var(--text3)",marginTop:2}}>{rank?`Rank #${rank} of ${ranked.length}`:""}{rank?" · ":""}based on {perf.total} task{perf.total!==1?"s":""}</p>
           </> : <p style={{fontSize:12,color:"var(--text3)"}}>No rating yet — no finished tasks on record</p>}
         </div>
-        <p style={{fontSize:10,fontWeight:800,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:2}}>Today</p>
+        <p style={{fontSize:10,fontWeight:800,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:2}}>{dateStr===sfLocalDay()?"Today":fmtDate(dateStr+"T12:00:00")}</p>
         {row("Tasks", `${slots.length}${slots.length?` (${done} done)`:""}`)}
         {row("Planned hours", fmtH(plannedSecs))}
-        {row("Real execution time", realSecs>0?fmtH(realSecs):"—", realSecs>0?"#10b981":undefined)}
+        {row("Worked (task timers)", realSecs>0?fmtH(realSecs):"—", realSecs>0?"#10b981":undefined)}
+        {["admin","hr","account_director"].includes(roleBridge.role)&&(()=>{ const a=(window.__sfData?.attendanceRecords||[]).find(x=>x.team_member_id===member.id&&String(x.work_date||"").slice(0,10)===dateStr&&x.check_in); if(!a) return row("At work (check-in)","—");
+          const now=new Date(), live=!a.check_out&&dateStr===sfLocalDay(), h=workedHoursFor(a.check_in, a.check_out||(live?`${now.getHours()}:${now.getMinutes()}`:null)); return row("At work (check-in)", h==null?`in ${String(a.check_in).slice(0,5)}, no check-out`:`${fmtH(h*3600)}${live?" so far":""}`); })()}
         {perf.livePenalty>0&&<>
           <p style={{fontSize:10,fontWeight:800,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em",margin:"8px 0 2px"}}>Right now</p>
           {perf.live.openDelayed>0&&row("Delayed open tasks", `${perf.live.openDelayed} (${perf.live.delayHours.toFixed(1)}h) · −${Math.round(perf.live.delayPts)}`, "#ef4444")}
@@ -63383,7 +63390,11 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
         }
       }
     } catch(_){}
-    const resumedAt = new Date().toISOString();
+    // One Resume starts ONE timer: today's entry for this task. Entries of earlier days stay closed; if there is none for today, a new one starts.
+    const resumedAt = new Date().toISOString(), today = resumedAt.slice(0,10);
+    const mine = (data.timeEntries||[]).filter(t=>t.post_id===postId && t.user_email===currentUser?.email && t.status==='paused' && String(t.date||"").slice(0,10)===today)
+      .sort((a,b)=>String(b.paused_at||b.started_at||"").localeCompare(String(a.paused_at||a.started_at||"")))[0];
+    if(!mine) return startTimer(postId, true);
     setData(d => ({
       ...d,
       timeEntries: (d.timeEntries||[]).map(t => {
@@ -63393,7 +63404,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
           ue("TimeEntry", t.id, {status:'paused', paused_at:resumedAt, total_seconds:newSecs}).catch(()=>{});
           return {...t, status:'paused', paused_at:resumedAt, total_seconds:newSecs};
         }
-        if(t.post_id===postId && t.user_email===currentUser?.email && t.status==='paused') {
+        if(t.id===mine.id) {
           ue("TimeEntry", t.id, {status:'active', started_at:resumedAt}).catch(()=>{});
           return {...t, status:'active', started_at:resumedAt};
         }

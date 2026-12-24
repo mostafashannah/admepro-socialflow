@@ -543,7 +543,7 @@ function runTeamWorkingHours(PDO $pdo, array $input): array {
     $amRoles = ['account_manager', 'account_director', 'account_executive'];
     $out = [];
     foreach ($members as $m) {
-        $days = array_filter($secs[$m['email']] ?? [], fn($v) => $v >= 60);
+        $days = array_filter($secs[$m['email']] ?? [], fn($v, $d) => $v >= 1800 && $d < gmdate('Y-m-d'), ARRAY_FILTER_USE_BOTH);   // same rule as the app: finished days with at least 30 minutes
         $total = array_sum($days) / 3600; $n = count($days);
         $row = ['name' => $m['name'], 'role' => $m['role'], 'tracked_days' => $n, 'total_hours' => round($total, 1), 'avg_hours_per_tracked_day' => $n ? round($total / $n, 1) : null,
                 'days_under_7h' => count(array_filter($days, fn($v) => $v < 7 * 3600)), 'judged_by_hours' => !in_array($m['role'], $amRoles, true)];
@@ -554,7 +554,7 @@ function runTeamWorkingHours(PDO $pdo, array $input): array {
     $judged = array_values(array_filter($out, fn($r) => $r['judged_by_hours'] && $r['tracked_days']));
     return ['ok' => true, 'period' => $label, 'from' => $from, 'to' => $to, 'workdays_in_period' => $workdays, 'target_hours_per_day' => 7, 'team' => $out,
             'team_avg_hours_per_tracked_day' => $judged ? round(array_sum(array_column($judged, 'avg_hours_per_tracked_day')) / count($judged), 1) : null,
-            'note' => 'Hours come from the app\'s task timers. A day with no timer at all is not counted as worked (it may be leave, a day off, or the timer was not used).'];
+            'note' => 'Hours come from the app\'s task timers. Today and days with less than 30 minutes of timer are not counted (the day is not over, leave, a day off, or the timer was not used).'];
 }
 
 // Finance tools — admin/accountant only. Reads/writes the same `expenses`
