@@ -679,12 +679,18 @@ final class IslandModel: ObservableObject {
         p.waitUntilExit()
         return (String(data: d, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
-    func quietMac() {
+    func quietMac(done: @escaping () -> Void) {
         macVolumeQueue.async {
             guard UserDefaults.standard.object(forKey: self.macVolumeKey) == nil else { return }
             guard let v = Int(self.osascript("output volume of (get volume settings)")), v > self.macLow else { return }
             UserDefaults.standard.set(v, forKey: self.macVolumeKey)
+            let mic: Int? = Int(self.osascript("input volume of (get volume settings)"))
             self.osascript("set volume output volume \(self.macLow)")
+            // the microphone must stay as it was (some headsets move both together)
+            if let mic = mic, let after = Int(self.osascript("input volume of (get volume settings)")), after < mic {
+                self.osascript("set volume input volume \(mic)")
+            }
+            DispatchQueue.main.async(execute: done)
         }
     }
     func unquietMac() {
@@ -3221,6 +3227,7 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
     private var noise: Float = 0.004
     private var lastLoud = Date.distantPast
     private var spoke = false
+    private var quietAt: Date?              // when the song / the Mac went quiet in this question
     private var peak: Float = 0             // your voice in this question; with a song in the background, much quieter than this = silence
     private var captureStart = Date()
     private var turn = 0                    // goes up with every step; late answers from an older step are ignored
@@ -3347,10 +3354,17 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
         let level: Float = (sum / Float(s.count)).squareRoot()
         // Learns how noisy the room is, so a fan or a quiet mic both work.
         noise = level < noise ? noise * 0.7 + level * 0.3 : min(noise * 1.005, 0.02)
+        // While Pro listens it catches a quieter voice too: a loud song just before must not raise the bar for you.
         var loud: Bool = level > max(0.006, noise * 3.5)
-        if mode == .capture && m?.musicLow == true {
-            peak = max(peak * 0.998, level)
-            if level < peak * 0.3 { loud = false }
+        if mode == .capture {
+            let starting: Bool = Date().timeIntervalSince(captureStart) < 1      // the room's noise is still being measured without the song
+            let room: Float = starting ? min(noise, 0.006) : noise
+            loud = level > max(0.004, room * 2.5)
+        }
+        if mode == .capture && spoke && m?.musicLow == true {
+            // only to notice that you finished: the soft song that is left is not your voice
+            peak = max(peak * 0.985, level)
+            if level < peak * 0.18 { loud = false }
         }
         if loud { lastLoud = Date() }
         if mode == .wake {
@@ -3365,8 +3379,11 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
         let length = Date().timeIntervalSince(captureStart)
         let quiet = Date().timeIntervalSince(lastLoud)
         // Same timing as voice mode in SocialFlow: 1.3 s of silence sends it, 25 s is the longest question.
+        // Sound only from before it went quiet may have been the song, not you: wait longer for your voice.
+        var patience: Double = 1.3
+        if let q = quietAt, lastLoud < q.addingTimeInterval(0.2) { patience = 4 }
         let longest: Double = m?.musicLow == true ? 12 : 25      // a song may never leave silence
-        if spoke && (quiet > 1.3 || length > longest) { sendRecording() }
+        if spoke && (quiet > patience || length > longest) { sendRecording() }
         else if !spoke && length > 10 { closeQuietly() }
     }
     /// Nobody said anything more: stop the conversation and let the island fold again.
@@ -3495,8 +3512,9 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
         mode = .capture
         recording = first; spoke = false; captureStart = Date(); peak = 0
         m?.proInput = ""; m?.voiceState = "listening"
-        m?.quietMac()
-        m?.lowerMusic { [weak self] in self?.peak = 0 }      // measured again without the loud song
+        quietAt = nil
+        m?.quietMac { [weak self] in self?.quietAt = Date() }
+        m?.lowerMusic { [weak self] in self?.peak = 0; self?.quietAt = Date() }      // measured again without the loud song
         if !startMic() { mode = .off; m?.restoreMusic() }
     }
     private func sendRecording() {
@@ -3506,7 +3524,7 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
         m?.voiceState = "thinking"
         guard samples.count > Int(rate * 0.3), let m = m else { startCapture(); return }
         listenForStop("")
-        m.transcribe(ProVoice.wav(samples, rate: rate)) { [weak self] text in
+        m.transcribe(ProVoice.wav(ProVoice.boosted(samples), rate: rate)) { [weak self] text in
             guard let self = self, mine == self.turn else { return }
             guard let heard = text else {
                 self.say(self.arabic ? "معلش مسمعتكش كويس، ممكن تقول تاني؟" : "Sorry, I didn't catch that. Can you say it again?", voice: "onyx") { [weak self] in self?.startCapture() }
@@ -3527,6 +3545,14 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
         let p = "^[\\s,،.!؟?]*(يا|هاي|هاى|ya|hey|hi|high|hello)?[\\s,،]*(برو|بروو|برّو|pro|bro)(?=[\\s,،.!?؟]|$)[\\s,،.!?؟]*"
         return t.replacingOccurrences(of: p, with: "", options: [.regularExpression, .caseInsensitive]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    /// A quiet voice is made louder before it is written down (never more than 10 times).
+    static func boosted(_ s: [Float]) -> [Float] {
+        var top: Float = 0
+        for v in s { top = max(top, abs(v)) }
+        guard top > 0.001, top < 0.6 else { return s }
+        let gain: Float = min(10, 0.7 / top)
+        return s.map { $0 * gain }
     }
     /// 16 kHz mono WAV: small to send, and what the transcription wants.
     static func wav(_ s: [Float], rate: Double) -> Data {
