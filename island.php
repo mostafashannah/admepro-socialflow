@@ -163,6 +163,25 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
         sf_out(200, ['messages' => array_slice($out, -30)]);
     }
+    // The island always talks in one saved chat called "Island". fresh = "start a new session": the old one is kept, with its date in the name.
+    if ($act === 'island_chat') {
+        $st = $pdo->prepare("SELECT id, messages FROM pro_chat_sessions WHERE user_email = ? AND title = 'Island' AND (is_shared_copy IS NULL OR is_shared_copy = 0) ORDER BY created_at DESC, updated_at DESC LIMIT 1"); $st->execute([$email]); $r = $st->fetch(PDO::FETCH_ASSOC);
+        $now = gmdate('Y-m-d H:i:s'); $keep = [];
+        if ($r) {
+            $all = json_decode((string)$r['messages'], true) ?: [];
+            $long = count($all) > 300;      // very long chats get slow: carry on in a new one that starts with the last messages
+            if (empty($in['fresh']) && !$long) {
+                $pdo->prepare("UPDATE pro_chat_sessions SET updated_at = ? WHERE id = ?")->execute([$now, $r['id']]);   // keeps it in the list SocialFlow loads
+                sf_out(200, ['ok' => true, 'id' => (string)$r['id']]);
+            }
+            if (!$all) sf_out(200, ['ok' => true, 'id' => (string)$r['id']]);      // already an empty new one
+            if (empty($in['fresh'])) $keep = array_slice($all, -20);
+            $pdo->prepare("UPDATE pro_chat_sessions SET title = ? WHERE id = ?")->execute(['Island until ' . (new DateTime('now', new DateTimeZone('Africa/Cairo')))->format('j M, g:i a'), $r['id']]);
+        }
+        $id = sf_uuid();
+        $pdo->prepare("INSERT INTO pro_chat_sessions (id, user_email, client_id, title, messages, shared_with, is_shared_copy, created_at, updated_at) VALUES (?, ?, '', 'Island', ?, '[]', 0, ?, ?)")->execute([$id, $email, json_encode($keep, JSON_UNESCAPED_UNICODE), $now, $now]);
+        sf_out(200, ['ok' => true, 'id' => $id]);
+    }
     // Append the island's question + answer to a chat (or start a new one) so it also shows in SocialFlow
     if ($act === 'pro_save') {
         $add = []; foreach ((array)($in['messages'] ?? []) as $m) { $r = ($m['role'] ?? '') === 'assistant' ? 'assistant' : 'user'; $c = (string)($m['content'] ?? ''); if ($c !== '') $add[] = ['role' => $r, 'content' => $c, 'via' => 'mac_island']; }
@@ -228,6 +247,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $out[] = ['id' => (string)$r['id'], 'title' => (string)$r['title'], 'client' => (string)($r['client_name'] ?? ''), 'files' => $files];
         }
         sf_out(200, ['tasks' => $out]);
+    }
+
+    // Names of open tasks (same access as find_task): Pro picks the one you said when the spelling is different, e.g. an English name said in Arabic
+    if ($act === 'open_tasks') {
+        $w = "(stage IS NULL OR stage NOT IN ('published','done','completed','cancelled'))" . ($CAN_DECIDE_ALL ? '' : " AND (assigned_to = ? OR design_assigned_to = ? OR content_assigned_to = ?)");
+        $st = $pdo->prepare("SELECT id, title, client_name FROM posts WHERE $w ORDER BY updated_at DESC LIMIT 200");
+        $st->execute($CAN_DECIDE_ALL ? [] : [$email, $email, $email]);
+        sf_out(200, ['tasks' => array_map(function ($r) { return ['id' => (string)$r['id'], 'title' => (string)$r['title'], 'client' => (string)($r['client_name'] ?? '')]; }, $st->fetchAll(PDO::FETCH_ASSOC))]);
     }
 
     // Quick add: task (for yourself; admins / account managers can give it to someone)

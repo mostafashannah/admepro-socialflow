@@ -319,8 +319,13 @@ const box = () => document.querySelector('#main-content textarea.composer-textar
 for (let i = 0; i < 40 && !box(); i++) await sleep(200);
 if (!box()) return JSON.stringify({error: 'nopage'});
 window.__sfVoiceModeOn = true; window.__sfVoiceLang = lang;
+// a fresh page starts a blank chat: go to the "Island" chat (or the picked one) before writing
+const goal = chat || sessionStorage.getItem('sf_island_chat') || '';
+for (let i = 0; goal && i < 60 && window.__sfProChatId !== goal; i++) {
+  if (i % 10 === 0) window.dispatchEvent(new CustomEvent('sf-pro-open', {detail: goal}));
+  await sleep(200);
+}
 if (!window.__sfIslandLog) { window.__sfIslandLog = true; const old = console.error; console.error = function(a, e) { if (a === '[ProHome]') window.__sfIslandErr = String((e && e.message) || e); return old.apply(console, arguments); }; }
-if (fresh) { window.dispatchEvent(new Event('sf-pro-new')); await sleep(500); }
 const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
 set.call(box(), text); box().dispatchEvent(new Event('input', {bubbles: true}));
 await sleep(150);
@@ -335,8 +340,22 @@ while (Date.now() - sentAt < 90000) {
 if (!window.__sfLastProReply) return JSON.stringify({error: lang === 'ar' ? 'معلش اتأخرت، جرب تاني' : 'That took too long. Try again.'});
 await sleep(250);
 let reply = String(window.__sfLastProReply).trim();
-if ((window.__sfLastProPending || 0) >= sentAt) reply += lang === 'ar' ? ' … أعمل كده؟ قول أيوه أو لا.' : ' … Shall I go ahead? Say yes or no.';
-return JSON.stringify({reply: reply, voice: window.__sfLastProVoice || 'onyx'});
+const pending = (window.__sfLastProPending || 0) >= sentAt;
+if (pending) reply += lang === 'ar' ? ' … أعمل كده؟ قول أيوه أو لا.' : ' … Shall I go ahead? Say yes or no.';
+return JSON.stringify({reply: reply, voice: window.__sfLastProVoice || 'onyx', pending: pending});
+"""
+
+// Before the page starts: which saved chat is the one called "Island"? The island always talks in that one.
+let islandChatJS = """
+try {
+  var c = sessionStorage.getItem('sf_island_chat');
+  if (!c) {
+    var y = new XMLHttpRequest(); y.open('POST', '/island.php', false);
+    y.setRequestHeader('X-SF-Session', k); y.setRequestHeader('Content-Type', 'application/json');
+    y.send(JSON.stringify({action: 'island_chat'}));
+    if (y.status === 200) { c = JSON.parse(y.responseText).id || ''; if (c) sessionStorage.setItem('sf_island_chat', c); }
+  }
+} catch (e) {}
 """
 
 final class SFEngine: NSObject, WKUIDelegate {
@@ -350,7 +369,7 @@ final class SFEngine: NSObject, WKUIDelegate {
         let cfg = WKWebViewConfiguration()
         let keyJS = (try? String(data: JSONSerialization.data(withJSONObject: [key]), encoding: .utf8)) ?? "[\"\"]"
         // Sign the hidden copy in: the key, plus the user profile the website keeps next to it.
-        let boot = "try{var k=\(keyJS)[0];localStorage.setItem('sf_session',k);var x=new XMLHttpRequest();x.open('GET','/island.php?me=1',false);x.setRequestHeader('X-SF-Session',k);x.send();if(x.status===200&&x.responseText.length>2)localStorage.setItem('sf_user',x.responseText);sessionStorage.setItem('sf_tab_alive','1');localStorage.setItem('sf_page','home');}catch(e){}"
+        let boot = "try{var k=\(keyJS)[0];localStorage.setItem('sf_session',k);var x=new XMLHttpRequest();x.open('GET','/island.php?me=1',false);x.setRequestHeader('X-SF-Session',k);x.send();if(x.status===200&&x.responseText.length>2)localStorage.setItem('sf_user',x.responseText);sessionStorage.setItem('sf_tab_alive','1');localStorage.setItem('sf_page','home');}catch(e){}" + islandChatJS
         cfg.userContentController.addUserScript(WKUserScript(source: boot, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let w = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820), configuration: cfg)
         w.uiDelegate = self
@@ -396,31 +415,36 @@ final class SFEngine: NSObject, WKUIDelegate {
     }
     // Asks the real Pro: types the question into SocialFlow's own Pro page (hidden) and waits for the answer. Same instructions, data,
     // memory, role rules and actions as on the website, because it is the website. done(answer, voice, error)
-    private var freshChat = true
-    private var openChatId: String?
-    func newChat() { freshChat = true; openChatId = nil }
-    func openChat(_ id: String) { freshChat = false; openChatId = id }
-    func ask(_ text: String, arabic: Bool, key: String, retry: Bool = true, done: @escaping (String, String, String) -> Void) {
+    private var chatId = ""                  // "" = the "Island" chat
+    private var asking = false
+    private(set) var waitingYes = false      // Pro proposed something and waits for yes / no
+    /// Continue another saved chat (picked in the list, or a new "Island" one).
+    func openChat(_ id: String) { waitingYes = false; chatId = id }
+    /// You stopped the conversation while Pro was waiting for yes / no → that is a no, so a later "yes" can't start it.
+    func dropWaiting(key: String) {
+        guard waitingYes else { return }
+        waitingYes = false
+        ask("لا", arabic: true, key: key) { _, _, _ in }
+    }
+    func ask(_ text: String, arabic: Bool, key: String, retry: Bool = true, tries: Int = 300, done: @escaping (String, String, String) -> Void) {
+        if asking && tries > 0 {             // a stopped question is still being answered in the page: wait for it, never mix two answers
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.ask(text, arabic: arabic, key: key, retry: retry, tries: tries - 1, done: done) }
+            return
+        }
+        asking = true
         ensure(key)
         whenReady(80) { ok in
-            guard ok, let web = self.web else { done("", "", "SocialFlow is still loading. Try again in a moment."); return }
-            if let id = self.openChatId {      // continue a chat picked from the recent list
-                self.openChatId = nil
-                let js = "for(const k of Object.keys(localStorage)) if(k.indexOf('sf_pro_chat_active_v2')===0) localStorage.setItem(k,id); location.reload(); return 'ok';"
-                web.callAsyncJavaScript(js, arguments: ["id": id], in: nil, in: .page) { _ in
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.ask(text, arabic: arabic, key: key, retry: retry, done: done) }
-                }
-                return
-            }
-            let fresh = self.freshChat; self.freshChat = false
-            web.callAsyncJavaScript(proAskJS, arguments: ["text": text, "lang": arabic ? "ar" : "en", "fresh": fresh], in: nil, in: .page) { res in
+            guard ok, let web = self.web else { self.asking = false; done("", "", "SocialFlow is still loading. Try again in a moment."); return }
+            web.callAsyncJavaScript(proAskJS, arguments: ["text": text, "lang": arabic ? "ar" : "en", "chat": self.chatId], in: nil, in: .page) { res in
+                self.asking = false
                 var j: [String: Any] = [:]
                 if case .success(let v) = res, let s = v as? String, let o = (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any] { j = o }
                 let err = j["error"] as? String ?? (j.isEmpty ? "nopage" : "")
                 if err == "nopage" && retry {
-                    self.freshChat = fresh; self.reset()
+                    self.reset()
                     self.ask(text, arabic: arabic, key: key, retry: false, done: done); return
                 }
+                self.waitingYes = j["pending"] as? Bool ?? false
                 done(j["reply"] as? String ?? "", j["voice"] as? String ?? "onyx", err == "nopage" ? "Couldn't open Pro. Try again in a moment." : err)
             }
         }
@@ -673,10 +697,10 @@ final class IslandModel: ObservableObject {
     // MARK: Pro
     /// Things only the Mac can do (play music, files on this Mac): the website's Pro cannot, so the island's own helper answers these.
     static func isMacRequest(_ q: String) -> Bool {
+        if IslandOrder.find(q) == .search { return true }        // a song or singer: the helper turns it into search words
         let t = q.lowercased()
-        let music = "(^|[.,!?؟،]\\s*)(please |can you |could you |ممكن |لو سمحت )?(play |put on |شغل |شغّل |شغلي |شغللي |شغلنا |سمعني )"
         let files = "(my mac|this mac|on the mac|my desktop|desktop folder|downloads folder|ديسكتوب|ديسك توب|الدسكتوب|على الماك|عالماك|من الماك|جهازي)"
-        return t.range(of: music, options: .regularExpression) != nil || t.range(of: files, options: .regularExpression) != nil
+        return t.range(of: files, options: .regularExpression) != nil
     }
     static func hasArabic(_ s: String) -> Bool { s.unicodeScalars.contains { $0.value >= 0x0600 && $0.value <= 0x06FF } }
     /// Audio of one sentence in Pro's voice (tts.php, the same voice as the website).
@@ -705,12 +729,16 @@ final class IslandModel: ObservableObject {
         let q = proInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !proBusy else { return }
         if expanded { pinned = true }
+        if runOrder(q) { return }
+        proTurn += 1
+        let turn = proTurn
         proBusy = true; proReply = ""; proInput = ""
         lastQuestion = q
         proMessages.append(["role": "user", "content": q])
         if !IslandModel.isMacRequest(q) {
             SFEngine.shared.ask(q, arabic: IslandModel.hasArabic(q), key: key) { [weak self] reply, voice, err in
                 guard let self = self else { return }
+                guard turn == self.proTurn else { SFEngine.shared.dropWaiting(key: self.key); return }     // stopped meanwhile
                 let text: String = err.isEmpty ? reply : err
                 self.proBusy = false; self.proReply = text
                 self.proMessages.append(["role": "assistant", "content": text])
@@ -751,7 +779,7 @@ final class IslandModel: ObservableObject {
                 else if let e = j["error"] as? String { text = "Pro: " + e }
             }
             DispatchQueue.main.async {
-                guard let self = self else { return }
+                guard let self = self, turn == self.proTurn else { return }
                 var text = text
                 for key in ["UPLOAD:", "DOWNLOAD:"] {
                     if let r = text.range(of: key, options: .backwards) {
@@ -765,7 +793,7 @@ final class IslandModel: ObservableObject {
                 if let r = text.range(of: "PLAY:", options: .backwards) {
                     let q = text[r.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n").first ?? ""
                     text = String(text[..<r.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !q.isEmpty { self.playMusic(q) }
+                    if !q.isEmpty { self.playMusic(q); self.endAfterReply = true }
                 }
                 self.proBusy = false; self.proReply = text
                 self.proHistory.append(["role": "assistant", "content": text])
@@ -773,6 +801,254 @@ final class IslandModel: ObservableObject {
                 self.saveExchange(self.lastQuestion, text)
                 self.onProReply?(text, "onyx")
             }
+        }.resume()
+    }
+
+    // MARK: Orders the island does itself (Orders.swift): stop, new session, music, "last file → task"
+    private var proTurn = 0                       // goes up with every question; an answer to an older one is ignored
+    var endAfterReply = false                     // music was started: Pro doesn't listen again after its answer
+    private var filesWaiting: [URL] = []          // Pro asked "which task?" for these files
+    var talking: Bool { ["listening", "thinking", "speaking"].contains(voiceState) }
+    /// Forget the question being answered.
+    func cancelAsk() { proTurn += 1; proBusy = false; filesWaiting = [] }
+    /// Stop button, or "stop": Pro stops talking and listening. "Hi Pro" starts again, in the same chat.
+    func stopPro() {
+        cancelAsk()
+        pendingFile = nil
+        SFEngine.shared.dropWaiting(key: key)
+        onCloseVoice?()
+    }
+    /// The island's own answer: written, and spoken when you are talking to Pro (then it listens again).
+    private func answer(_ text: String) {
+        proBusy = false; proReply = text
+        proMessages.append(["role": "assistant", "content": text])
+        onProReply?(text, "onyx")
+    }
+    private func heard(_ q: String) {
+        proTurn += 1
+        proReply = ""; proInput = ""; lastQuestion = q
+        proMessages.append(["role": "user", "content": q])
+    }
+    /// true = it was an order for the island, nothing to ask Pro.
+    private func runOrder(_ q: String) -> Bool {
+        let latin: Bool = q.range(of: "[A-Za-z][23578][A-Za-z']|\\b[23578][a-z]{2}", options: .regularExpression) != nil     // 7aga, 5od, sha3'aly
+        let ar: Bool = IslandModel.hasArabic(q) || latin
+        let known: IslandOrder? = IslandOrder.find(q)
+        if known == .stop {
+            proInput = ""; stopPro()
+            return true
+        }
+        // "Put it on this task?" is open: yes / no, or another task's name
+        if let waiting = pendingFile {
+            if IslandOrder.isYes(q) {
+                heard(q); pendingFile = nil; waiting.run()
+                answer(ar ? "تمام، برفعه دلوقتي." : "Okay, uploading it now.")
+                return true
+            }
+            if IslandOrder.isNo(q) {
+                heard(q); pendingFile = nil
+                answer(ar ? "تمام، مش هرفعه." : "Okay, I won't upload it.")
+                return true
+            }
+        }
+        if !filesWaiting.isEmpty && known == nil {
+            let files = filesWaiting
+            filesWaiting = []
+            heard(q)
+            if IslandOrder.isNo(q) { answer(ar ? "تمام، مش هرفعه." : "Okay, I won't upload it."); return true }
+            let n = IslandOrder.answerName(q)
+            putFiles(files, task: n.name, current: n.current, arabic: ar)
+            return true
+        }
+        guard let order = known else { return false }
+        switch order {
+        case .stop, .search:
+            return false
+        case .newSession:
+            heard(q)
+            newChat { [weak self] ok in
+                let yes: String = ar ? "تمام، بدأنا محادثة جديدة. معاك." : "Okay, this is a new session. Go ahead."
+                let no: String = ar ? "معرفتش أبدأ محادثة جديدة، جرب تاني." : "I couldn't start a new session. Try again."
+                self?.answer(ok ? yes : no)
+            }
+        case .play:
+            heard(q); playAnything(ar)
+        case .pause:
+            heard(q); musicOrder("pause", icon: "pause.fill", text: ar ? "وقفت المزيكا" : "Music paused")
+        case .next:
+            heard(q); musicOrder("next track", icon: "forward.fill", text: ar ? "الأغنية اللي بعدها" : "Next song")
+        case .previous:
+            heard(q); musicOrder("previous track", icon: "backward.fill", text: ar ? "الأغنية اللي قبلها" : "Previous song")
+        case .louder, .quieter:
+            heard(q)
+            let up: Bool = order == .louder
+            DispatchQueue.global().async {
+                _ = self.run("set volume output volume ((output volume of (get volume settings)) \(up ? "+" : "-") 15)")
+            }
+            finished(icon: up ? "speaker.wave.3.fill" : "speaker.wave.1.fill", text: up ? (ar ? "عليت الصوت" : "Volume up") : (ar ? "وطيت الصوت" : "Volume down"))
+        case .fileToTask(let which, let task, let current):
+            heard(q); proBusy = true
+            let turn = proTurn
+            DispatchQueue.global(qos: .userInitiated).async {
+                let files = IslandModel.latestFiles(which)
+                DispatchQueue.main.async {
+                    guard turn == self.proTurn else { return }
+                    if files.isEmpty {
+                        self.answer(ar ? "ملقيتش الملف في الـ Downloads ولا الـ Desktop ولا الـ Documents. لو الماك سألك على إذن الملفات، وافق وجرب تاني." : "I couldn't find that file in Downloads, Desktop or Documents. If your Mac asks to allow the files, allow it and try again.")
+                        return
+                    }
+                    self.putFiles(files, task: task, current: current, arabic: ar)
+                }
+            }
+        }
+        return true
+    }
+    /// Done, with a small line in the notch. The conversation ends here, so Pro doesn't listen to the music.
+    private func finished(icon: String, text: String) {
+        proBusy = false; proReply = text
+        proMessages.append(["role": "assistant", "content": text])
+        if talking { onCloseVoice?() }
+        show(IslandAlert(icon: icon, text: text, tint: .green))
+    }
+    private func musicOrder(_ cmd: String, icon: String, text: String) {
+        musicCommand(cmd)
+        finished(icon: icon, text: text)
+    }
+    /// "Play music": carries on in the player that is open, or opens one.
+    private func playAnything(_ ar: Bool) {
+        proBusy = true
+        let turn = proTurn
+        DispatchQueue.global().async {
+            let spotify = "com.spotify.client", apple = "com.apple.Music"
+            let hasSpotify: Bool = NSWorkspace.shared.urlForApplication(withBundleIdentifier: spotify) != nil
+            let first: String = self.isRunning(spotify) || (hasSpotify && !self.isRunning(apple)) ? "Spotify" : "Music"
+            let started: Bool = self.startPlayer(first)
+            let ok: Bool = started || (first == "Spotify" && self.startPlayer("Music"))
+            DispatchQueue.main.async {
+                self.readMusic()
+                guard turn == self.proTurn else { return }
+                if ok { self.finished(icon: "music.note", text: ar ? "شغلت المزيكا" : "Playing music"); return }
+                self.answer(ar ? "معرفتش أشغل المزيكا. افتح Spotify أو Music وشغل أغنية مرة، ولو الماك سألك على إذن، وافق." : "I couldn't start the music. Open Spotify or Music and play a song once, and if your Mac asks for permission, allow it.")
+            }
+        }
+    }
+    private func startPlayer(_ app: String) -> Bool {
+        let bundle: String = app == "Spotify" ? "com.spotify.client" : "com.apple.Music"
+        let wasOpen: Bool = isRunning(bundle)
+        _ = run("tell application \"\(app)\" to play")
+        if !wasOpen { Thread.sleep(forTimeInterval: 4); _ = run("tell application \"\(app)\" to play") }
+        Thread.sleep(forTimeInterval: 1)
+        if isPlaying(app) { return true }
+        if app == "Music" {      // nothing was queued: shuffle the library
+            _ = run("tell application \"Music\" to set shuffle enabled to true")
+            _ = run("tell application \"Music\" to play library playlist 1")
+            Thread.sleep(forTimeInterval: 1.5)
+            return isPlaying(app)
+        }
+        return false
+    }
+    private func isPlaying(_ app: String) -> Bool {
+        run("tell application \"\(app)\" to if player state is playing then return \"yes\"") == "yes"
+    }
+
+    /// The newest files on this Mac (what Finder shows at the top of Recents): Downloads, Desktop and Documents.
+    static func latestFiles(_ which: IslandOrder.LatestFile) -> [URL] {
+        let fm = FileManager.default, home = fm.homeDirectoryForCurrentUser
+        let names: [String] = which.folder.isEmpty ? ["Downloads", "Desktop", "Documents"] : [which.folder]
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .contentModificationDateKey, .addedToDirectoryDateKey]
+        let images: Set<String> = ["jpg", "jpeg", "png", "gif", "webp", "heic", "tif", "tiff", "svg", "psd"]
+        let videos: Set<String> = ["mp4", "mov", "m4v", "webm", "avi", "mkv"]
+        let unfinished: Set<String> = ["crdownload", "download", "part", "tmp", "partial"]
+        var found: [(URL, Date)] = []
+        for n in names {
+            guard let en = fm.enumerator(at: home.appendingPathComponent(n), includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+            var seen = 0
+            for case let u as URL in en {
+                seen += 1
+                if seen > 6000 { break }
+                guard let v = try? u.resourceValues(forKeys: Set(keys)) else { continue }
+                if v.isDirectory == true {
+                    if en.level >= 3 || u.lastPathComponent == "node_modules" { en.skipDescendants() }
+                    continue
+                }
+                guard v.isRegularFile == true else { continue }
+                let ext: String = u.pathExtension.lowercased()
+                let low: String = u.lastPathComponent.lowercased()
+                if unfinished.contains(ext) { continue }
+                switch which.kind {
+                case "image": if !images.contains(ext) { continue }
+                case "video": if !videos.contains(ext) { continue }
+                case "pdf": if ext != "pdf" { continue }
+                case "screenshot": if !(low.contains("screen") || low.contains("لقطة")) { continue }
+                default: break
+                }
+                let changed: Date = v.contentModificationDate ?? .distantPast
+                let added: Date = v.addedToDirectoryDate ?? .distantPast
+                found.append((u, max(changed, added)))
+            }
+        }
+        found.sort { $0.1 > $1.1 }
+        return found.prefix(which.count).map { $0.0 }
+    }
+    /// Files are known, now the task: find it, then ask before anything is uploaded.
+    private func putFiles(_ files: [URL], task: String, current: Bool, arabic ar: Bool) {
+        let label: String = files.count == 1 ? files[0].lastPathComponent : "\(files.count) files"
+        let ready: (String, String) -> Void = { [weak self] id, title in
+            guard let self = self else { return }
+            self.pendingFile = PendingFileAction(text: "Upload \(label) → \(title)?") { [weak self] in self?.upload(files, to: id, title: title) }
+            self.answer(ar ? "لقيت \(label). أحطه على تاسك \(title)؟" : "I found \(label). Put it on the task \(title)?")
+        }
+        if task.isEmpty {
+            // "the task": the one open in the island, or the one whose timer is running
+            if let c = card, tab == .task { ready(c.id, c.title); return }
+            if let t = data?.timer, let id = t.post_id, !id.isEmpty { ready(id, t.title); return }
+            filesWaiting = files
+            answer(ar ? "لقيت \(label). أحطه على أنهي تاسك؟" : "I found \(label). Which task should I put it on?")
+            return
+        }
+        proBusy = true
+        let turn = proTurn
+        matchTask(task) { [weak self] t in
+            guard let self = self, turn == self.proTurn else { return }
+            if let id = t?["id"] as? String, let title = t?["title"] as? String { ready(id, title); return }
+            self.filesWaiting = files
+            self.answer(ar ? "ملقيتش تاسك اسمها \(task). قولي اسمها تاني؟" : "I couldn't find a task called \(task). What is its name?")
+        }
+    }
+    /// By name first. If the spelling is different (an English name said in Arabic), Pro picks it from your open tasks.
+    private func matchTask(_ q: String, done: @escaping ([String: Any]?) -> Void) {
+        findTask(q) { [weak self] list in
+            guard let self = self else { return }
+            if let t = list.first { done(t); return }
+            guard let req = self.request("/island.php", method: "POST", body: try? JSONSerialization.data(withJSONObject: ["action": "open_tasks"])) else { done(nil); return }
+            URLSession.shared.dataTask(with: req) { [weak self] b, _, _ in
+                var tasks: [[String: Any]] = []
+                if let b = b, let j = (try? JSONSerialization.jsonObject(with: b)) as? [String: Any] { tasks = j["tasks"] as? [[String: Any]] ?? [] }
+                DispatchQueue.main.async {
+                    guard let self = self, !tasks.isEmpty else { done(nil); return }
+                    self.pickTask(q, from: tasks, done: done)
+                }
+            }.resume()
+        }
+    }
+    private func pickTask(_ q: String, from tasks: [[String: Any]], done: @escaping ([String: Any]?) -> Void) {
+        var lines: [String] = []
+        for (i, t) in tasks.enumerated() {
+            let title: String = t["title"] as? String ?? ""
+            let client: String = t["client"] as? String ?? ""
+            lines.append("\(i + 1). \(title) (\(client))")
+        }
+        let ask: String = "Someone said the name of a task out loud: \"\(q)\". It may be an English name written in Arabic letters, or misspelled. Which line is it? Answer with the line number only, or 0 if none clearly fits.\n\n" + lines.joined(separator: "\n")
+        let payload: [String: Any] = ["model": "claude-sonnet-5-5", "max_tokens": 300, "messages": [["role": "user", "content": ask]]]
+        guard let req = request("/ai-proxy.php", method: "POST", body: try? JSONSerialization.data(withJSONObject: payload)) else { done(nil); return }
+        URLSession.shared.dataTask(with: req) { b, _, _ in
+            var text = ""
+            if let b = b, let j = (try? JSONSerialization.jsonObject(with: b)) as? [String: Any], let c = j["content"] as? [[String: Any]] {
+                for part in c { text += part["text"] as? String ?? "" }
+            }
+            var n = 0
+            if let r = text.range(of: "[0-9]+", options: .regularExpression) { n = Int(text[r]) ?? 0 }
+            DispatchQueue.main.async { done(n > 0 && n <= tasks.count ? tasks[n - 1] : nil) }
         }.resume()
     }
 
@@ -1165,7 +1441,29 @@ final class IslandModel: ObservableObject {
             while let f = self.proHistory.first, f["role"] != "user" { self.proHistory.removeFirst() }
         }
     }
-    func newChat() { SFEngine.shared.newChat(); proChatId = nil; proMessages = []; proHistory = []; proReply = "" }
+    /// The "Island" chat the island always talks in: shown when nothing else is open.
+    func showIslandChat() {
+        guard proChatId == nil, proMessages.isEmpty else { return }
+        actionJSON(["action": "island_chat"]) { [weak self] ok, j in
+            guard let self = self, ok, let id = j["id"] as? String, self.proChatId == nil else { return }
+            self.proChatId = id
+            self.actionJSON(["action": "pro_chat", "id": id]) { [weak self] _, j in
+                guard let self = self, self.proChatId == id, self.proMessages.isEmpty else { return }
+                self.proMessages = ((j["messages"] as? [[String: Any]]) ?? []).map { ["role": $0["role"] as? String ?? "user", "content": $0["content"] as? String ?? ""] }
+            }
+        }
+    }
+    /// Only when you ask for it ("start new session", or the New chat button). The old chat stays in the list.
+    func newChat(done: ((Bool) -> Void)? = nil) {
+        actionJSON(["action": "island_chat", "fresh": true]) { [weak self] ok, j in
+            guard let self = self else { return }
+            guard ok, let id = j["id"] as? String else { done?(false); return }
+            SFEngine.shared.openChat(id)
+            self.proChatId = id; self.proMessages = []; self.proHistory = []; self.proReply = ""
+            self.loadChats()
+            done?(true)
+        }
+    }
     func saveExchange(_ q: String, _ a: String) {
         var body: [String: Any] = ["action": "pro_save", "messages": [["role": "user", "content": q], ["role": "assistant", "content": a]]]
         if let id = proChatId { body["id"] = id }
@@ -1175,7 +1473,7 @@ final class IslandModel: ObservableObject {
     }
 
     func closeAll() {
-        pinned = false; pendingFile = nil; actionMessage = ""; proReply = ""; proInput = ""; voiceState = ""
+        pinned = false; pendingFile = nil; filesWaiting = []; actionMessage = ""; proReply = ""; proInput = ""; voiceState = ""
         onCloseVoice?()
         if tab == .add || tab == .pro { tab = .home }
         expanded = false
@@ -1338,8 +1636,9 @@ struct IslandView: View {
                 Spacer(minLength: 0)
                 Image(systemName: m.voiceState == "speaking" ? "speaker.wave.2.fill" : (m.voiceState == "thinking" ? "ellipsis" : "waveform"))
                     .font(.system(size: 12, weight: .bold)).foregroundColor(m.voiceState == "listening" ? Color.green : WidgetKind.pro.color)
+                stopButton
             }
-            .padding(.horizontal, 16).frame(width: 460, height: kCollapsed.height)
+            .padding(.leading, 16).padding(.trailing, 10).frame(width: 460, height: kCollapsed.height)
         } else if let a = m.alert {
             HStack(spacing: 8) {
                 Image(systemName: a.icon).font(.system(size: 11, weight: .bold)).foregroundColor(a.tint)
@@ -2617,6 +2916,20 @@ struct IslandView: View {
         }
     }
 
+    /// Pro stops talking and listening. Shown whenever a conversation is on.
+    var stopButton: some View {
+        Button { m.stopPro() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "stop.fill").font(.system(size: 9, weight: .bold))
+                Text("Stop").font(.system(size: 11, weight: .bold))
+            }
+            .foregroundColor(.white)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(Capsule().fill(Color.red.opacity(0.9)))
+            .contentShape(Capsule())
+        }.buttonStyle(.plain).help("Stop Pro talking and listening")
+    }
+
     // Ask Pro right from Home: 🎤 to talk (same as ⌥⌘P) or type and press ⏎
     var homeProShortcut: some View {
         HStack(spacing: 10) {
@@ -2632,6 +2945,7 @@ struct IslandView: View {
             .padding(.horizontal, 14).padding(.vertical, 9)
             .background(Capsule().fill(Color.white.opacity(0.09)))
             .onTapGesture { m.pinned = true }
+            if m.talking { stopButton }
             Button { NotificationCenter.default.post(name: .islandProTalk, object: nil) } label: {
                 Image(systemName: m.voiceState == "listening" ? "waveform" : "mic.fill").font(.system(size: 13, weight: .bold))
                     .frame(width: 34, height: 34)
@@ -2691,7 +3005,7 @@ struct IslandView: View {
                 proBar
             }
         }
-        .onAppear { m.loadChats() }
+        .onAppear { m.loadChats(); m.showIslandChat() }
     }
 
     var proBar: some View {
@@ -2712,6 +3026,10 @@ struct IslandView: View {
                         .foregroundColor(WidgetKind.pro.color)
                     Text(m.voiceState == "listening" ? "Listening… أنا سامعك" : (m.voiceState == "thinking" ? "Pro is thinking…" : (m.voiceState == "speaking" ? "Pro is answering" : m.voiceState)))
                         .font(.system(size: 11, weight: .semibold)).foregroundColor(.white.opacity(0.7))
+                    if m.talking {
+                        Spacer(minLength: 0)
+                        stopButton
+                    }
                 }
             }
             HStack(spacing: 10) {
@@ -2810,6 +3128,7 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
     func listenOnce() {
         if mode == .capture { if spoke { sendRecording() } else { endConversation() }; return }   // pressed again → send now
         if mode == .thinking { return }
+        if SFSpeechRecognizer.authorizationStatus() == .notDetermined { SFSpeechRecognizer.requestAuthorization { _ in } }   // to hear "stop" while Pro talks
         withMic {
             self.stopTalking()
             NSSound(named: "Pop")?.play()
@@ -2832,6 +3151,10 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
     }
     /// Back to waiting for "Hi Pro" (or fully off when always-listening is off).
     private func endConversation() {
+        if mode == .capture || mode == .thinking || mode == .talking, let m = m {
+            m.cancelAsk()
+            SFEngine.shared.dropWaiting(key: m.key)
+        }
         turn += 1
         stopTalking()
         recording = []; spoke = false
@@ -2904,6 +3227,21 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
         guard startMic() else { return }
         beginSession()
     }
+    /// While Pro thinks or talks, the Mac only waits for "stop" (or "Hi Pro", to ask something else).
+    private func listenForStop(_ spoken: String) {
+        let t = spoken.lowercased()
+        guard SFSpeechRecognizer.authorizationStatus() == .authorized,
+              t.range(of: "\\b(stop|khalas|enough|shut up|hi pro|hey pro)", options: .regularExpression) == nil,     // Pro says the word itself: it would stop on its own voice
+              startMic() else { stopWake(); return }
+        beginSession()
+    }
+    static func saidStop(_ text: String) -> Bool {
+        let words = "\\b(stop|khalas|enough|shut up)\\b"
+        return text.lowercased().range(of: words, options: .regularExpression) != nil
+    }
+    static func calledAgain(_ text: String) -> Bool {
+        text.lowercased().range(of: "\\b(hi|hey|hello),? pro\\b", options: .regularExpression) != nil
+    }
     private func stopWake() {
         session += 1; restartTimer?.invalidate()
         task?.cancel(); task = nil
@@ -2916,7 +3254,8 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
         if recognizer == nil { recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")) }
         let r = SFSpeechAudioBufferRecognitionRequest()
         r.shouldReportPartialResults = true
-        r.contextualStrings = ["Hi Pro", "Hey Pro", "Ya Pro"]
+        let state0 = mode                       // waiting for "Hi Pro", or for "stop" while Pro thinks / talks
+        r.contextualStrings = state0 == .wake ? ["Hi Pro", "Hey Pro", "Ya Pro"] : ["Stop", "Stop Pro", "Hi Pro"]
         let onDevice: Bool = !useServer && (recognizer?.supportsOnDeviceRecognition ?? false)
         if onDevice { r.requiresOnDeviceRecognition = true }
         reqLock.lock(); req = r; reqLock.unlock()
@@ -2928,17 +3267,20 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
             let ended: Bool = err != nil || (res?.isFinal ?? false)
             let code: Int = (err as NSError?)?.code ?? 0
             DispatchQueue.main.async {
-                guard let self = self, mine == self.session, self.mode == .wake else { return }
+                guard let self = self, mine == self.session, self.mode == state0 else { return }
                 if let text = text {
                     self.quickFails = 0
-                    if ProVoice.isWake(text) { self.woke(); return }
+                    if state0 != .wake {
+                        if ProVoice.saidStop(text) { self.m?.stopPro(); return }
+                        if state0 == .talking && ProVoice.calledAgain(text) { self.stopTalking(); self.startCapture(); return }
+                    } else if ProVoice.isWake(text) { self.woke(); return }
                 }
                 if ended { self.sessionEnded(mine, code: code, failed: err != nil && text == nil, onDevice: onDevice) }
             }
         }
         // Recognition sessions last about a minute: refresh before that.
         restartTimer = Timer.scheduledTimer(withTimeInterval: 50, repeats: false) { [weak self] _ in
-            guard let self = self, mine == self.session, self.mode == .wake else { return }
+            guard let self = self, mine == self.session, self.mode == state0 else { return }
             self.beginSession()
         }
     }
@@ -2948,10 +3290,12 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
         if failed && !noSpeech && Date().timeIntervalSince(startedAt) < 2 {
             quickFails += 1
             if onDevice { useServer = true }
+            else if quickFails >= 3 && mode != .wake { return }      // the Stop button still works
             else if quickFails >= 3 { m?.voiceState = "Turn on Dictation: System Settings → Keyboard"; wait = 30 }
         }
+        let state0 = mode
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
-            guard let self = self, mine == self.session, self.mode == .wake else { return }
+            guard let self = self, mine == self.session, self.mode == state0 else { return }
             self.beginSession()
         }
     }
@@ -3001,6 +3345,7 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
         let mine = turn
         m?.voiceState = "thinking"
         guard samples.count > Int(rate * 0.3), let m = m else { startCapture(); return }
+        listenForStop("")
         m.transcribe(ProVoice.wav(samples, rate: rate)) { [weak self] text in
             guard let self = self, mine == self.turn else { return }
             guard let heard = text else {
@@ -3012,6 +3357,7 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
                 if q.isEmpty && heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { self.startCapture() } else { self.greet() }
                 return
             }
+            if let m = self.m, m.proBusy { m.cancelAsk() }       // an older question: this one counts
             self.m?.proInput = q
             self.m?.askPro()
         }
@@ -3049,7 +3395,11 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
     // MARK: Pro's voice
     private func reply(_ text: String, voice: String) {
         guard mode == .thinking else { return }      // a typed question gets a written answer only
-        say(text, voice: voice) { [weak self] in self?.startCapture() }     // then keep listening, like the website
+        let end: Bool = m?.endAfterReply ?? false
+        m?.endAfterReply = false
+        say(text, voice: voice) { [weak self] in
+            if end { self?.endConversation() } else { self?.startCapture() }     // then keep listening, like the website
+        }
     }
     private func say(_ text: String, voice: String, then: @escaping () -> Void) {
         stopTalking()
@@ -3057,6 +3407,7 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
         mode = .talking; m?.voiceState = "speaking"
         parts = ProVoice.split(text); partIndex = 0; partVoice = voice; afterTalk = then
         if parts.isEmpty { finishTalking(); return }
+        if text == greeting { stopWake() } else { listenForStop(text) }
         playPart()
     }
     private func playPart() {
@@ -3203,6 +3554,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var lastTabChange = Date.distantPast
     var lastTab: IslandTab = .home
     var voice: ProVoice!
+    var overStop = false                // the mouse is on the Stop button in the closed notch
+    var justStopped = false
 
     func applicationDidFinishLaunching(_ n: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -3304,6 +3657,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     func track() {
         let p = NSEvent.mouseLocation
+        if justStopped {       // the mouse is still where the Stop button was: open the island only after it has moved away
+            if !model.expanded && islandRect().insetBy(dx: -30, dy: -8).contains(p) { return }
+            justStopped = false
+        }
+        if overStop && !model.talking { overStop = false; justStopped = true; panel.ignoresMouseEvents = true; return }
+        if !model.expanded && model.talking {
+            // the Stop button at the right end of the closed notch takes the click itself, the island stays closed
+            let f = panelFrame()
+            let stop = NSRect(x: f.midX + 230 - 92, y: f.maxY - kCollapsed.height - 2, width: 96, height: kCollapsed.height + 4)
+            overStop = false
+            if stop.contains(p) { panel.ignoresMouseEvents = false; overStop = true; return }
+        }
         let r = islandRect()
         let hot = model.expanded ? r.insetBy(dx: -24, dy: -24) : r.insetBy(dx: -6, dy: -4)
         let inside = hot.contains(p)

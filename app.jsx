@@ -56555,6 +56555,20 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
     setActiveChatId(session.id);
     setShowHistory(false);
   };
+  // The Mac island always talks in one saved chat ("Island"): it asks this page to open it by id, then waits for __sfProChatId.
+  useEffect(()=>{
+    window.__sfProChatId = (activeSession && !pendingSession) ? activeSession.id : "";
+    const go = async (e) => {
+      const id = e.detail; if(!id || window.__sfProChatId===id) return;
+      const here = loadProSessions(currentUser?.email).find(x=>x.id===id);
+      const server = (await fetchProSessionsFromServer(currentUser?.email))||[], there = server.find(x=>x.id===id);
+      // the previous "Island" chat was renamed on the server: don't write its old name back
+      saveProSessions(loadProSessions(currentUser?.email).map(x=>{ const y=server.find(z=>z.id===x.id); return y && x.title==="Island" && y.title!==x.title ? {...x,title:y.title} : x; }), currentUser?.email);
+      const s = (here && there) ? (new Date(there.updated_at||0)>new Date(here.updated_at||0) && (there.messages||[]).length>=(here.messages||[]).length ? there : here) : (there||here);
+      if(s) loadSession(s);
+    };
+    window.addEventListener("sf-pro-open", go); return ()=>window.removeEventListener("sf-pro-open", go);
+  });
 
   const deleteSession = (sessionId, e) => {
     e.stopPropagation();
