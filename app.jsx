@@ -48349,19 +48349,33 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
             // proportional count, real clock times.
             // AI agents are only for admins and account directors.
             if(!(currentUser?.role==="admin" || currentUser?.role==="account_director")) return null;
-            return AI_AGENT_DEFS.map(sara=>{
             let agentsCfg=appSettings?.ai_agents; if(typeof agentsCfg==="string"){try{agentsCfg=JSON.parse(agentsCfg);}catch(e){agentsCfg={};}}
-            const avatarUrl = (agentsCfg||{})[sara?.id]?.avatar_url || sfAgentDefaultPic(sara?.id);
+            const picOf = a => (agentsCfg||{})[a?.id]?.avatar_url || sfAgentDefaultPic(a?.id);
+            const runsOf = sara => (activityLogs||[]).filter(l=>(l.details||"").includes(`[agent:${sara?.id}]`))
+              .map(l=>{ let timing=parseAgentRunTiming(l.details); if(!timing){ const t=parseSqlUtc(l.performed_at||l.created_at); if(t&&!isNaN(t)) timing={start:t,end:new Date(t.getTime()+60000)}; } return {log:l, timing}; }) // server-side runs (Mai cron, reply bot, Pro, auto-publish) log no |start:|end: — use the log time
+              .filter(r=>r.timing && sfLocalDay(r.timing.start)===dateStr);
+            // All agents share one row; a click opens the row of each agent below it. Stacked unless this person opened it.
+            const agents = AI_AGENT_DEFS.filter(Boolean).map(a=>({a, runs:runsOf(a)})), allOpen = (collapsedRows||{}).agents_all===false, all = agents.flatMap(x=>x.runs.map(z=>({...z,color:x.a.color}))), failed = all.filter(z=>z.log.status==="error").length;
+            const stack = <div key="agents-all" className="sf-tl-agents" role="button" tabIndex={0} aria-expanded={allOpen} onClick={()=>setCollapsedRows({...(collapsedRows||{}), agents_all:allOpen})} onKeyDown={e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); setCollapsedRows({...(collapsedRows||{}), agents_all:allOpen}); } }} title={allOpen?"Click to stack the AI agents":"Click to see each AI agent"} style={{display:"flex",alignItems:"center",padding:"8px 16px",borderBottom:"1px solid var(--border)",gap:10,cursor:"pointer"}}>
+                <div style={{width:nameColW,flexShrink:0,position:"sticky",left:0,marginLeft:-16,paddingLeft:16,alignSelf:"stretch",zIndex:3,display:"flex",alignItems:"center",gap:8,background:"var(--surface)"}}>
+                  <span style={{fontSize:11,color:"var(--text3)",width:12,flexShrink:0}}>{allOpen?"▾":"▸"}</span>
+                  <div style={{display:"flex",flexShrink:0}}>{agents.slice(0,isMobile?1:2).map(({a},i)=><div key={a.id} style={{width:22,height:22,borderRadius:"50%",marginLeft:i?-8:0,background:a.color,overflow:"hidden",border:"2px solid var(--surface)",boxSizing:"content-box"}}>{picOf(a)&&<img src={picOf(a)} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>}</div>)}</div>
+                  <p style={{fontSize:12,fontWeight:700,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{agents.length} AI agents</p>
+                </div>
+                <div style={{position:"relative",flex:1,height:10,background:"var(--surface2)",borderRadius:5}}>
+                  {!allOpen&&all.map(({log,timing,color},ri)=>{ const sm=timing.start.getHours()*60+timing.start.getMinutes(), l=Math.min(98.8,Math.max(0,(sm-WORKING_START*60)/WORKING_MINS*100)); return <div key={log.id||ri} style={{position:"absolute",left:`${l}%`,width:"1.2%",top:1,bottom:1,borderRadius:4,background:log.status==="error"?"#ef4444":color}}/>; })}
+                </div>
+                <span style={{fontSize:11,color:"var(--text3)",fontWeight:700,flexShrink:0,minWidth:54,textAlign:"right"}}>{all.length} run{all.length!==1?"s":""}{failed>0&&<span style={{color:"#E11900"}}> · {failed} failed</span>}</span>
+              </div>;
+            if(!allOpen) return stack;
+            return [stack, ...agents.map(({a:sara, runs:saraRuns})=>{
+            const avatarUrl = picOf(sara);
             // Filter by the real run start time, not the naive performed_at
             // column (needs parseSqlUtc to be trustworthy at all). Compared
             // as a UTC calendar day to match dateStr's own convention above
             // (viewDate.toISOString()) — same day-boundary convention the
             // human rows on this page already use, so Sara's row doesn't
             // disagree with them near local midnight.
-            const saraRuns = (activityLogs||[]).filter(l=>(l.details||"").includes(`[agent:${sara?.id}]`))
-              .map(l=>{ let timing=parseAgentRunTiming(l.details); if(!timing){ const t=parseSqlUtc(l.performed_at||l.created_at); if(t&&!isNaN(t)) timing={start:t,end:new Date(t.getTime()+60000)}; } return {log:l, timing}; }) // server-side runs (Mai cron, reply bot, Pro, auto-publish) log no |start:|end: — use the log time
-              .filter(r=>r.timing && sfLocalDay(r.timing.start)===dateStr);
-            if(!sara) return null;
             const agentKey = `agent_${sara.id}`;
             // Idle agents (other than Sara) start stacked to a thin strip until expanded; an explicit choice always wins.
             const agentCollapsed = (collapsedRows||{})[agentKey] !== undefined ? !!(collapsedRows||{})[agentKey] : (saraRuns.length===0 && sara.id!=="content_creator");
@@ -48414,7 +48428,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
               </div>
               )
             );
-            });
+            })];
           })()}
           </div>
           </div>
