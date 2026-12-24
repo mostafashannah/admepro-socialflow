@@ -656,7 +656,47 @@ final class IslandModel: ObservableObject {
     }
 
     // MARK: Music (AppleScript; macOS asks once per player)
-    private func run(_ src: String) -> String? { var err: NSDictionary?; return NSAppleScript(source: src)?.executeAndReturnError(&err).stringValue }
+    private let scriptLock = NSLock()      // one script at a time: two together can hang
+    private func run(_ src: String) -> String? {
+        scriptLock.lock(); defer { scriptLock.unlock() }
+        var err: NSDictionary?
+        return NSAppleScript(source: src)?.executeAndReturnError(&err).stringValue
+    }
+    // While you talk to Pro the song goes down to a low volume, and back to its own volume when the conversation ends.
+    private let volumeQueue = DispatchQueue(label: "sf.island.volume")
+    private let loweredKey = "sf_island_lowered"      // player → its own volume; saved, so it is put back even if the app was closed meanwhile
+    private let players: [(String, String)] = [("Spotify", "com.spotify.client"), ("Music", "com.apple.Music")]
+    var musicLow = false
+    private static func lowVolume(_ v: Int) -> Int { max(4, v * 12 / 100) }
+    func lowerMusic(done: @escaping () -> Void) {
+        volumeQueue.async {
+            var saved: [String: Int] = UserDefaults.standard.dictionary(forKey: self.loweredKey) as? [String: Int] ?? [:]
+            for (app, bundle) in self.players where saved[app] == nil && self.isRunning(bundle) && self.isPlaying(app) {
+                guard let t = self.run("tell application \"\(app)\" to return (sound volume as text)"), let v = Int(t) else { continue }
+                let low: Int = IslandModel.lowVolume(v)
+                if v <= low { continue }
+                saved[app] = v
+                UserDefaults.standard.set(saved, forKey: self.loweredKey)
+                _ = self.run("tell application \"\(app)\" to set sound volume to \(low)")
+            }
+            let any: Bool = !saved.isEmpty
+            DispatchQueue.main.async { self.musicLow = any; if any { done() } }
+        }
+    }
+    func restoreMusic() {
+        musicLow = false
+        volumeQueue.async {
+            guard let saved = UserDefaults.standard.dictionary(forKey: self.loweredKey) as? [String: Int], !saved.isEmpty else { return }
+            UserDefaults.standard.removeObject(forKey: self.loweredKey)
+            for (app, bundle) in self.players where self.isRunning(bundle) {
+                guard let v = saved[app] else { continue }
+                let nowText: String = self.run("tell application \"\(app)\" to return (sound volume as text)") ?? ""
+                if let n = Int(nowText), abs(n - IslandModel.lowVolume(v)) > 3 { continue }      // you changed it yourself: keep that
+                let back: Int = app == "Spotify" ? min(100, v + 1) : v                            // Spotify always sets one less than asked
+                _ = self.run("tell application \"\(app)\" to set sound volume to \(back)")
+            }
+        }
+    }
     private func isRunning(_ bundle: String) -> Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty }
     func readMusic() {
         guard isOn(.music) else { return }
@@ -882,10 +922,28 @@ final class IslandModel: ObservableObject {
         case .louder, .quieter:
             heard(q)
             let up: Bool = order == .louder
-            DispatchQueue.global().async {
-                _ = self.run("set volume output volume ((output volume of (get volume settings)) \(up ? "+" : "-") 15)")
-            }
+            changeVolume(by: up ? 20 : -20, to: nil)
             finished(icon: up ? "speaker.wave.3.fill" : "speaker.wave.1.fill", text: up ? (ar ? "عليت الصوت" : "Volume up") : (ar ? "وطيت الصوت" : "Volume down"))
+        case .volume(let n):
+            heard(q)
+            changeVolume(by: 0, to: n)
+            finished(icon: "speaker.wave.2.fill", text: ar ? "الصوت \(n)" : "Volume \(n)")
+        case .restart:
+            heard(q); musicOrder("set player position to 0", icon: "backward.end.fill", text: ar ? "الأغنية من الأول" : "Song from the beginning")
+        case .whatSong:
+            heard(q); proBusy = true
+            let turn = proTurn
+            DispatchQueue.global().async {
+                let app: String? = self.players.first { self.isRunning($0.1) && self.isPlaying($0.0) }?.0
+                var song = ""
+                if let app = app { song = self.run("tell application \"\(app)\" to return (name of current track) & \" - \" & (artist of current track)") ?? "" }
+                let name: String = song
+                DispatchQueue.main.async {
+                    guard turn == self.proTurn else { return }
+                    if name.isEmpty { self.answer(ar ? "مفيش أغنية شغالة على Spotify أو Music." : "Nothing is playing in Spotify or Music."); return }
+                    self.answer(name)
+                }
+            }
         case .fileToTask(let which, let task, let current):
             heard(q); proBusy = true
             let turn = proTurn
@@ -910,8 +968,35 @@ final class IslandModel: ObservableObject {
         if talking { onCloseVoice?() }
         show(IslandAlert(icon: icon, text: text, tint: .green))
     }
+    /// The song's own volume; the Mac's volume when no song is playing, or the song is already at its loudest.
+    private func changeVolume(by step: Int, to exact: Int?) {
+        DispatchQueue.main.async {      // after the conversation has ended and the song has its own volume back
+            self.volumeQueue.async {
+                var song: (String, Int)?
+                for (app, bundle) in self.players where song == nil && self.isRunning(bundle) && self.isPlaying(app) {
+                    if let v = Int(self.run("tell application \"\(app)\" to return (sound volume as text)") ?? "") { song = (app, v) }
+                }
+                if let s = song, !(step > 0 && s.1 >= 98) {
+                    let want: Int = max(0, min(100, exact ?? (s.1 + step)))
+                    let ask: Int = s.0 == "Spotify" && want > 0 ? min(100, want + 1) : want
+                    _ = self.run("tell application \"\(s.0)\" to set sound volume to \(ask)")
+                    return
+                }
+                if let n = exact { _ = self.run("set volume output volume \(n)"); return }
+                let sign: String = step > 0 ? "+ 15" : "- 15"
+                _ = self.run("set volume output volume ((output volume of (get volume settings)) \(sign))")
+            }
+        }
+    }
     private func musicOrder(_ cmd: String, icon: String, text: String) {
-        musicCommand(cmd)
+        // the player that is really playing, also when the music widget is off
+        DispatchQueue.global().async {
+            let open: [String] = self.players.filter { self.isRunning($0.1) }.map { $0.0 }
+            let playing: [String] = open.filter { self.isPlaying($0) }
+            let targets: [String] = playing.isEmpty ? Array(open.prefix(cmd == "pause" ? 0 : 1)) : playing
+            for app in targets { _ = self.run("tell application \"\(app)\" to \(cmd)") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.readMusic() }
+        }
         finished(icon: icon, text: text)
     }
     /// "Play music": carries on in the player that is open, or opens one.
@@ -3088,6 +3173,7 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
     private var noise: Float = 0.004
     private var lastLoud = Date.distantPast
     private var spoke = false
+    private var peak: Float = 0             // your voice in this question; with a song in the background, much quieter than this = silence
     private var captureStart = Date()
     private var turn = 0                    // goes up with every step; late answers from an older step are ignored
     // wake word
@@ -3175,6 +3261,7 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
         }
         turn += 1
         stopTalking()
+        m?.restoreMusic()
         recording = []; spoke = false
         if ["listening", "thinking", "speaking"].contains(m?.voiceState ?? "") { m?.voiceState = "" }
         if running { startWake() } else { mode = .off; stopWake(); stopMic() }
@@ -3212,7 +3299,11 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
         let level: Float = (sum / Float(s.count)).squareRoot()
         // Learns how noisy the room is, so a fan or a quiet mic both work.
         noise = level < noise ? noise * 0.7 + level * 0.3 : min(noise * 1.005, 0.02)
-        let loud: Bool = level > max(0.006, noise * 3.5)
+        var loud: Bool = level > max(0.006, noise * 3.5)
+        if mode == .capture && m?.musicLow == true {
+            peak = max(peak * 0.998, level)
+            if level < peak * 0.3 { loud = false }
+        }
         if loud { lastLoud = Date() }
         if mode == .wake {
             preroll.append(contentsOf: s)
@@ -3226,7 +3317,8 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
         let length = Date().timeIntervalSince(captureStart)
         let quiet = Date().timeIntervalSince(lastLoud)
         // Same timing as voice mode in SocialFlow: 1.3 s of silence sends it, 25 s is the longest question.
-        if spoke && (quiet > 1.3 || length > 25) { sendRecording() }
+        let longest: Double = m?.musicLow == true ? 12 : 25      // a song may never leave silence
+        if spoke && (quiet > 1.3 || length > longest) { sendRecording() }
         else if !spoke && length > 10 { closeQuietly() }
     }
     /// Nobody said anything more: stop the conversation and let the island fold again.
@@ -3353,9 +3445,10 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
     }
     private func beginCapture(with first: [Float]) {
         mode = .capture
-        recording = first; spoke = false; captureStart = Date()
+        recording = first; spoke = false; captureStart = Date(); peak = 0
         m?.proInput = ""; m?.voiceState = "listening"
-        if !startMic() { mode = .off }
+        m?.lowerMusic { [weak self] in self?.peak = 0 }      // measured again without the loud song
+        if !startMic() { mode = .off; m?.restoreMusic() }
     }
     private func sendRecording() {
         let samples = recording
@@ -3423,6 +3516,7 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
         stopTalking()
         turn += 1
         mode = .talking; m?.voiceState = "speaking"
+        m?.lowerMusic { }
         parts = ProVoice.split(text); partIndex = 0; partVoice = voice; afterTalk = then
         if parts.isEmpty { finishTalking(); return }
         if text == greeting { stopWake() } else { listenForStop(text) }
@@ -3599,6 +3693,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.orderFrontRegardless()
 
         model.start()
+        model.restoreMusic()      // the app was closed in the middle of a conversation: give the song its volume back
         voice = ProVoice(model: model)
         voice.start()
         NotificationCenter.default.addObserver(forName: .islandVoiceChanged, object: nil, queue: .main) { [weak self] _ in

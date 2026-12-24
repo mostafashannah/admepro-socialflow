@@ -10,6 +10,9 @@ enum IslandOrder: Equatable {
     case play                    // just music, nothing particular
     case pause, next, previous
     case louder, quieter
+    case volume(Int)             // "volume 50", "الصوت ٥٠"
+    case restart                 // the same song from the beginning
+    case whatSong
     case search                  // a particular song or singer: Pro finds the words to search for
     case fileToTask(LatestFile, task: String, current: Bool)   // current = "this task"
 
@@ -19,14 +22,14 @@ enum IslandOrder: Equatable {
     static let wStop = "stop|stop it|stop talking|stop listening|stop now|enough|thats enough|that is enough|quiet|be quiet|shut up|bye|goodbye|thats all|thanks|thank you|وقف|وقفي|اقف|توقف|استوب|ستوب|اسكت|اسكتي|بس|خلاص|كفايه|خلصنا|سلام|مع السلامه|باي|اقفل|بطل|بطل كلام|متتكلمش|ماتتكلمش|مش عايز حاجه|شكرا|5alas|khalas|bas|eskot|oskot|uskut|wa2af|wa2ef|kefaya"
     static let wPolite = "pro|bro|برو|يا|ya|hey|hi|please|لو سمحت|من فضلك|كده|kda|keda|بقي|ba2a|ok|okay|طيب|tayeb"
     static let wNew = "new session|new chat|new conversation|fresh chat|fresh session|start over|سيشن جديد|سيشن جديده|شات جديد|شات جديده|محادثه جديده|جلسه جديده|كلام جديد|نيو سيشن|نيو شات|session gdeeda|session gdeda|session gedida|session gdida|chat gdeed|chat gded|chat gedid"
-    static let wMusic = "music|musics|song|songs|spotify|mazeka|mazika|mazzika|mazikka|mzeka|mazeeka|aghany|aghani|a8any|a8ani|oghnya|مزيكا|المزيكا|مزيكه|المزيكه|مزيكتي|موسيقي|الموسيقي|موسيقا|الموسيقا|ميوزك|الميوزك|ميوزيك|الميوزيك|اغاني|الاغاني|اغنيه|الاغنيه|اغنيتي|سبوتيفاي"
+    static let wMusic = "music|musics|song|songs|spotify|mazeka|mazika|mazzika|mazikka|mzeka|mazeeka|aghany|aghani|a8any|a8ani|oghnya|oghneya|oghniya|o3naya|o3nya|o3neya|o3niya|o8nya|o8neya|oghnia|a3any|a3ani|elo3naya|elmazeka|elmazika|مزيكا|المزيكا|مزيكه|المزيكه|مزيكتي|موسيقي|الموسيقي|موسيقا|الموسيقا|ميوزك|الميوزك|ميوزيك|الميوزيك|اغاني|الاغاني|اغنيه|الاغنيه|اغنيتي|سبوتيفاي"
     static let wPlay = "play|start|resume|put on|turn on|شغل|شغلي|شغللي|شغلنا|شغلها|شغلهالي|اشغل|اشغلي|تشغل|تشغلي|تشغللي|تشغلنا|نسمع|اسمع|سمعني|سمعنا|سمعيني|حط|حطلي|افتح|افتحلي|كمل|عايز|عايزه|عاوز|sh?a?(?:3|8|gh)+h?a?l+(?:y|i|ly|li|na|ha)?|sm3ny|sama3ny|eftah|efta7|3ayez|3ayz"
-    static let wPause = "stop|pause|turn off|mute|وقف|وقفي|وقفلي|اقفل|اقفلي|قفل|سكت|طفي|اطفي|بوز|استوب|ستوب|wa2af|wa2ef|wa2afly|e2fel|a2fel|2fel"
-    static let wNext = "next|skip|change|التاليه|التالي|الجايه|اللي بعدها|الي بعدها|اللي بعده|بعدها|غير|غيرها|غيري|عدي|نكست|elly ba3daha|elli ba3daha|ghayar|8ayar|ghayarha|8ayarha"
+    static let wPause = "stop|pause|turn off|mute|وقف|وقفي|وقفلي|اقفل|اقفلي|قفل|سكت|طفي|اطفي|بوز|استوب|ستوب|افل|افلي|ايفل|اقفلها|وقفها|wa2af|wa2ef|wa2afly|wa2afy|e2fel|e2fl|e2fly|a2fel|a2fl|2fel|2fl|ekfel|e2felly"
+    static let wNext = "next|skip|change|3ady|3addy|3adi|3addi|3adeha|3adiha|fawet|fawetha|عديها|فوت|فوتها|التاليه|التالي|الجايه|اللي بعدها|الي بعدها|اللي بعده|بعدها|غير|غيرها|غيري|عدي|نكست|elly ba3daha|elli ba3daha|ghayar|8ayar|ghayarha|8ayarha"
     static let wPrev = "previous|back|last one|السابقه|اللي قبلها|الي قبلها|اللي قبله|قبلها|رجع|رجعها|elly 2ablaha|elli 2ablaha"
-    static let wUp = "louder|raise|turn up|increase|علي|عليلي|عالي|ارفع|زود|3aly|3ally|erfa3"
-    static let wDown = "quieter|lower|turn down|decrease|وطي|وطيلي|واطي|قلل|هدي|watty|waty"
-    static let wSound = "volume|sound|الصوت|صوت|الفوليوم|sot|el sot"
+    static let wUp = "louder|raise|turn up|increase|علي|عليلي|عالي|ارفع|زود|عليه|عليها|زوده|زودي|3aly|3ali|3ally|3alli|3alely|3alih|3aliha|zawed|zawwed|erfa3"
+    static let wDown = "quieter|lower|turn down|decrease|وطي|وطيلي|واطي|قلل|قللي|قلله|وطيه|وطيها|هديه|watty|watti|waty|wati|watih|watiha|2alel|2alele|2alely|2alelo|2alil|2allel|2allil|allel|hady|hadi"
+    static let wSound = "volume|sound|الصوت|صوت|فوليوم|الفوليوم|sot|soot|sout|sowt|elsot|elsoot|elsout"
     // Work words: with these it is about a task, never about playing music
     static let wWork = "task|tasks|timer|client|clients|brief|caption|post|posts|reel|reels|video|videos|design|designs|project|meeting|تاسك|التاسك|تاسكات|التاسكات|مهمه|المهمه|تايمر|التايمر|العداد|كلاينت|الكلاينت|عميل|العميل|بريف|البريف|كابشن|الكابشن|بوست|البوست|ريل|الريل|ريلز|فيديو|الفيديو|ديزاين|الديزاين|تصميم|التصميم|مشروع|ميتنج|اجتماع"
     static let wAsk = "what|how|when|why|who|which|ايه|كام|فين|امتي|ليه|ازاي|مين|النهارده|بكره|امبارح|متاخر|كتير|خلص|لسه|فاضل|واقف|حلو|كويس|جامد|ممتاز|تحفه|eh|kam|enaharda|elnaharda|bokra"
@@ -100,17 +103,32 @@ enum IslandOrder: Equatable {
     }
 
     private static func musicOrder(_ full: String) -> IslandOrder? {
+        // "اقفل المزيكا" counts even inside a long text: with a song playing, its words can be written down too
+        let off = "(?<!\\S)(?:" + same(wPause) + ") (?:(?:the|el|this|ال|دي) )?(?:" + same(wMusic) + ")(?!\\S)"
+        if wordCount(full) <= 60 && !has(full, wWork) && full.range(of: off, options: .regularExpression) != nil { return .pause }
         let t = drop(full, "pro|bro|برو|يا|ya|please|لو سمحت|ممكن|can you|could you|momken|kda|كده")
         if t.isEmpty || wordCount(t) > 12 || has(t, wWork) { return nil }
         let music: Bool = has(t, wMusic)
         if has(t, wSound) || music {
+            // "الصوت 50", "volume 30"
+            if has(t, wSound), wordCount(t) <= 7, let r = t.range(of: "(?<!\\S)[0-9٠-٩]{1,3}(?!\\S)", options: .regularExpression) {
+                let digits: String = String(t[r].compactMap { $0.wholeNumberValue }.map { String($0) }.joined())
+                if let n = Int(digits), n <= 100 { return .volume(n) }
+            }
             if wordCount(t) <= 5 && has(t, wUp) && !has(t, wPlay) { return .louder }
             if wordCount(t) <= 5 && has(t, wDown) { return .quieter }
         }
+        if music && wordCount(t) <= 7 && has(t, "ايه|مين|اسم|اسمها|what|whats|which|who|name|eh|meen|esm|esmaha") && !has(t, wPlay) { return .whatSong }
+        if wordCount(t) <= 7 && has(t, "replay|restart|عيد|عيدها|اعد|3eed|3eedha|3edha|من الاول|mn el awel|men el awel|from the beginning|from the start") && (music || wordCount(t) <= 3) { return .restart }
+        if only(t, "play it from the beginning|play it again|شغلها من الاول|شغلها تاني") { return .restart }
+        if wordCount(t) <= 4 && has(t, wSound) && has(t, wPause) { return .volume(0) }
+        if only(t, "عليه|عليها|زوده|3alih|3aliha|louder") { return .louder }
+        if only(t, "وطيه|وطيها|هديه|watih|watiha|quieter") { return .quieter }
         if music && has(t, wPause) { return .pause }
+        if only(t, "pause|pause it|turn it off|اقفلها|وقفها|سكتها|طفيها|e2felha|e2flha|wa2afha") { return .pause }
         if music && wordCount(t) <= 6 && has(t, wNext) { return .next }
         if music && wordCount(t) <= 6 && has(t, wPrev) { return .previous }
-        if only(t, "next|skip|next one|skip it|اللي بعدها|غيرها|elly ba3daha") { return .next }
+        if only(t, "next|skip|next one|skip it|عديها|فوتها|3adeha|3adiha|fawetha|اللي بعدها|غيرها|elly ba3daha") { return .next }
         if only(t, "اللي قبلها|previous one|elly 2ablaha") { return .previous }
         if has(t, wAsk) { return nil }
         let start = "^(?:و)?(?:" + same(wPlay) + ")(?!\\S)"

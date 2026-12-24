@@ -7,7 +7,7 @@ A Dynamic-Island style panel in the MacBook notch. It has tabs for Home, Tasks, 
 Say "Hi Pro" or press ⌥⌘P. The island always uses one saved chat called **Island**; say "start new session" / "ابدأ محادثة جديدة" for a new one.
 
 - Stop: the red **Stop** button in the notch, or say "stop" (while Pro is listening also "خلاص", "بس", "وقف", "اسكت").
-- Music: "شغل مزيكا", "play music", "play Amr Diab", "next song", "وقف المزيكا", "وطي الصوت".
+- Music: "شغل مزيكا", "play music", "play Amr Diab", "3ady el o3'naya", "next song", "اقفل المزيكا", "عيد الأغنية", "3aly el soot", "2alel el soot", "الصوت 50", "ايه الأغنية دي". A song goes quiet while you talk to Pro and gets its volume back after.
 - Files: "خد آخر حاجة في الـ recent حطها على تاسك …", "put the last screenshot on task …". Pro shows the file and the task and uploads only after a yes.
 
 The words it knows are in `Sources/SocialFlowIsland/Orders.swift`.
