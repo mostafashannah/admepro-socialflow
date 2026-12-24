@@ -48816,12 +48816,29 @@ function PrizesStore({member, cfg, data}) {
     </div>
   );
 }
+// A money prize goes to payroll the same way as a Bonus added by hand: a career event + a salary line in Finance, owed (Outstanding) until it is transferred.
+// The request id is written on both, so doing it again never adds it twice.
+async function payPrize(r) {
+  const m = (pointsBridge.team||[]).find(t=>t.email===r.email), amount = Number(r.value)||0, tag = `prize ${r.id}`, title = `Points prize: ${r.prize}`;
+  if (!m) throw new Error("this member was not found"); if (!(amount>0)) throw new Error("the prize has no amount");
+  const [ex, ev] = await Promise.all([qe("Expense",{team_member_id:m.id},"-date",500), qe("TeamMemberEvent",{team_member_id:m.id},"-effective_date",200)]);
+  if (!ex?.ok || !ev?.ok) throw new Error("could not reach the server");
+  const day = new Date().toLocaleDateString("en-CA",{timeZone:"Africa/Cairo"}), made = async (entity, row) => { const e=(await ce(entity,[row]))?.entities?.[0]; if (!e?.id || e._saveError) throw new Error("it could not be saved"); return e; };
+  if (!(ex.entities||[]).some(e=>String(e.description||"").includes(`(${tag})`))) await made("Expense", {type:"out", category:"salaries", description:`Bonus — ${title} (${tag})`, amount, currency:"EGP", date:day, method:"Outstanding", team_member_id:m.id, salary_month:null,
+    outstanding_kind:"team_member", outstanding_status:"outstanding", outstanding_total_payable:amount, outstanding_principal_amount:amount});
+  if (!(ev.entities||[]).some(e=>String(e.notes||"").includes(`(${tag})`))) await made("TeamMemberEvent", {team_member_id:m.id, team_member_name:m.name, event_type:"bonus", title, previous_value:"", new_value:"", amount, effective_date:day, notes:`${r.cost} points, asked on ${r.date} (${tag})`, recorded_by:pointsBridge.currentUser?.name||pointsBridge.currentUser?.email||""});
+}
 function RedemptionRequests({cfg}) {
+  const busy = useRef(false), [working, setWorking] = useState("");
+  const once = (id, fn) => async () => { if (busy.current) return; busy.current = true; setWorking(id); try { await fn(); } finally { busy.current = false; setWorking(""); } };
+  const toPayroll = async r => { try { await payPrize(r); return true; } catch(e) { window.alert(`The money was not added to payroll: ${e.message}. Please try again.`); return false; } };
+  const addToPayroll = async r => { if (!window.confirm(`Add ${prizeValueText(r)} for ${r.name} to payroll? Only do this if it was not paid or added by hand already.`)) return; if (await toPayroll(r)) await savePointsPatch(raw => ({...raw, redemptions:(raw.redemptions||[]).map(x=>x.id===r.id?{...x,payroll_at:new Date().toISOString().slice(0,10)}:x)})); };
   const pend = (cfg.redemptions||[]).filter(r=>r.status==="pending");
   const done = (cfg.redemptions||[]).filter(r=>r.status!=="pending").slice(-8).reverse();
   const decide = async (id, status) => {
-    const req = (cfg.redemptions||[]).find(x=>x.id===id);
-    await savePointsPatch(raw => ({...raw, redemptions:(raw.redemptions||[]).map(r=>r.id===id?{...r,status,decided_by:pointsBridge.currentUser?.email,decided_at:new Date().toISOString().slice(0,10)}:r)}));
+    const req = (cfg.redemptions||[]).find(x=>x.id===id), money = status==="approved" && req?.type==="money";
+    if (money && !(await toPayroll(req))) return;   // not on payroll = not approved; pressing again is safe
+    await savePointsPatch(raw => ({...raw, redemptions:(raw.redemptions||[]).map(r=>r.id===id?{...r,status,...(money?{payroll_at:new Date().toISOString().slice(0,10)}:{}),decided_by:pointsBridge.currentUser?.email,decided_at:new Date().toISOString().slice(0,10)}:r)}));
     // Approving a time-off prize adds it straight to the person's leave credit (only the first time it is approved).
     if (status === "approved" && req && req.status === "pending" && req.type !== "money" && pointsBridge.grantTimeOff) {
       try { await pointsBridge.grantTimeOff(req); } catch(e) { console.error("[points] could not add the time off to leave credit", e); try{ window.alert("The prize was approved, but adding the time off to the leave credit failed. Please add it manually in the member's leave settings."); }catch(_){} }
@@ -48834,13 +48851,14 @@ function RedemptionRequests({cfg}) {
       {pend.map(r=>(
         <div key={r.id} style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",padding:"8px 10px",borderRadius:8,background:"var(--surface2)"}}>
           <span style={{flex:1,minWidth:180,fontSize:13}}><b>{r.name}</b> — {r.prize} ({prizeValueText(r)}) · {r.cost} pts · {r.date}{(()=>{ const b=pointsAtRequest(r,cfg,pointsData()); return b&&<span className="sf-pt-req" style={{display:"block",fontSize:12,marginTop:3,color:"var(--text2)"}}>Had {b.had} pts when they asked{b.had<r.cost?<b style={{color:"#ef4444"}}> (not enough)</b>:""} · {b.left<0?<b style={{color:"#ef4444"}}>{b.left} pts left now</b>:`${b.left} pts left now`}, after this prize</span>; })()}</span>
-          <button onClick={()=>decide(r.id,"approved")} style={{padding:"6px 12px",borderRadius:8,fontSize:12,fontWeight:800,border:"none",background:"#10b981",color:"#fff",cursor:"pointer"}}>Approve</button>
-          <button onClick={()=>decide(r.id,"rejected")} style={{padding:"6px 12px",borderRadius:8,fontSize:12,fontWeight:800,border:"1px solid #ef444455",background:"#ef444411",color:"#ef4444",cursor:"pointer"}}>Reject</button>
+          <button disabled={!!working} onClick={once(r.id,()=>decide(r.id,"approved"))} style={{padding:"6px 12px",borderRadius:8,fontSize:12,fontWeight:800,border:"none",background:"#10b981",color:"#fff",cursor:"pointer"}}>Approve</button>
+          <button disabled={!!working} onClick={once(r.id,()=>decide(r.id,"rejected"))} style={{padding:"6px 12px",borderRadius:8,fontSize:12,fontWeight:800,border:"1px solid #ef444455",background:"#ef444411",color:"#ef4444",cursor:"pointer"}}>Reject</button>
         </div>
       ))}
-      {pend.length>0&&<p style={{fontSize:11,color:"var(--text3)"}}>The points are taken when the person asks; Reject gives them back. Approving time off adds it to their leave by itself, so don't add it again. Money must be added to payroll by you.</p>}
+      {pend.length>0&&<p style={{fontSize:11,color:"var(--text3)"}}>The points are taken when the person asks; Reject gives them back. Approving adds the prize by itself: time off to their leave, money to payroll as a bonus you still owe (Finance → Outstanding). Don't add it again by hand.</p>}
       {done.map(r=>(
-        <div key={r.id} style={{fontSize:12,color:"var(--text3)"}}>{r.date} · {r.name} — {r.prize} · <span style={{color:r.status==="approved"?"#10b981":"#ef4444",fontWeight:700}}>{r.status}</span></div>
+        <div key={r.id} style={{fontSize:12,color:"var(--text3)",display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><span>{r.date} · {r.name} — {r.prize} · <span style={{color:r.status==="approved"?"#10b981":"#ef4444",fontWeight:700}}>{r.status}</span>{r.payroll_at?` · on payroll since ${r.payroll_at}`:""}</span>
+          {r.status==="approved"&&r.type==="money"&&!r.payroll_at&&<button disabled={!!working} onClick={once(r.id,()=>addToPayroll(r))} style={{padding:"6px 12px",borderRadius:8,fontSize:12,fontWeight:700,border:"1px solid var(--border2)",background:"var(--surface2)",color:"var(--text)",cursor:"pointer"}}>{working===r.id?"Adding…":"Add to payroll"}</button>}</div>
       ))}
     </div>
   );
