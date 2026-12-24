@@ -144,7 +144,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     // Pro chats — the same saved conversations as Pro in SocialFlow (your own only)
     $txt = function ($c) { if (is_string($c)) return $c; if (is_array($c)) { $o = ''; foreach ($c as $p) if (is_array($p) && ($p['type'] ?? '') === 'text') $o .= ($p['text'] ?? ''); return $o; } return ''; };
     if ($act === 'pro_chats') {
-        $st = $pdo->prepare("SELECT id, title, updated_at, messages FROM pro_chat_sessions WHERE user_email = ? ORDER BY updated_at DESC LIMIT 15"); $st->execute([$email]); $out = [];
+        $mac = !empty($in['island']);      // only the chats made in the Mac island
+        $st = $pdo->prepare("SELECT id, title, updated_at, messages FROM pro_chat_sessions WHERE user_email = ?" . ($mac ? " AND (title = 'Island' OR title LIKE 'Island until %' OR CAST(messages AS CHAR) LIKE '%mac_island%')" : '') . " ORDER BY updated_at DESC LIMIT " . ($mac ? 100 : 15)); $st->execute([$email]); $out = [];
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
             $msgs = json_decode((string)$r['messages'], true) ?: []; $last = '';
             for ($i = count($msgs) - 1; $i >= 0 && $last === ''; $i--) $last = trim($txt($msgs[$i]['content'] ?? ''));

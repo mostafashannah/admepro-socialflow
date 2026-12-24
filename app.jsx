@@ -53862,6 +53862,9 @@ Rules:
   );
 }
 
+// Chats made in the Mac island app: every message written there carries via:"mac_island" (the island runs this site hidden with ?island_engine=1).
+const SF_IN_ISLAND = (()=>{ try{ return new URLSearchParams(window.location.search).get("island_engine")==="1"; }catch(e){ return false; } })();
+const isIslandChat = (s) => /^Island( until .*)?$/.test(s?.title||"") || (s?.messages||[]).some(m=>m.via==="mac_island");
 // Scoped per-user (by email) so switching who's logged in on the same
 // browser — including an admin using "Access Account" to view as someone
 // else — never shows one person's Pro chat history to another.
@@ -56284,7 +56287,7 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
       const raw = typeof updater==="function" ? updater(pendingSession.messages||[]) : updater;
       const curId = pendingSession.id;
       const newMsgs = (raw||[]).map(m=>({
-        ...m,
+        ...m, ...(SF_IN_ISLAND && m.role==="user" && !m.chat_id ? {via:"mac_island"} : {}),
         chat_id: m.chat_id || curId,
         sender: m.sender || (m.role==="user" ? (currentUser?.email||"user") : "pro"),
         created_at: m.created_at || new Date().toISOString(),
@@ -56307,7 +56310,7 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
         if(s.id!==curId) return s;
         const raw = typeof updater==="function" ? updater(s.messages||[]) : updater;
         const newMsgs = (raw||[]).map(m=>({
-          ...m,
+          ...m, ...(SF_IN_ISLAND && m.role==="user" && !m.chat_id ? {via:"mac_island"} : {}),
           chat_id: m.chat_id || curId,
           sender: m.sender || (m.role==="user" ? (currentUser?.email||"user") : "pro"),
           created_at: m.created_at || new Date().toISOString(),
@@ -56427,6 +56430,7 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
         onShare={isSharedCopy(x)?null:m=>shareSession(x,m)} onUnshare={email=>unshareSession(x,email)} sharedWith={x.shared_with}
         team={(data?.team||[]).filter(m=>m.email!==currentUser?.email)}/>
     </span>);
+  const [nbMacOnly,setNbMacOnly] = useState(false);
   const nbListChats = (()=>{ const m=new Map(); (nbServerChats||[]).forEach(x=>m.set(x.id,x)); (chatSessions||[]).forEach(x=>{ if(!m.has(x.id)) m.set(x.id,x); }); return [...m.values()].filter(x=>(x.messages||[]).some(mm=>mm.role==="user"&&String(mm.content||"").trim())); })();
   useEffect(()=>{ const f=()=>{ setNbList(true); }; window.addEventListener("sf-pro-list",f); return ()=>window.removeEventListener("sf-pro-list",f); },[]);
   const [longPasteCandidate, setLongPasteCandidate] = useState("");
@@ -57875,15 +57879,20 @@ RULES:
             <button onClick={()=>{ startNewChat(); setNbList(false); }} style={{height:40,padding:"0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14}}>+ New chat</button>
           </div>
           <div style={{padding:"28px 32px"}}>
-          <h1 style={{fontSize:30,fontWeight:700,letterSpacing:"-0.02em",marginBottom:18}}>All chats <span style={{color:"#A6A6A6",fontWeight:500,fontSize:20}}>{nbListChats.length}</span></h1>
+          <h1 style={{fontSize:30,fontWeight:700,letterSpacing:"-0.02em",marginBottom:18}}>{nbMacOnly?"Mac island chats":"All chats"} <span style={{color:"#A6A6A6",fontWeight:500,fontSize:20}}>{nbMacOnly?nbListChats.filter(isIslandChat).length:nbListChats.length}</span></h1>
+          <div style={{display:"flex",gap:8,marginBottom:16}}>
+            {[[false,"All"],[true,"Mac island"]].map(([v,l])=><button key={l} aria-pressed={nbMacOnly===v} onClick={()=>setNbMacOnly(v)} style={{height:36,padding:"0 14px",borderRadius:8,background:nbMacOnly===v?"#000":"#F3F3F3",color:nbMacOnly===v?"#fff":"#000",fontWeight:600,fontSize:13}}>{l}</button>)}
+          </div>
+          {nbMacOnly&&nbListChats.length>0&&!nbListChats.some(isIslandChat)&&<p style={{color:"#757575",padding:"40px 0",textAlign:"center"}}>No chats from the Mac island yet.</p>}
           {nbListChats.length===0 ? (nbChatsState==="loading"||nbChatsState==="idle" ? <p style={{color:"#757575",padding:"40px 0",textAlign:"center"}}>Loading your chats…</p>
             : nbChatsState==="error" ? <div style={{textAlign:"center",padding:"40px 0"}}><p style={{color:"#545454"}}>Couldn't load your chats from the server.</p><button onClick={()=>setNbRetry(x=>x+1)} style={{marginTop:12,height:40,padding:"0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600}}>Try again</button></div>
             : <p style={{color:"#757575",padding:"40px 0",textAlign:"center"}}>No chats yet. Start a new one.</p>) :
             <div style={{border:"1px solid #EEEEEE",borderRadius:12,overflow:"hidden"}}>
-              {[...nbListChats].sort((a,b)=>new Date(b.updated_at||b.created_at||0)-new Date(a.updated_at||a.created_at||0)).map((x,i)=>(
+              {nbListChats.filter(x=>!nbMacOnly||isIslandChat(x)).sort((a,b)=>new Date(b.updated_at||b.created_at||0)-new Date(a.updated_at||a.created_at||0)).map((x,i)=>(
                 <div key={x.id} onClick={()=>{ loadSession(x); setNbList(false); }} style={{display:"flex",alignItems:"center",gap:12,padding:"14px 18px",borderTop:i?"1px solid #F3F3F3":"none",cursor:"pointer"}}
                   onMouseEnter={e=>e.currentTarget.style.background="#F6F6F6"} onMouseLeave={e=>e.currentTarget.style.background=""}>
                   <div style={{flex:1,minWidth:0}}><p style={{fontWeight:600,fontSize:14,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{cleanSessionTitle(x.title)}</p></div>
+                  {isIslandChat(x)&&<span style={{background:"#F3F3F3",color:"#545454",borderRadius:6,padding:"3px 8px",fontSize:11.5,fontWeight:600,flexShrink:0}}>Mac island</span>}
                   <span style={{color:"#757575",fontSize:13,flexShrink:0}}>{new Date(x.updated_at||x.created_at||Date.now()).toLocaleDateString("en-US",{month:"short",day:"numeric"})}</span>
                   {nbChatMenu(x)}
                 </div>))}

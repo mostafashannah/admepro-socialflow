@@ -1422,10 +1422,13 @@ final class IslandModel: ObservableObject {
 
     // Recent Pro chats (the same saved conversations as Pro in SocialFlow)
     @Published var proChats: [[String: String]] = []
+    @Published var islandChatsOnly = true { didSet { loadChats() } }     // the list shows chats made in this app, or all your Pro chats
     @Published var proChatId: String?
     @Published var proMessages: [[String: String]] = []
     func loadChats() {
-        actionJSON(["action": "pro_chats"]) { [weak self] _, j in
+        let mine: Bool = islandChatsOnly
+        actionJSON(["action": "pro_chats", "island": mine]) { [weak self] ok, j in
+            guard ok, self?.islandChatsOnly == mine else { return }
             self?.proChats = ((j["chats"] as? [[String: Any]]) ?? []).map { ["id": $0["id"] as? String ?? "", "title": $0["title"] as? String ?? "", "updated": $0["updated"] as? String ?? "", "preview": $0["preview"] as? String ?? ""] }
         }
     }
@@ -2916,6 +2919,13 @@ struct IslandView: View {
         }
     }
 
+    func chatFilter(_ name: String, on: Bool, _ pick: @escaping () -> Void) -> some View {
+        Button(action: pick) {
+            Text(name).font(.system(size: 10, weight: .bold)).foregroundColor(.white.opacity(on ? 1 : 0.5))
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(Capsule().fill(Color.white.opacity(on ? 0.16 : 0.05)))
+        }.buttonStyle(.plain)
+    }
     /// Pro stops talking and listening. Shown whenever a conversation is on.
     var stopButton: some View {
         Button { m.stopPro() } label: {
@@ -2966,9 +2976,14 @@ struct IslandView: View {
                     Label("New chat", systemImage: "square.and.pencil").font(.system(size: 11, weight: .bold)).frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 10).padding(.vertical, 7).background(RoundedRectangle(cornerRadius: 10).fill(WidgetKind.pro.color.opacity(0.8)))
                 }.buttonStyle(.plain)
-                Text("RECENT CHATS").font(.system(size: 9, weight: .heavy)).foregroundColor(.white.opacity(0.45)).padding(.top, 2)
+                HStack(spacing: 6) {
+                    chatFilter("Island chats", on: m.islandChatsOnly) { m.islandChatsOnly = true }
+                    chatFilter("All chats", on: !m.islandChatsOnly) { m.islandChatsOnly = false }
+                }.padding(.top, 2)
                 if m.proChats.isEmpty { Text("No chats yet").font(.system(size: 10)).foregroundColor(.white.opacity(0.45)) }
-                ForEach(Array(m.proChats.prefix(8).enumerated()), id: \.offset) { _, c in
+                ScrollView {
+                  VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(m.proChats.enumerated()), id: \.offset) { _, c in
                     Button { m.openChat(c["id"] ?? "") } label: {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(c["title"] ?? "").font(.system(size: 11, weight: .semibold)).lineLimit(1)
@@ -2977,7 +2992,10 @@ struct IslandView: View {
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 5)
                         .background(RoundedRectangle(cornerRadius: 8).fill(m.proChatId == c["id"] ? Color.white.opacity(0.14) : Color.clear))
                     }.buttonStyle(.plain)
+                    }
+                  }
                 }
+                .frame(height: 220)   // fixed height: a scroll view inside the self-sizing island needs one
             }
             .frame(width: 230)
             // conversation
