@@ -583,7 +583,7 @@ function amIsLate(p, now=new Date()) {
   const raw=pointsBridge.appSettings?.attendance_rules, r=(typeof raw==="string"?parseMaybeJson(raw,{}):raw)||{}, wk=(r.weekendDays||[5,6]).map(Number), hol=new Set((r.holidays||[]).map(h=>typeof h==="string"?h:h?.date));
   const off=x=>wk.includes(x.getDay())||hol.has(sfLocalDay(x)), lim=new Date(d);
   if(off(lim)){ do{ lim.setDate(lim.getDate()+1); }while(off(lim)); lim.setHours(0,0,0,0); }
-  do{ lim.setDate(lim.getDate()+1); }while(off(lim));
+  for(let i=0;i<Math.max(1,SF_TL.review_days);i++) do{ lim.setDate(lim.getDate()+1); }while(off(lim));
   return now>lim;
 }
 const countOverdueTasks = (member, posts) => overdueTasksOf(member, posts).length;
@@ -655,7 +655,11 @@ const POST_TYPE_DURATIONS = {
 let WORKING_START = 11; // 11am — Settings → Working hours (timeline day)
 let WORKING_END = 23; // 11pm (view); task work and the delay counter stop at 9 PM
 let OFFICE_START_MIN = 10*60, OFFICE_END_MIN = 19*60;   // paid office day (task speed, auto timers)
-const WORKING_MINS = (WORKING_END - WORKING_START) * 60; // 540 mins
+let WORKING_MINS = (WORKING_END - WORKING_START) * 60;
+// Timeline settings (app_settings.feature_flags.timeline_rules), edited from the button on the timeline page. The server jobs read the same values: sf_timeline_rules() in work-settings-lib.php.
+const SF_TL_DEFAULT = {delay_from:11, delay_to:21, auto_timer:true, remind_lead:60, remind_am:120, review_days:1, ask_stars:true, ask_why:true, fix_mins:30, move_ask:true, hold_blocks:false};
+let SF_TL = {...SF_TL_DEFAULT};
+const sfReviewDays = () => SF_TL.review_days===1?"one working day":`${SF_TL.review_days} working days`;
 
 // ── Smart Schedule Engine ──────────────────────────────────────
 const DEFAULT_PRIORITY_MULT = {urgent:1.5, high:1.2, medium:1.0, low:0.8};
@@ -762,7 +766,7 @@ function sfWorkedMins(postId, email, date, fallback){
   const m=Math.round((window.__sfData?.timeEntries||window.__sfTE||[]).filter(t=>t&&t.post_id===postId&&t.user_email===email&&t.started_at&&sfLocalDay(parseSqlUtc(t.started_at))===date).reduce((a,t)=>a+(Number(t.total_seconds)||0),0)/60);
   return Math.max(15, m>0?m:fallback);
 }
-// ── TIMELINE RULES (the "Timeline rules" button on the page shows them in plain words: TIMELINE_RULES) ──
+// ── TIMELINE RULES (the "Timeline settings" button on the page shows them in plain words: sfTimelineRuleList) ──
 // One source for everybody: the lane, booking, drag, hold, send-back and auto-timer-cron.php follow the same rules.
 //  1. due_time is the END of a task; the block is [due - estimate, due].
 //  2. One lane per person, blocks never overlap (sfLaneLayout). An open block is never shortened to hide that it doesn't fit.
@@ -782,7 +786,7 @@ function sfGap(busy, dur, from, to){
 function sfLane(posts, member, date, overrides){
   const off=sfMemberOff(member, date), lw=off?sfLeaveWindow(member, date):null;   // hourly personal leave: only the leave hours are closed
   const list=generateDailySchedule(posts||[], member.email, date, member.role, true)
-    .filter(sl=>!sl.waiting)   // on hold: an icon under the name (ApproveBadge), not a block
+    .filter(sl=>!sl.waiting || SF_TL.hold_blocks)   // on hold: an icon under the name (ApproveBadge); a block too only if the setting says so
     .filter(sl=>!off || sl.completed_today || sl.snapshot || (lw && !(sl.start_mins<lw[1] && sl.end_mins>lw[0])))   // day off: no open/late tasks on the lane (only work actually done that day)
     .map(sl=>{ const ov=(overrides||[]).find(o=>o.post_id===sl.post_id && o.user_email===member.email && o.date===date); return ov?{...sl, start_mins:ov.start_mins, end_mins:ov.start_mins+sl.end_mins-sl.start_mins}:sl; });
   return {list, ...sfLaneLayout(list, posts, date)};
@@ -791,7 +795,7 @@ function sfLane(posts, member, date, overrides){
 function sfBusy(posts, team, email, date){
   const today=sfLocalDay(); if(!email || !date || date<today) return [];
   const now=date===today?sfDayMins(new Date()):-1, m=(team||[]).find(x=>x.email===email)||{email};
-  try{ return sfLane(posts, m, date, window.__sfData?.scheduleOverrides).slots.filter(x=>!x.ghost && !x.early && x.end_mins>now); }catch(e){ console.error("[timeline] busy", e); return []; }
+  try{ return sfLane(posts, m, date, window.__sfData?.scheduleOverrides).slots.filter(x=>!x.ghost && !x.early && !x.waiting && x.end_mins>now); }catch(e){ console.error("[timeline] busy", e); return []; }
 }
 function sfFreeStart(posts, team, email, date, dur, excludeId){
   const busy=sfBusy((posts||[]).filter(p=>p.id!==excludeId), team, email, date).map(x=>[x.start_mins,x.end_mins]);
@@ -890,7 +894,7 @@ function sfPushPlan(who, postId, dur){
   return {start:at, due:at+dur, after:cur?P(cur.post_id).title:"", moves};
 }
 // Account managers who must agree before these tasks move. Admins and account directors decide for everyone.
-function sfPushAsk(plan, user, agreed={}){ if(["admin","account_director"].includes(user?.role)) return []; return [...new Set((plan?.moves||[]).map(m=>m.am).filter(e=>e&&e!==user?.email&&!agreed[e]))]; }
+function sfPushAsk(plan, user, agreed={}){ if(!SF_TL.move_ask || ["admin","account_director"].includes(user?.role)) return []; return [...new Set((plan?.moves||[]).map(m=>m.am).filter(e=>e&&e!==user?.email&&!agreed[e]))]; }
 function PushMoves({plan}){
   return <div style={{fontSize:12.5,lineHeight:1.55}}>{plan.moves.length?<><b>These tasks move later:</b><ul style={{margin:"4px 0 0",paddingLeft:18}}>{plan.moves.map(m=><li key={m.id}>{m.title}{m.client?` (${m.client})`:""}: due {m.was} → <b>{m.day?`${fmtDate(m.day)}, `:""}{m.now}</b>{m.day?" ⚠ doesn't fit today":""}</li>)}</ul></>:"No other task has to move."}</div>;
 }
@@ -914,9 +918,9 @@ function PushRequests({posts, team, currentUser, onOpen, only}){
 const sfToApprove = (posts, email) => (posts||[]).filter(p=>p.leader_review_status==="pending"&&p.leader_reviewer===email&&["design","content_creation"].includes(p.stage)).map(p=>({p,mins:p.leader_review_at?Math.round(workingDelaySecs(parseSqlUtc(p.leader_review_at).getTime(),Date.now())/60):0})).sort((a,b)=>b.mins-a.mins);
 // Account team: work in Review / Design Review that waits for them. late = the same rule as their score (amIsLate). mins null = no record of when it was sent.
 const sfToReview = (posts, member) => !SF_ACCT_ROLES.includes(member?.role) ? [] : (posts||[]).filter(p=>["internal_review","design_review"].includes(p.stage)&&p.assigned_to===member.email&&!p.is_routine&&!p.is_plan_parent).map(p=>{ const at=(p.stage==="design_review"?p.design_completed_at:p.content_completed_at)||sfCs(p)._sent, d=at?parseSqlUtc(at):null; return {p, late:amIsLate(p), mins:d&&!isNaN(d)?Math.round(workingDelaySecs(d.getTime(),Date.now())/60):null}; });
-const sfWaiting = (posts, member) => [...sfToApprove(posts, member.email).map(x=>({...x,late:x.mins>60})), ...sfToReview(posts, member)].sort((a,b)=>(b.mins??-1)-(a.mins??-1));
-// Long waits in working days (10 working hours each).
-const sfWaitText = m => m==null?"–":m>=600?`${Math.floor(m/600)} day${m>=1200?"s":""}`:sfHM(m);
+const sfWaiting = (posts, member) => [...sfToApprove(posts, member.email).map(x=>({...x,late:x.mins>SF_TL.remind_lead})), ...sfToReview(posts, member)].sort((a,b)=>(b.mins??-1)-(a.mins??-1));
+// Long waits in working days (one = the hours of the late counter).
+const sfWaitText = m => { const d=Math.max(1,DELAY_WINDOW.to-DELAY_WINDOW.from)*60; return m==null?"–":m>=d?`${Math.floor(m/d)} day${m>=2*d?"s":""}`:sfHM(m); };
 const sfHM = m => m>=60?`${Math.floor(m/60)}h${m%60?` ${m%60}m`:""}`:`${m}m`;
 // Tasks on hold that this person keeps until they are resumed. Longest hold first.
 const sfHeldBy = (posts, member) => (posts||[]).filter(p=>p.stage==="on_hold"&&!p.is_routine&&!p.is_plan_parent&&sfHoldOwner(p)===member.email&&!(window.__sfData?.clients||[]).some(c=>c.id===p.client_id&&c.status==="hidden")).map(p=>{ const d=new Date(sfCs(p)._hold?.at||NaN); return {p, late:false, mins:isNaN(d)?null:Math.round(workingDelaySecs(d.getTime(),Date.now())/60)}; }).sort((a,b)=>(b.mins??-1)-(a.mins??-1));
@@ -933,18 +937,9 @@ function ApproveBadge({posts, team, member, onOpen}){
       {btn("hold",held,Icons.pause,`${held.length} on hold${held.length?old(held):""}`,"#FFE8D1","#9a3d00")}
     </div>
     {open&&<Modal open onClose={()=>setOpen(null)} title={open==="hold"?`On hold with ${first}`:`Waiting for ${first}'s approval`} width={520}><div style={{display:"flex",flexDirection:"column",gap:8}}>
-      {(open==="hold"||acct)&&<p style={{fontSize:12.5,color:"var(--text2)",lineHeight:1.5}}>{open==="hold"?"Open a task and press Resume to give it a person and a new slot.":"Open a task to approve it or send it back. After one working day it counts as late in the score."}</p>}
+      {(open==="hold"||acct)&&<p style={{fontSize:12.5,color:"var(--text2)",lineHeight:1.5}}>{open==="hold"?"Open a task and press Resume to give it a person and a new slot.":`Open a task to approve it or send it back. After ${sfReviewDays()} it counts as late in the score.`}</p>}
       {list.map(({p,mins,late:l})=><button key={p.id} onClick={()=>{setOpen(null);onOpen&&onOpen(p);}} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",borderRadius:10,border:"1px solid var(--border)",background:"var(--surface2)",color:"var(--text)",cursor:"pointer",textAlign:"left"}}><span style={{flex:1,minWidth:0}}><b style={{display:"block",fontSize:13.5}}>{p.title}</b><span style={{fontSize:12,color:"var(--text2)"}}>{[who(p),p.client_name,open==="hold"?null:acct?STAGE_MAP[p.stage]?.label:null].filter(Boolean).join(" · ")}</span></span><b style={{fontSize:12.5,color:l?"#E11900":"var(--text2)",whiteSpace:"nowrap"}}>{sfWaitText(mins)}{acct&&l?" · late":""}</b></button>)}</div></Modal>}</>;
 }
-const TIMELINE_RULES = [
-  ["One lane each", ["Every person has one lane, and blocks never sit on top of each other.","The due time is when a task must be finished. Its block ends at the due time.","Late work comes first, then tasks by their due time, then tasks with no time.","If a task can't be ready on time, its block keeps its full length and shows the real due time with ⚠.","A new task can't be booked on top of another one. The first free time is suggested."]],
-  ["Finished work stays", ["A finished task stays green in its slot, on its day.","Work finished early shows at the time it was really done, and its planned slot becomes free.","If it is sent back from review, the green slot stays and the person chosen gets a new slot."]],
-  ["Team leader approval", ["When work is sent to the team leader, the designer's part is done: green, \"Done · waiting for …\". They go on with the next task.","The leader sees a ✓ icon with how many tasks are waiting, not blocks on the lane. After 1 working hour they are reminded, after 2 the account manager is told.","Sent back: the leader picks how long the fix takes and when. The next free time moves nothing.","Right after the current task moves the following tasks later, so their account managers must agree first. Until then the fix stays in its free slot."]],
-  ["Hold", ["Putting a task on hold ends its block at that moment (green, \"Held\") and frees the rest of the time.","The account manager keeps it in the ⏸ icon under their name until it is resumed. It has no timer and doesn't block their time.","Resuming it needs a person and a new free slot. The old slot stays."]],
-  ["Account managers", ["Their lane shows tasks in Brief and their own open step in a shared task. The ⏸ icon under their name shows the tasks on hold.","When a task moves to Content or Design it leaves their lane, and someone must be chosen to do it.","Work waiting for their review is the ✓ icon under their name, not blocks on the lane. After one working day it counts as late."]],
-  ["Shared tasks", ["Each person has their own block and finishes their own part.","With steps, step 2 waits for step 1. Steps with the same number run together.","Not finished that day? It carries over to today for everyone who still has work on it."]],
-  ["Colours", ["Blue = open · Red = late · Green = finished, held or waiting for the team leader."]],
-];
 // What a block means, in words.
 function sfSlotNote(sl, sep=" — "){
   const out=[];
@@ -954,12 +949,64 @@ function sfSlotNote(sl, sep=" — "){
   if(sl.due_mins!=null) out.push(`due ${minsToAmPm(sl.due_mins)}${sl.misses?" ⚠ can't be ready on time":""}`);
   return out.map(x=>sep+x).join("");
 }
-function TimelineRulesButton(){
+// Every timeline rule in plain words. The admin changes the ones that have a control; "Always on" ones keep the lanes correct. Everyone else can read them.
+const sfHourText = h => minsToAmPm(h*60);
+function sfTimelineRuleList(v){
+  const hrs=(a,b)=>Array.from({length:b-a+1},(_,i)=>[a+i,sfHourText(a+i)]), mins=l=>l.map(x=>[x,x%60===0&&x>=60?`${x/60} hour${x===60?"":"s"}`:x>60?sfHM(x):`${x} minutes`]);
+  return [
+    ["Day and hours",[
+      {t:"Timeline day",d:"Tasks are placed inside these hours. Any timer still running stops at the end.",c:[["day_from",hrs(6,14)],["day_to",hrs(15,23)]]},
+      {t:"Late counter",d:"A task that passes its due time collects late time only in these hours, never on Friday and Saturday.",c:[["delay_from",hrs(6,14)],["delay_to",hrs(15,23)]],score:1},
+      {t:"Timers start by themselves",d:`When it is a task's turn, its timer starts alone after check-in, and stops at ${minsToAmPm(OFFICE_END_MIN)}, the end of the office day.`,sw:"auto_timer"}]],
+    ["Slots",[
+      {t:"One lane each",d:"Every person has one lane, and blocks never sit on top of each other."},
+      {t:"The due time is the end",d:"A 1-hour task due at 5 PM takes 4 to 5 PM. If it can't be ready by then, it shows ⚠."},
+      {t:"Taken time can't be booked",d:"The check uses exactly what the timeline shows, and suggests the first free time. A time that has passed can't be booked."},
+      {t:"Late work carries over",d:"A task not finished on its day moves to today's lane in red, before the other work."}]],
+    ["Finished work",[
+      {t:"Finished work stays",d:"It stays green on its day, at the time it was really done. If it comes back, the green block stays and the new round gets a new slot."},
+      {t:"Finishing early frees the slot",d:"Finished work never blocks time that hasn't come yet."}]],
+    ["Approvals and reviews",[
+      {t:"Waiting for the team leader",d:"The designer's part is done and they go on. The leader sees it in the ✓ icon under their name."},
+      {t:"Remind the team leader after",d:"In working hours. The ✓ icon turns red at the same moment.",c:[["remind_lead",mins([30,60,90,120,180,240])]]},
+      {t:"Tell the account manager after",d:"When the team leader still hasn't answered.",c:[["remind_am",mins([60,90,120,180,240,360,480])]]},
+      {t:"An account manager's review is late after",d:"Counted from when the work was sent to them, without weekends and holidays.",c:[["review_days",[1,2,3,4,5].map(x=>[x,`${x} working day${x===1?"":"s"}`])]],score:2},
+      {t:"Ask for quality stars",d:"After work is approved, the person approving gives it 1 to 5 stars. Points use them from 1 February.",sw:"ask_stars"}]],
+    ["Sending work back",[
+      {t:"Ask why it goes back",d:"Our mistake, client changed their mind, or brief not clear. Without it, returns can't lower points.",sw:"ask_why"},
+      {t:"Suggested time for a fix",d:"What the team leader sees first. They can still change it for each task.",c:[["fix_mins",mins([15,30,45,60,90,120])]]},
+      {t:"Account managers must agree",d:"When a fix goes right after the current task, the next tasks move later. Off = they move at once and the account manager is only told.",sw:"move_ask"}]],
+    ["On hold",[
+      {t:"Hold frees the time",d:"The block ends at that moment (green, \"Held\") and the timer stops. Resuming needs a person and a new slot."},
+      {t:"Also show held tasks as orange blocks",d:"They are always in the ⏸ icon under the account manager's name. The blocks never take their time.",sw:"hold_blocks"}]],
+    ["Account managers and shared tasks",[
+      {t:"The account manager's lane",d:"Tasks in Brief and their own open step. In Content or Design, a task is on the lane of the person doing it."},
+      {t:"Shared tasks",d:"Each person has their own block and finishes their own part. Step 2 waits for step 1; steps with the same number run together."}]],
+  ];
+}
+function TimelineSettingsButton(){
   const [open,setOpen]=useState(false);
-  return <><button onClick={()=>setOpen(true)} style={{padding:"6px 12px",borderRadius:"var(--rs)",border:"1px solid var(--border)",background:"var(--surface)",color:"var(--text)",cursor:"pointer",fontSize:12,fontWeight:700}}>Timeline rules</button>
-    {open&&<Modal open onClose={()=>setOpen(false)} title="Timeline rules" width={560}><div style={{display:"flex",flexDirection:"column",gap:16}}>
-      {TIMELINE_RULES.map(([t,l])=><div key={t}><p style={{fontSize:14,fontWeight:800,marginBottom:6}}>{t}</p><ul style={{margin:0,paddingLeft:18,display:"flex",flexDirection:"column",gap:4}}>{l.map(x=><li key={x} style={{fontSize:13,lineHeight:1.5,color:"var(--text2)"}}>{x}</li>)}</ul></div>)}
-    </div></Modal>}</>;
+  return <><button onClick={()=>setOpen(true)} style={{display:"inline-flex",alignItems:"center",gap:6,padding:"6px 12px",borderRadius:"var(--rs)",border:"1px solid var(--border)",background:"var(--surface)",color:"var(--text)",cursor:"pointer",fontSize:12,fontWeight:700}}><Ico d={Icons.settings} size={13}/>Timeline settings</button>
+    {open&&<TimelineSettings onClose={()=>setOpen(false)}/>}</>;
+}
+function TimelineSettings({onClose}){
+  const admin=pointsBridge.currentUser?.role==="admin", first=useRef(null); if(!first.current) first.current={...SF_TL, day_from:WORKING_START, day_to:WORKING_END};
+  const [v,setV]=useState(first.current), [busy,setBusy]=useState(false), set=(k,x)=>setV(o=>({...o,[k]:x})), base={...SF_TL_DEFAULT,day_from:11,day_to:23};
+  const list=sfTimelineRuleList(v), changed=Object.keys(v).filter(k=>v[k]!==first.current[k]), hit=list.flatMap(g=>g[1]).filter(x=>x.score&&(x.c||[]).some(([k])=>changed.includes(k)));
+  const err=v.day_to-v.day_from<4?"The timeline day needs at least 4 hours.":v.delay_from>=v.delay_to?"The late counter must start before it ends.":v.delay_from<v.day_from||v.delay_to>v.day_to?"The late counter must be inside the timeline day.":v.remind_am<=v.remind_lead?"The account manager must be told after the team leader is reminded.":"";
+  const save=async()=>{ if(err||busy) return; setBusy(true); const ff=sfFF(pointsBridge.appSettings), {day_from,day_to,...tl}=v, hh=h=>`${String(h).padStart(2,"0")}:00`, w=ff.work_hours||{};
+    try{ await pointsBridge.onSaveSettings({feature_flags:{...ff, timeline_rules:tl, ...(day_from!==first.current.day_from||day_to!==first.current.day_to?{work_hours:{...w,day_start:hh(day_from),day_end:hh(day_to)}}:{})}}); onClose(); } finally { setBusy(false); } };
+  const sel={padding:"7px 9px",borderRadius:9,border:"1px solid var(--border2)",background:"var(--surface)",color:"var(--text)",fontSize:13,fontWeight:600};
+  const ctl=x=>x.sw?(admin?<PermSwitch checked={!!v[x.sw]} onChange={y=>set(x.sw,y)}/>:<b style={{fontSize:13}}>{v[x.sw]?"On":"Off"}</b>)
+    :x.c?<div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",justifyContent:"flex-end"}}>{x.c.map(([k,o],i)=><React.Fragment key={k}>{i>0&&<span style={{fontSize:12,color:"var(--text2)"}}>to</span>}{admin?<select aria-label={x.t+(x.c.length>1?(i?" until":" from"):"")} value={v[k]} onChange={e=>set(k,Number(e.target.value))} style={sel}>{(o.some(([n])=>n===v[k])?o:[...o,[v[k],/_(from|to)$/.test(k)?sfHourText(v[k]):String(v[k])]]).map(([n,l])=><option key={n} value={n}>{l}</option>)}</select>:<b style={{fontSize:13}}>{(o.find(([n])=>n===v[k])||[0,/_(from|to)$/.test(k)?sfHourText(v[k]):v[k]])[1]}</b>}</React.Fragment>)}</div>
+    :<span style={{fontSize:11.5,fontWeight:700,color:"var(--text2)",whiteSpace:"nowrap"}}>Always on</span>;
+  return <Modal open onClose={onClose} title="Timeline settings" width={640} footer={admin?<div style={{display:"flex",gap:8,alignItems:"center",width:"100%",flexWrap:"wrap"}}><Btn variant="secondary" onClick={()=>setV({...v,...base})}>Back to standard</Btn><span style={{flex:1}}/><Btn variant="secondary" onClick={onClose}>Cancel</Btn><Btn onClick={save} disabled={busy||!!err||!changed.length}>{busy?"Saving…":"Save"}</Btn></div>:null}>
+    <div className="sf-tl-set" style={{display:"flex",flexDirection:"column",gap:18}}>
+      <p style={{fontSize:13,color:"var(--text2)",lineHeight:1.5}}>{admin?"This is everything the timeline does. Change what has a control; it applies to the whole team after you save.":"This is everything the timeline does. Only an admin can change it."}</p>
+      {list.map(([g,rows])=><div key={g}><p style={{fontSize:14,fontWeight:800,marginBottom:4}}>{g}</p>{rows.map((x,i)=><div key={x.t} style={{display:"flex",alignItems:"center",gap:14,padding:"10px 0",borderTop:i?"1px solid var(--border)":"none"}}><div style={{flex:1,minWidth:0}}><p style={{fontSize:13.5,fontWeight:700}}>{x.t}</p><p style={{fontSize:12.5,color:"var(--text2)",lineHeight:1.5,marginTop:2}}>{x.d}{x.score?<b>{x.score===2?" Changes scores and commission.":" Changes scores."}</b>:""}</p></div><div style={{flexShrink:0,maxWidth:"52%"}}>{ctl(x)}</div></div>)}</div>)}
+      <div><p style={{fontSize:14,fontWeight:800,marginBottom:4}}>Colours</p><p style={{fontSize:12.5,color:"var(--text2)",lineHeight:1.5}}>Blue = open · Red = late · Green = finished, held or waiting for the team leader{v.hold_blocks?" · Orange = on hold with the account manager":""}.</p></div>
+      {(err||hit.length>0)&&<div role="alert" style={{position:"sticky",bottom:0,padding:"10px 12px",borderRadius:10,fontSize:12.5,lineHeight:1.5,color:"#000",background:err?"#FDE8E5":"#FFF3D9",border:`1px solid ${err?"#F7C8C1":"#FBE0A6"}`}}>{err||`You changed ${hit.map(x=>`"${x.t}"`).join(" and ")}. Late time is worked out again for old tasks too, so scores${hit.some(x=>x.score===2)?" and commission":""} can change after you save.`}</div>}
+    </div></Modal>;
 }
 // Tasks in Content / Design still in an account manager's name: they are on nobody's lane, so they are listed here until someone is chosen.
 function NobodyWorking({posts, team, currentUser, onOpen}){
@@ -7927,7 +7974,7 @@ function SfWhy({value, onPick}){
 // Asks after the task has already moved, so it can never hold the work up. Several at once wait in line.
 function SfFeedbackAsk({team, onError}){
   const [q,setQ]=useState([]), [hov,setHov]=useState(0), it=q[0], next=()=>{ setHov(0); setQ(x=>x.slice(1)); };
-  useEffect(()=>{ window.__sfFeedback=async x=>{ if(x.kind==="stars"){ try{ const r=await sfFbSend({action:"need",post_id:x.post_id,stage:x.stage,worker:x.worker}); if(!r.need) return; }catch(_){ return; } } setQ(l=>[...l,x]); }; return ()=>{ delete window.__sfFeedback; }; },[]);
+  useEffect(()=>{ window.__sfFeedback=async x=>{ if(!(x.kind==="stars"?SF_TL.ask_stars:SF_TL.ask_why)) return; if(x.kind==="stars"){ try{ const r=await sfFbSend({action:"need",post_id:x.post_id,stage:x.stage,worker:x.worker}); if(!r.need) return; }catch(_){ return; } } setQ(l=>[...l,x]); }; return ()=>{ delete window.__sfFeedback; }; },[]);
   if(!it) return null;
   const who=(team||[]).find(m=>m.email===it.worker)?.name?.split(" ")[0]||"the team";
   const save=extra=>{ sfFbSend({action:it.kind,post_id:it.post_id,stage:it.stage,worker:it.worker,...extra}).catch(e=>onError(e.message)); next(); };
@@ -7944,7 +7991,7 @@ function SfResumeModal({post, team, onCancel, onResume:onResumeRaw, toStageOverr
   const [why,setWhy]=useState(""), onResume=(ov,...r)=>onResumeRaw(askWhy?{...ov,_why:why}:ov,...r);
   const h = sfCs(post)._hold||{}, back = !!toStageOverride && post.stage!=="on_hold"; const toStage = toStageOverride || (h.stage && h.stage!=="on_hold" ? h.stage : "planning");
   const making = ["design","content_creation"].includes(toStage), full = Number(h.est)||(back?Number(post.estimated_minutes)||estimateDuration({...post,coworker_since:null}):estimateDuration(post));
-  const [fix,setFix]=useState(back&&leader?Math.min(30,full):full), dur = back?fix:full, [when,setWhen]=useState("next");
+  const [fix,setFix]=useState(back&&leader?Math.min(SF_TL.fix_mins,full):full), dur = back?fix:full, [when,setWhen]=useState("next");
   // Only people whose timeline shows this stage (never the account team for Content / Design), so the task can't end up on nobody's lane.
   const people=eligibleAssignees(toStage, team).filter(m=>m.role!=="client" && !(making && SF_ACCT_ROLES.includes(m.role)));
   const steps = back ? [] : sfSteps(post).filter(x=>x.status!=="submitted");
@@ -7998,7 +8045,7 @@ function SfResumeModal({post, team, onCancel, onResume:onResumeRaw, toStageOverr
       {askWhy&&<div><label style={lab}>Why is it going back?</label><SfWhy value={why} onPick={setWhy}/></div>}
       <div><label style={lab}>Assign to</label><select value={who} onChange={e=>setWho(e.target.value)} style={inputSt}>
         <option value="">Choose who…</option>{people.map(m=><option key={m.email} value={m.email}>{m.name}{m.email===h.worker?" (was working on it)":""}{soon[m.email]?` · ${soon[m.email]}`:""}</option>)}</select></div>
-      {back&&<div><label style={lab}>How long is the fix?</label><div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{[...new Set([15,30,60].filter(x=>x<full).concat(full))].map(x=><button key={x} type="button" onClick={()=>setFix(x)} aria-pressed={fix===x} style={{padding:"8px 14px",borderRadius:9,fontSize:13,fontWeight:700,cursor:"pointer",border:`1px solid ${fix===x?"#000":"var(--border2)"}`,background:fix===x?"#000":"var(--surface)",color:fix===x?"#fff":"var(--text)"}}>{x===full?`Full time (${sfHM(x)})`:sfHM(x)}</button>)}</div></div>}
+      {back&&<div><label style={lab}>How long is the fix?</label><div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{[...new Set([15,30,60,SF_TL.fix_mins].filter(x=>x<full).concat(full))].sort((a,b)=>a-b).map(x=><button key={x} type="button" onClick={()=>setFix(x)} aria-pressed={fix===x} style={{padding:"8px 14px",borderRadius:9,fontSize:13,fontWeight:700,cursor:"pointer",border:`1px solid ${fix===x?"#000":"var(--border2)"}`,background:fix===x?"#000":"var(--surface)",color:fix===x?"#fff":"var(--text)"}}>{x===full?`Full time (${sfHM(x)})`:sfHM(x)}</button>)}</div></div>}
       {back&&who&&opt&&<div><label style={lab}>When?</label><div style={{display:"flex",flexDirection:"column",gap:6}}>
         {[["next","Next free time",`${fmtDate(opt.next.date)}, due ${minsToAmPm(timeToMins(opt.next.time))}. Nothing else moves.`],["after","Right after the current task",opt.after?`Today, ${minsToAmPm(opt.after.start)}–${minsToAmPm(opt.after.due)}`:"No room today",!opt.after],["tom","Next working day",`${fmtDate(opt.tom.date)}, due ${minsToAmPm(timeToMins(opt.tom.time))}`],["pick","Pick a time",""]].map(([k,t,d,off])=><button key={k} type="button" disabled={off} onClick={()=>setWhen(k)} aria-pressed={when===k} style={{textAlign:"left",padding:"9px 12px",borderRadius:10,cursor:off?"not-allowed":"pointer",opacity:off?0.5:1,color:"var(--text)",border:`${when===k?2:1}px solid ${when===k?"#000":"var(--border2)"}`,background:"var(--surface)"}}><b style={{fontSize:13.5}}>{t}</b>{d&&<span style={{display:"block",fontSize:12,color:"var(--text2)"}}>{d}</span>}</button>)}</div></div>}
       {when==="after"&&opt?.after&&<div style={{padding:"10px 12px",borderRadius:10,background:"#FFF3D9",border:"1px solid #FBE0A6",color:"#000"}}><PushMoves plan={opt.after}/>{ask.length>0&&<p style={{fontSize:12.5,marginTop:6}}><b>{ask.map(e=>(team||[]).find(x=>x.email===e)?.name?.split(" ")[0]||"The account manager").join(" and ")} must agree first.</b> Until then it waits in the next free time ({fmtDate(opt.next.date)}, due {minsToAmPm(timeToMins(opt.next.time))}).</p>}</div>}
@@ -24802,7 +24849,7 @@ function MemberScoringTab({member, perfLogs, maiReportSessions, posts=[]}) {
         <div style={{background:"#ef444411",border:"1px solid #ef444455",borderRadius:12,padding:16,display:"flex",alignItems:"center",gap:12}}>
           <span style={{fontSize:22}}>⚠</span>
           <div>
-            <p style={{fontSize:13,fontWeight:800,color:"#ef4444"}}>{overdueCount} task{overdueCount===1?"":"s"} overdue{ownedStage?` in ${STAGE_MAP[ownedStage]?.label||ownedStage}`:""} — {SF_ACCT_ROLES.includes(member?.role)?"past the due date, or waiting for review more than one working day":"past due date, not yet handed off"}</p>
+            <p style={{fontSize:13,fontWeight:800,color:"#ef4444"}}>{overdueCount} task{overdueCount===1?"":"s"} overdue{ownedStage?` in ${STAGE_MAP[ownedStage]?.label||ownedStage}`:""} — {SF_ACCT_ROLES.includes(member?.role)?`past the due date, or waiting for review more than ${sfReviewDays()}`:"past due date, not yet handed off"}</p>
             <p style={{fontSize:11,color:"var(--text3)",marginTop:2}}>Costing {Math.min(40,overdueCount*8)} points off the score below (raw task+check-in score was {perf.rawScore}).</p>
           </div>
         </div>
@@ -46500,7 +46547,7 @@ function perfRecommendations(m, hrs) {
   const p = m.perf, out = [];
   const isAM = ["account_manager","account_director","account_executive"].includes(m.role);
   if (!p.total && p.maiScore == null && !p.overdueCount) return [{tone:"warn", text:"No delivered tasks logged yet, so there is nothing to judge. Check that their work is being moved through the stages."}];
-  if (p.overdueCount > 0) out.push({tone:"bad", w:100, text:isAM ? `${p.overdueCount} late task${p.overdueCount===1?"":"s"}: approve or send back the reviews waiting more than one working day, and finish briefs past their date.` : `${p.overdueCount} overdue task${p.overdueCount===1?"":"s"}: clear these first, or ask for a new due date before the deadline passes.`});
+  if (p.overdueCount > 0) out.push({tone:"bad", w:100, text:isAM ? `${p.overdueCount} late task${p.overdueCount===1?"":"s"}: approve or send back the reviews waiting more than ${sfReviewDays()}, and finish briefs past their date.` : `${p.overdueCount} overdue task${p.overdueCount===1?"":"s"}: clear these first, or ask for a new due date before the deadline passes.`});
   if (p.total >= 3 && p.onTimeRate < 75) out.push({tone:"bad", w:90, text:`Only ${p.onTimeRate}% delivered on time: split work into earlier checkpoints and raise blockers before the due date.`});
   if (p.maiScore != null && p.maiScore < 70) out.push({tone:"warn", w:88, text:`Check-in score is ${p.maiScore}%: complete both daily reports on time.`});
   if (!isAM && hrs && hrs.days >= 3 && hrs.avg < 7) out.push({tone:"warn", w:85, text:`Tracks ${fmtHrsMin(hrs.avg)} a day on average (target 7h+): make sure the timer runs on every task.`});
@@ -47714,7 +47761,7 @@ function LeaderApprovals({posts, team, currentUser, onOpen}) {
                   <span style={{display:"block",fontSize:13,fontWeight:700,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.title}</span>
                   <span style={{display:"block",fontSize:11,color:"var(--text3)"}}>{[who?.name, p.client_name, STAGE_MAP[p.leader_review_to]?.label&&("→ "+STAGE_MAP[p.leader_review_to].label)].filter(Boolean).join(" · ")}</span>
                 </span>
-                {mins!=null&&<span style={{fontSize:11,fontWeight:700,color:mins>60?"#ef4444":"#ca8a04",flexShrink:0}}>waiting {mins>=60?`${Math.floor(mins/60)}h ${mins%60}m`:`${mins}m`}</span>}
+                {mins!=null&&<span style={{fontSize:11,fontWeight:700,color:mins>SF_TL.remind_lead?"#ef4444":"#ca8a04",flexShrink:0}}>waiting {mins>=60?`${Math.floor(mins/60)}h ${mins%60}m`:`${mins}m`}</span>}
                 <span style={{fontSize:12,fontWeight:800,color:"#ca8a04"}}>Review →</span>
               </button>); })}
           </div>
@@ -48062,7 +48109,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
       {combinedView && (
         <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",overflow:"hidden"}}>
           <div style={{padding:"8px 16px",borderBottom:"1px solid var(--border)",background:"var(--surface2)",display:"flex",alignItems:"center",justifyContent:"flex-end",gap:6}}>
-            <span style={{marginRight:"auto",display:"inline-flex"}}><TimelineRulesButton/></span>
+            <span style={{marginRight:"auto",display:"inline-flex"}}><TimelineSettingsButton/></span>
             <span style={{fontSize:11,color:"var(--text3)",fontWeight:700}}>Zoom</span>
             <button onClick={()=>setZoom(z=>Math.max(1,z-0.5))} disabled={zoom<=1} style={{width:26,height:26,borderRadius:6,border:"1px solid var(--border2)",background:"var(--surface)",color:"var(--text2)",cursor:zoom<=1?"default":"pointer",fontSize:14,fontWeight:700,opacity:zoom<=1?0.4:1}}>−</button>
             <span style={{fontSize:11,color:"var(--text2)",fontWeight:700,width:32,textAlign:"center"}}>{zoom}x</span>
@@ -48371,7 +48418,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
         {/* Timeline grid */}
         <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",overflow:"hidden"}}>
           <div style={{padding:"12px 16px",borderBottom:"1px solid var(--border)",background:"var(--surface2)",display:"flex",alignItems:"center",justifyContent:"space-between",gap:10}}>
-            <p style={{fontSize:12,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em"}}>Timeline · {dateStr}</p><TimelineRulesButton/>
+            <p style={{fontSize:12,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em"}}>Timeline · {dateStr}</p><TimelineSettingsButton/>
           </div>
           {(()=>{
             // A slot that runs past its starting hour (e.g. a 4h task at
@@ -59173,13 +59220,16 @@ function App() {
     if(typeof agents==="string"){ try{ agents = JSON.parse(agents); }catch(e){ agents = {}; } }
     window.__SF_AI_AGENTS = agents||{};
   },[appSettings?.ai_agents]);
-  // Working hours + Sales & Leads settings (Settings) → globals the plain helpers read.
+  // Working hours + Sales & Leads settings (Settings) → globals the plain helpers read. Drawn again right after, so the timeline follows new settings at once.
+  const [,redrawForSettings] = useState(0);
   useEffect(()=>{
     const raw=appSettings?.feature_flags; const ff=typeof raw==="string"?parseJ(raw,{}):(raw||{});
     const hm=(v,d)=>{ const m=String(v||"").match(/^(\d{1,2}):(\d{2})$/); return m?(+m[1])*60+(+m[2]):d; };
     const w=ff.work_hours||{};
     WORKING_START=Math.floor(hm(w.day_start,11*60)/60); WORKING_END=Math.ceil(hm(w.day_end,23*60)/60);
+    WORKING_MINS=(WORKING_END-WORKING_START)*60;
     OFFICE_START_MIN=hm(w.office_start,10*60); OFFICE_END_MIN=hm(w.office_end,19*60);
+    SF_TL={...SF_TL_DEFAULT,...(ff.timeline_rules||{})}; DELAY_WINDOW.from=SF_TL.delay_from; DELAY_WINDOW.to=SF_TL.delay_to; redrawForSettings(x=>x+1);
     window.__SF_LEADS_CFG=ff.leads_cfg||{}; window.__SF_LEAD_MAIL_TPLS=Array.isArray(ff.lead_email_templates)?ff.lead_email_templates:null;
   },[typeof appSettings?.feature_flags==="string"?appSettings.feature_flags:JSON.stringify(appSettings?.feature_flags||{})]);
   // Same mirroring trick for the admin-adjustable task duration estimates —
@@ -64624,7 +64674,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
       onClose={()=>setReconInteg(null)}
       onSave={async(d)=>{ await updateIntegration({...reconInteg, ...d, status:"active"}); setReconInteg(null); setToast(" Reconnected"); }}/>}
     {currentUser&&currentUser.role!=="client"&&<SfFeedbackAsk team={data.team} onError={m=>setToast(` The feedback wasn't saved: ${m}`)}/>}
-    {backPick&&<SfResumeModal post={backPick.post} team={data.team} toStageOverride={backPick.newStage} title={backPick.leader!==undefined?"Send back — new slot":`${backPick.back===false?"Move":"Send back"} to ${STAGE_MAP[backPick.newStage]?.label||backPick.newStage}`} currentUser={currentUser} leader={backPick.leader!==undefined} askWhy={backPick.back!==false} onCancel={()=>setBackPick(null)} onResume={async(ov,toStage,push)=>{ const bp=backPick; setBackPick(null); await (bp.leader!==undefined?leaderDecide(bp.post, false, bp.leader, ov):handleStageChange(bp.post, toStage, ov)); if(push) afterSendBack(bp.post, ov, push); }}/>}
+    {backPick&&<SfResumeModal post={backPick.post} team={data.team} toStageOverride={backPick.newStage} title={backPick.leader!==undefined?"Send back — new slot":`${backPick.back===false?"Move":"Send back"} to ${STAGE_MAP[backPick.newStage]?.label||backPick.newStage}`} currentUser={currentUser} leader={backPick.leader!==undefined} askWhy={backPick.back!==false&&SF_TL.ask_why} onCancel={()=>setBackPick(null)} onResume={async(ov,toStage,push)=>{ const bp=backPick; setBackPick(null); await (bp.leader!==undefined?leaderDecide(bp.post, false, bp.leader, ov):handleStageChange(bp.post, toStage, ov)); if(push) afterSendBack(bp.post, ov, push); }}/>}
 
     {/* AI Chatbot — global floating bubble; hidden on home page where the full Pro workspace already shows */}
     {!isMobile && page!=="home" && !sidebarOpen && !nbOn() && <Chatbot

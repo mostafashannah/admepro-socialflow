@@ -19,6 +19,7 @@ $pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb
 $OWNED = ['content_creator' => 'content_creation', 'graphic_designer' => 'design', 'senior_graphic_designer' => 'design', 'video_editor' => 'design', 'senior_video_editor' => 'design'];
 require_once __DIR__ . '/work-settings-lib.php'; $WH = sf_work_hours($pdo);
 $WORK_START = $WH['day_start']; $WORK_END = $WH['day_end'];   // Settings → Working hours
+$TL = sf_timeline_rules($pdo);   // Timeline settings (button on the timeline page)
 
 $now = new DateTime('now', new DateTimeZone('Africa/Cairo'));
 $today = $now->format('Y-m-d');
@@ -196,7 +197,7 @@ foreach ($pdo->query("SELECT * FROM time_entries WHERE status = 'active'")->fetc
 $hasActive = $pdo->prepare("SELECT 1 FROM time_entries WHERE user_email = ? AND status = 'active' LIMIT 1");
 $lastEntry = $pdo->prepare("SELECT id, status, auto_started FROM time_entries WHERE user_email = ? AND post_id = ? AND date = ? ORDER BY created_at DESC LIMIT 1");
 $ins = $pdo->prepare("INSERT INTO time_entries (id, post_id, post_title, user_email, user_name, started_at, date, status, total_seconds, project_id, auto_started) VALUES (UUID(), ?, ?, ?, ?, ?, ?, 'active', 0, ?, 1)");
-if ($nowMins < $AUTO_END) {
+if ($TL['auto_timer'] && $nowMins < $AUTO_END) {
     foreach ($byOwner as $email => $list) {
         $m = $list[0]['_member'];
         if ($waiting($email)) { $dbg("{$m['name']}: waiting for check-in"); continue; }
@@ -272,7 +273,7 @@ try {
         }
     }
 } catch (Throwable $e) { error_log('[auto-timer-cron] alerts: ' . $e->getMessage()); $dbg('alerts error: ' . $e->getMessage()); }
-// 4) Team-leader approvals waiting too long: after 1 working hour the leader is reminded, after 2 the account manager is told (in the app, once each).
+// 4) Team-leader approvals waiting too long: the leader is reminded, later the account manager is told (in the app, once each; standard 1 and 2 working hours, Timeline settings).
 //    Only working time counts (timeline day start to the end of the office day, no weekend / holiday).
 try {
     if (!$__companyOff && $nowMins >= $WORK_START && $nowMins < $AUTO_END) {
@@ -293,11 +294,11 @@ try {
         $mark = $pdo->prepare("INSERT IGNORE INTO task_alert_log (id, post_id, user_email, kind, alert_date) VALUES (UUID(), ?, ?, ?, ?)");
         $note = $pdo->prepare("INSERT INTO notifications (id, recipient_email, title, message, type, is_read, link_type, link_id) VALUES (UUID(), ?, ?, ?, 'info', 0, 'post', ?)");
         foreach ($pdo->query("SELECT id, title, client_id, created_by_email, leader_reviewer, leader_review_at FROM posts WHERE leader_review_status = 'pending' AND leader_reviewer <> '' AND leader_review_at IS NOT NULL AND stage IN ('design','content_creation')")->fetchAll(PDO::FETCH_ASSOC) as $p) {
-            $at = substr(str_replace('T', ' ', rtrim((string)$p['leader_review_at'], 'Z')), 0, 19); $w = $worked($at); if ($w < 60 || !isset($names[$p['leader_reviewer']])) continue;
+            $at = substr(str_replace('T', ' ', rtrim((string)$p['leader_review_at'], 'Z')), 0, 19); $w = $worked($at); if ($w < $TL['remind_lead'] || !isset($names[$p['leader_reviewer']])) continue;
             $sentDay = substr($at, 0, 10); $tag = substr(md5($at), 0, 6);   // one reminder per time it was sent
             $mark->execute([$p['id'], $p['leader_reviewer'], 'lead1' . $tag, $sentDay]);
             if ($mark->rowCount()) $note->execute([$p['leader_reviewer'], 'Waiting for your approval', '"' . $p['title'] . '" has been waiting for ' . intdiv($w, 60) . 'h ' . ($w % 60) . 'm.', $p['id']]);
-            if ($w < 120) continue;
+            if ($w < $TL['remind_am']) continue;
             $acct = ['account_manager', 'account_director', 'account_executive']; $am = in_array($roles[$p['created_by_email'] ?? ''] ?? '', $acct, true) ? $p['created_by_email'] : null;
             if (!$am && $p['client_id']) { $q = $pdo->prepare('SELECT account_manager_id FROM clients WHERE id = ?'); $q->execute([$p['client_id']]); $v = (string)$q->fetchColumn(); $l = json_decode($v, true); foreach (is_array($l) ? $l : [$v] as $x) if (isset($ids[$x])) { $am = $ids[$x]; break; } }
             if (!$am) continue;
