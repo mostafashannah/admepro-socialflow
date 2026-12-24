@@ -23,8 +23,8 @@ enum IslandOrder: Equatable {
     static let wPolite = "pro|bro|برو|يا|ya|hey|hi|please|لو سمحت|من فضلك|كده|kda|keda|بقي|ba2a|ok|okay|طيب|tayeb"
     static let wNew = "new session|new chat|new conversation|fresh chat|fresh session|start over|سيشن جديد|سيشن جديده|شات جديد|شات جديده|محادثه جديده|جلسه جديده|كلام جديد|نيو سيشن|نيو شات|session gdeeda|session gdeda|session gedida|session gdida|chat gdeed|chat gded|chat gedid"
     static let wMusic = "music|musics|song|songs|spotify|mazeka|mazika|mazzika|mazikka|mzeka|mazeeka|aghany|aghani|a8any|a8ani|oghnya|oghneya|oghniya|o3naya|o3nya|o3neya|o3niya|o8nya|o8neya|oghnia|a3any|a3ani|elo3naya|elmazeka|elmazika|مزيكا|المزيكا|مزيكه|المزيكه|مزيكتي|موسيقي|الموسيقي|موسيقا|الموسيقا|ميوزك|الميوزك|ميوزيك|الميوزيك|اغاني|الاغاني|اغنيه|الاغنيه|اغنيتي|سبوتيفاي"
-    static let wPlay = "play|start|resume|put on|turn on|شغل|شغلي|شغللي|شغلنا|شغلها|شغلهالي|اشغل|اشغلي|تشغل|تشغلي|تشغللي|تشغلنا|نسمع|اسمع|سمعني|سمعنا|سمعيني|حط|حطلي|افتح|افتحلي|كمل|عايز|عايزه|عاوز|sh?a?(?:3|8|gh)+h?a?l+(?:y|i|ly|li|na|ha)?|sm3ny|sama3ny|eftah|efta7|3ayez|3ayz"
-    static let wPause = "stop|pause|turn off|mute|وقف|وقفي|وقفلي|اقفل|اقفلي|قفل|سكت|طفي|اطفي|بوز|استوب|ستوب|افل|افلي|ايفل|اقفلها|وقفها|wa2af|wa2ef|wa2afly|wa2afy|e2fel|e2fl|e2fly|a2fel|a2fl|2fel|2fl|ekfel|e2felly"
+    static let wPlay = "(?:[وبهحتاين]|هت|بت|حت)?شغل(?:ل)?(?:ي|ني|يني|لي|ليلي|نا|لنا|ها|هالي|هولي|يلي|يلنا)?|(?:ا|ت|ن)?سمع(?:ي|ني|يني|نا|هالي)|play|start|resume|put on|turn on|شغل|شغلي|شغللي|شغلنا|شغلها|شغلهالي|اشغل|اشغلي|تشغل|تشغلي|تشغللي|تشغلنا|نسمع|اسمع|سمعني|سمعنا|سمعيني|حط|حطلي|افتح|افتحلي|كمل|عايز|عايزه|عاوز|sh?a?(?:3|8|gh)+h?a?l+(?:y|i|ly|li|na|ha)?|sm3ny|sama3ny|eftah|efta7|3ayez|3ayz"
+    static let wPause = "(?:[وهحتاين]|هت|حت)?(?:قفل|وقف|طفي|طف|سكت|بطل)(?:ي|لي|ولي|يلي|ها|ه|هالي|يها)?|stop|pause|turn off|mute|وقف|وقفي|وقفلي|اقفل|اقفلي|قفل|سكت|طفي|اطفي|بوز|استوب|ستوب|افل|افلي|ايفل|اقفلها|وقفها|wa2af|wa2ef|wa2afly|wa2afy|e2fel|e2fl|e2fly|a2fel|a2fl|2fel|2fl|ekfel|e2felly"
     static let wNext = "next|skip|change|3ady|3addy|3adi|3addi|3adeha|3adiha|fawet|fawetha|عديها|فوت|فوتها|التاليه|التالي|الجايه|اللي بعدها|الي بعدها|اللي بعده|بعدها|غير|غيرها|غيري|عدي|نكست|elly ba3daha|elli ba3daha|ghayar|8ayar|ghayarha|8ayarha"
     static let wPrev = "previous|back|last one|السابقه|اللي قبلها|الي قبلها|اللي قبله|قبلها|رجع|رجعها|elly 2ablaha|elli 2ablaha"
     static let wUp = "louder|raise|turn up|increase|علي|عليلي|عالي|ارفع|زود|عليه|عليها|زوده|زودي|3aly|3ali|3ally|3alli|3alely|3alih|3aliha|zawed|zawwed|erfa3"
@@ -136,8 +136,9 @@ enum IslandOrder: Equatable {
         let rest = drop(drop(drop(t, wPlay), wMusic), wFiller)
         if music && (begins || has(t, wPlay)) { return rest.isEmpty ? .play : .search }
         if only(t, wMusic) { return .play }
+        if music && wordCount(t) <= 4 { return rest.isEmpty ? .play : .search }      // "مزيكا هادية", or a verb written in a new way
         // no music word: "play Amr Diab", "شغل عمرو دياب". Only the plain playing words, so "افتح …" or "عايز …" still go to Pro.
-        let plain = "^(?:play|put on|شغل|شغلي|شغللي|شغلنا|تشغل|تشغلي|تشغللي|سمعني|سمعنا|sh?a?(?:3|8|gh)+h?a?l+(?:y|i|ly|li|na)?|sm3ny|sama3ny)(?!\\S)"
+        let plain = "^(?:شغلني|شغلوني|شغلولي|شغليلي|play|put on|شغل|شغلي|شغللي|شغلنا|تشغل|تشغلي|تشغللي|سمعني|سمعنا|sh?a?(?:3|8|gh)+h?a?l+(?:y|i|ly|li|na)?|sm3ny|sama3ny)(?!\\S)"
         if t.range(of: plain, options: .regularExpression) != nil { return rest.isEmpty ? .play : .search }
         return nil
     }

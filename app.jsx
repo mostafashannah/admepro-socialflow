@@ -54087,7 +54087,7 @@ function ScrollingTitle({text, style}){
 // floating widget on a single page load — plausibly enough concurrent
 // requests to overwhelm the server and produce transient connection errors).
 async function syncProSessionsWithServer(email, setSessions, syncedRef){
-  if(!email) return;
+  if(!email || SF_IN_ISLAND) return;   // the island needs only its own chat ("sf-pro-open"), not all of them
   const server = await fetchProSessionsFromServer(email);
   if(server===null) return; // couldn't reach the server: keep what we have
   if(server.length===0){
@@ -56458,7 +56458,7 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
       if(r.length) setChatSessions(prev=>{ const m=new Map(prev.map(x=>[x.id,x])); r.forEach(x=>{ if(!m.has(x.id)) m.set(x.id,x); }); return [...m.values()]; });
     })();
     return ()=>{live=false;}; },[nbList, currentUser?.email, nbRetry]);
-  useEffect(()=>{ if(!NBPRO) return; let live=true; fetchProSessionsFromServer(currentUser?.email).then(r=>{ if(!live||!r) return; setNbServerChats(r); if(!r.length) return; setChatSessions(prev=>{ const m=new Map(prev.map(x=>[x.id,x])); let add=false; r.forEach(x=>{ if(!m.has(x.id)){ m.set(x.id,x); add=true; } }); return add?[...m.values()]:prev; }); }); return ()=>{live=false;}; },[currentUser?.email]);
+  useEffect(()=>{ if(!NBPRO || SF_IN_ISLAND) return; let live=true; fetchProSessionsFromServer(currentUser?.email).then(r=>{ if(!live||!r) return; setNbServerChats(r); if(!r.length) return; setChatSessions(prev=>{ const m=new Map(prev.map(x=>[x.id,x])); let add=false; r.forEach(x=>{ if(!m.has(x.id)){ m.set(x.id,x); add=true; } }); return add?[...m.values()]:prev; }); }); return ()=>{live=false;}; },[currentUser?.email]);
   const nbChatMenu = (x) => (
     <span onClick={e=>e.stopPropagation()} style={{display:"inline-flex",flexShrink:0}}>
       <ChatSessionMenu
@@ -56604,13 +56604,19 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
   useEffect(()=>{
     window.__sfProChatId = (activeSession && !pendingSession) ? activeSession.id : "";
     const go = async (e) => {
-      const id = e.detail; if(!id || window.__sfProChatId===id) return;
-      const here = loadProSessions(currentUser?.email).find(x=>x.id===id);
-      const server = (await fetchProSessionsFromServer(currentUser?.email))||[], there = server.find(x=>x.id===id);
-      // the previous "Island" chat was renamed on the server: don't write its old name back
-      saveProSessions(loadProSessions(currentUser?.email).map(x=>{ const y=server.find(z=>z.id===x.id); return y && x.title==="Island" && y.title!==x.title ? {...x,title:y.title} : x; }), currentUser?.email);
-      const s = (here && there) ? (new Date(there.updated_at||0)>new Date(here.updated_at||0) && (there.messages||[]).length>=(here.messages||[]).length ? there : here) : (there||here);
-      if(s) loadSession(s);
+      const id = e.detail; if(!id || window.__sfProChatId===id || window.__sfProOpening===id) return;
+      window.__sfProOpening = id;
+      try{
+        // only this one chat is read: reading all of them took longer than the island waits, and the question landed in a new chat
+        const r = await qe("ProChatSession", {id}, null, 1), row = r.ok && r.entities?.[0];
+        if(!row) return;
+        const arr = v=>{ if(Array.isArray(v)) return v; try{ const p=JSON.parse(v||"[]"); return Array.isArray(p)?p:[]; }catch(_){ return []; } };
+        const there = {id:row.id, user_id:row.user_email, client_id:row.client_id||"", title:row.title||"New conversation", created_at:row.created_at, updated_at:row.updated_at,
+          messages:arr(row.messages), shared_with:arr(row.shared_with), is_shared_copy:Number(row.is_shared_copy)===1};
+        const here = loadProSessions(currentUser?.email).find(x=>x.id===id);
+        if(SF_IN_ISLAND) saveProSessions([], currentUser?.email);   // keep just this chat here; the others are safe on the server
+        loadSession(here && (here.messages||[]).length>there.messages.length ? {...here,title:there.title} : there);
+      } finally { window.__sfProOpening = ""; }
     };
     window.addEventListener("sf-pro-open", go); return ()=>window.removeEventListener("sf-pro-open", go);
   });

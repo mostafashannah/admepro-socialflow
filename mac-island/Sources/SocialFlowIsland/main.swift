@@ -321,7 +321,7 @@ if (!box()) return JSON.stringify({error: 'nopage'});
 window.__sfVoiceModeOn = true; window.__sfVoiceLang = lang;
 // a fresh page starts a blank chat: go to the "Island" chat (or the picked one) before writing
 const goal = chat || sessionStorage.getItem('sf_island_chat') || '';
-for (let i = 0; goal && i < 60 && window.__sfProChatId !== goal; i++) {
+for (let i = 0; goal && i < 125 && window.__sfProChatId !== goal; i++) {
   if (i % 10 === 0) window.dispatchEvent(new CustomEvent('sf-pro-open', {detail: goal}));
   await sleep(200);
 }
