@@ -25,6 +25,7 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVE
 if (PHP_SAPI !== 'cli') { http_response_code(403); exit; }
 
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/am-late-lib.php';
 
 $pdo = new PDO(
     'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4',
@@ -136,16 +137,8 @@ function calc_am_score(PDO $pdo, string $managerId, string $managerEmail): array
         ? ($maiScore ?? 0)
         : ($maiScore !== null ? round($taskScore * 0.7 + $maiScore * 0.3) : $taskScore);
 
-    // Account managers have no ROLE_OWNED_STAGE, so any of their assigned
-    // posts still not complete past its due date counts — same rule as
-    // countOverdueTasks()/applyOverduePenalty() in app.jsx.
-    $today = (new DateTime('today'))->format('Y-m-d');
-    $odStmt = $pdo->prepare(
-        "SELECT COUNT(*) FROM posts WHERE assigned_to = :email AND due_date IS NOT NULL AND due_date <> '' AND due_date < :today
-         AND stage NOT IN ('published','scheduled','rejected','on_hold')"
-    );
-    $odStmt->execute([':email' => $managerEmail, ':today' => $today]);
-    $overdueCount = (int)$odStmt->fetchColumn();
+    // Late work: their own briefs past the due date, and reviews waiting more than one working day (am-late-lib.php, same as countOverdueTasks() in app.jsx).
+    $overdueCount = am_late_count(am_late_tasks($pdo, $managerEmail));
     $score = max(0, $score - min(40, $overdueCount * 8));
 
     return ['score' => (int)$score, 'overdue' => $overdueCount];

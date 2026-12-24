@@ -5,6 +5,7 @@ if (PHP_SAPI !== 'cli') { http_response_code(404); exit; } // server-only script
 // Proposed: only finished tasks count as tasks; returns count once, in the "sent back" part (returns per finished task). Same weights.
 // Points for tasks that are late or returned right now are the same in both, so they are left out here.
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/am-late-lib.php';
 $pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
 $logs = []; foreach ($pdo->query("SELECT user_email, stage_from, on_time, rejected, quality_score, revision_count FROM performance_logs") as $r) $logs[strtolower((string)$r['user_email'])][] = $r;
 $mai = []; foreach ($pdo->query("SELECT account_manager_id id, score, max_score, status FROM mai_report_sessions WHERE score IS NOT NULL AND max_score > 0") as $r) $mai[$r['id']][] = $r;
@@ -21,13 +22,16 @@ foreach ($pdo->query("SELECT id, name, email, role FROM team_members WHERE statu
     $new = $fin ? $part(100, round($avg($fin, 'on_time') * 100), round($avg($fin, 'quality_score')), $back) : null;
     if ($mix($old) === null) continue;
     $st = $pdo->prepare("SELECT COUNT(*) FROM posts WHERE assigned_to = ? AND due_date <> '' AND due_date < ? AND stage NOT IN ('published','scheduled','rejected','on_hold')"); $st->execute([$m['email'], date('Y-m-d')]);
-    $out[] = $m + ['all' => count($l), 'fin' => count($fin), 'ret' => count($ret), 'old' => $mix($old), 'new' => $mix($new), 'ot' => $fin ? round($avg($fin, 'on_time') * 100) : 0, 'late' => (int)$st->fetchColumn()];
+    $out[] = $m + ['all' => count($l), 'fin' => count($fin), 'ret' => count($ret), 'old' => $mix($old), 'new' => $mix($new), 'ot' => $fin ? round($avg($fin, 'on_time') * 100) : 0, 'late' => (int)$st->fetchColumn(), 'kinds' => am_late_tasks($pdo, (string)$m['email'])];
 }
 $pad = fn($t, $n) => $t . str_repeat(' ', max(0, $n - mb_strlen((string)$t)));
 echo $pad('NAME', 24) . $pad('ROLE', 26) . $pad('TASKS now', 11) . $pad('finished', 10) . $pad('returns', 9) . $pad('on time', 9) . $pad('STARS now', 11) . "proposed\n";
 foreach ($out as $r) echo $pad(mb_substr($r['name'], 0, 22), 24) . $pad($r['role'], 26) . $pad($r['all'], 11) . $pad($r['fin'], 10) . $pad($r['ret'], 9) . $pad($r['fin'] ? $r['ot'] . '%' : '-', 9) . $pad(number_format($r['old'] / 20, 1), 11) . ($r['new'] === null ? '-' : number_format($r['new'] / 20, 1)) . "\n";
 $mult = fn($x) => $x <= 60 ? 0 : ($x <= 80 ? 50 : ($x <= 90 ? 75 : 100));
-echo "\nCOMMISSION (same steps as commission-cron.php, with today's late tasks)\n";
-foreach ($out as $r) if (in_array($r['role'], ['account_manager', 'account_director', 'account_executive'], true)) { $p = min(40, $r['late'] * 8); $a = max(0, $r['old'] - $p); $b = $r['new'] === null ? null : max(0, $r['new'] - $p);
-    echo '  ' . $pad($r['name'], 24) . "late tasks {$r['late']} · score now $a -> pays {$mult($a)}%" . ($b === null ? '' : " · proposed $b -> {$mult($b)}%") . "\n"; }
+echo "\nCOMMISSION (same steps as commission-cron.php; it pays on the 1st of the month)\n";
+foreach ($out as $r) if (in_array($r['role'], ['account_manager', 'account_director', 'account_executive'], true)) {
+    $k = $r['kinds']; $n = am_late_count($k); $pay = function ($score, $late) use ($mult) { $x = max(0, $score - min(40, $late * 8)); return "$x -> {$mult($x)}%"; };
+    echo "  {$r['name']}\n      late tasks: old rule {$r['late']} · new rule $n (briefs {$k['brief']}, calendar plans {$k['plan']}, own Content/Design {$k['own']}, reviews over 1 working day {$k['review']})" . ($k['review_unknown'] ? " · {$k['review_unknown']} reviews with no date, not counted" : '') . "\n"
+        . "      old late rule: score " . $pay($r['old'], $r['late']) . "\n      IN USE NOW (new late rule, current rating): score " . $pay($r['old'], $n) . ($r['new'] === null ? '' : "\n      with the proposed rating too: score " . $pay($r['new'], $n)) . "\n";
+}
 echo "\nNothing was changed.\n";

@@ -573,7 +573,21 @@ const ROLE_OWNED_STAGE = { content_creator: "content_creation", graphic_designer
 // from "on-time rate" (which only judges tasks that DID get finished) so a
 // task that's just never moved forward can't hide from scoring by never
 // completing at all.
+// For the account team (same rule as am-late-lib.php, which decides commission): their own Brief / Content / Design past its date, and reviews waiting
+// more than ONE working day since the work was sent to them. Routines, approved work and work waiting for the client are never late.
+function amIsLate(p, now=new Date()) {
+  if(Number(p.is_routine)) return false; const today=sfLocalDay(now);
+  if(["planning","content_creation","design"].includes(p.stage)) return !!p.due_date && String(p.due_date).slice(0,10) < today;
+  if(!["internal_review","design_review"].includes(p.stage)) return false;
+  const sent=(p.stage==="design_review"?p.design_completed_at:p.content_completed_at)||sfCs(p)._sent, d=sent?parseSqlUtc(sent):null; if(!d||isNaN(d)) return false;
+  const raw=pointsBridge.appSettings?.attendance_rules, r=(typeof raw==="string"?parseMaybeJson(raw,{}):raw)||{}, wk=(r.weekendDays||[5,6]).map(Number), hol=new Set((r.holidays||[]).map(h=>typeof h==="string"?h:h?.date));
+  const off=x=>wk.includes(x.getDay())||hol.has(sfLocalDay(x)), lim=new Date(d);
+  if(off(lim)){ do{ lim.setDate(lim.getDate()+1); }while(off(lim)); lim.setHours(0,0,0,0); }
+  do{ lim.setDate(lim.getDate()+1); }while(off(lim));
+  return now>lim;
+}
 function countOverdueTasks(member, posts) {
+  if(SF_ACCT_ROLES.includes(member?.role)) return (posts||[]).filter(p=>p.assigned_to===member.email && !sfAiOwned(p) && amIsLate(p)).length;
   const ownedStage = ROLE_OWNED_STAGE[member?.role];
   const today = new Date().toISOString().split("T")[0];
   return (posts||[]).filter(p=>{
@@ -24704,7 +24718,7 @@ function MemberScoringTab({member, perfLogs, maiReportSessions, posts=[]}) {
         <div style={{background:"#ef444411",border:"1px solid #ef444455",borderRadius:12,padding:16,display:"flex",alignItems:"center",gap:12}}>
           <span style={{fontSize:22}}>⚠</span>
           <div>
-            <p style={{fontSize:13,fontWeight:800,color:"#ef4444"}}>{overdueCount} task{overdueCount===1?"":"s"} overdue{ownedStage?` in ${STAGE_MAP[ownedStage]?.label||ownedStage}`:""} — past due date, not yet handed off</p>
+            <p style={{fontSize:13,fontWeight:800,color:"#ef4444"}}>{overdueCount} task{overdueCount===1?"":"s"} overdue{ownedStage?` in ${STAGE_MAP[ownedStage]?.label||ownedStage}`:""} — {SF_ACCT_ROLES.includes(member?.role)?"past the due date, or waiting for review more than one working day":"past due date, not yet handed off"}</p>
             <p style={{fontSize:11,color:"var(--text3)",marginTop:2}}>Costing {Math.min(40,overdueCount*8)} points off the score below (raw task+check-in score was {rawPerf.score}).</p>
           </div>
         </div>
