@@ -1,6 +1,9 @@
 <?php
 /**
- * work-feedback.php — why work was sent back, and 1-5 stars for approved work. Collected only: ratings and commission don't use it yet.
+ * work-feedback.php — why work was sent back, and 1-5 stars for approved work. Points use it from 1 Feb 2027; ratings and commission don't use it yet.
+ * api.php adds kind='move' rows: who moved a due date later.
+ *   GET  → {rows}                                                              what the points need (app.jsx, calcMemberPoints); who gave a score is never sent
+ *   POST {action:"unmove", post_id}                                               the system moved this task to make room for a fix: my last "date moved" doesn't count
  *   POST {action:"back",  post_id, stage, worker, reason:"ours"|"client"|"brief"}   any team member who sends work back
  *   POST {action:"need",  post_id, stage, worker}  → {need}                        may I score this work, and has nobody scored this round yet?
  *   POST {action:"stars", post_id, stage, worker, stars:1..5}                      admin, account team, or the worker's own team leader; never yourself
@@ -11,8 +14,18 @@ header('Content-Type: application/json'); header('Cache-Control: no-store');
 function wfOut(int $c, array $x): void { http_response_code($c); echo json_encode($x, JSON_UNESCAPED_UNICODE); exit; }
 $a = authResolve(); $s = $a['session'] ?? null;
 if (!$s || ($s['user_type'] ?? '') !== 'team') wfOut(401, ['error' => 'Sign in first']);
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
+    try { $rows = authPdo()->query("SELECT kind, post_id, post_title, stage, LOWER(worker_email) worker, LOWER(am_email) am, reason, stars, created_at, (LOWER(worker_email) = LOWER(by_email)) self, IF(kind = 'move', LOWER(by_email), '') mover FROM work_feedback ORDER BY id")->fetchAll(PDO::FETCH_ASSOC); }
+    catch (Throwable $e) { wfOut(200, ['rows' => null]); }   // table not made yet
+    foreach ($rows as &$r) { $r['self'] = (int)$r['self'] === 1; $r['stars'] = $r['stars'] === null ? null : (int)$r['stars']; } unset($r);
+    wfOut(200, ['rows' => $rows]);
+}
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') wfOut(405, ['error' => 'POST only']);
 $in = json_decode((string)file_get_contents('php://input'), true) ?: []; $act = (string)($in['action'] ?? '');
+if ($act === 'unmove') {
+    try { authPdo()->prepare("DELETE FROM work_feedback WHERE kind = 'move' AND post_id = ? AND by_email = ? AND created_at > ? ORDER BY id DESC LIMIT 1")->execute([(string)($in['post_id'] ?? ''), (string)$s['email'], gmdate('Y-m-d H:i:s', time() - 120)]); } catch (Throwable $e) {}
+    wfOut(200, ['ok' => true]);
+}
 $stage = (string)($in['stage'] ?? ''); if (!in_array($stage, ['design', 'content_creation'], true)) wfOut(422, ['error' => 'Unknown stage']);
 $pdo = authPdo(); $acct = ['account_manager', 'account_director', 'account_executive'];
 $one = function (string $sql, array $v) use ($pdo) { $q = $pdo->prepare($sql); $q->execute($v); return $q->fetch(PDO::FETCH_ASSOC) ?: null; };
@@ -36,7 +49,7 @@ try {
     if ($act !== 'need' && $act !== 'stars') wfOut(422, ['error' => 'Unknown action']);
     $may = $w && !$same($w['email'], $me['email']) && ($me['role'] === 'admin' || in_array($me['role'], $acct, true) || (!empty($w['team_leader_id']) && (string)$w['team_leader_id'] === (string)$me['id']));
     // One score per round: scored already, and not sent back since.
-    $last = $one("SELECT kind FROM work_feedback WHERE post_id = ? AND stage = ? ORDER BY id DESC LIMIT 1", [$p['id'], $stage]); $need = $may && ($last['kind'] ?? '') !== 'stars';
+    $last = $one("SELECT kind FROM work_feedback WHERE post_id = ? AND stage = ? AND kind <> 'move' ORDER BY id DESC LIMIT 1", [$p['id'], $stage]); $need = $may && ($last['kind'] ?? '') !== 'stars';
     if ($act === 'need') wfOut(200, ['need' => $need]);
     if (!$may) wfOut(403, ['error' => "You can't score this work"]);
     $n = (int)($in['stars'] ?? 0); if ($n < 1 || $n > 5) wfOut(422, ['error' => 'Pick 1 to 5 stars']);

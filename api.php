@@ -341,6 +341,16 @@ try {
             } catch (Throwable $e) {}
         }
         if (!$body) { echo json_encode([]); exit; }
+        // Who postpones a task (points: only that person loses points). Not a send-back, hold or resume: those change the stage or end a leader review.
+        $moved = null;
+        if ($table === 'posts' && $TEAM && !empty($body['due_date'])) {
+            try {
+                $q = $pdo->prepare("SELECT title, client_name, stage, due_date, is_routine, is_plan_parent, leader_review_status FROM posts WHERE id = ?"); $q->execute([$id]); $o = $q->fetch(PDO::FETCH_ASSOC) ?: [];
+                $new = substr((string)$body['due_date'], 0, 10); $was = substr((string)($o['due_date'] ?? ''), 0, 10); $today = (new DateTime('now', new DateTimeZone('Africa/Cairo')))->format('Y-m-d');
+                $endsReview = ($o['leader_review_status'] ?? '') === 'pending' && array_key_exists('leader_review_status', $body) && $body['leader_review_status'] !== 'pending';
+                if ($was !== '' && $new > $was && $new > $today && empty($o['is_routine']) && empty($o['is_plan_parent']) && ($body['stage'] ?? $o['stage']) === $o['stage'] && !$endsReview) $moved = $o;
+            } catch (Throwable $e) {}
+        }
         $body = sfPhotoField($table, $body);
         $sets = [];
         $bind = [':id' => $id];
@@ -351,6 +361,8 @@ try {
         $sql = "UPDATE " . ident($table) . " SET " . implode(',', $sets) . " WHERE id = :id";
         $stmt = $pdo->prepare($sql);
         $stmt->execute($bind);
+        if ($moved) { try { $pdo->prepare("INSERT INTO work_feedback (created_at, kind, post_id, post_title, client_name, stage, by_email, by_role) VALUES (?, 'move', ?, ?, ?, ?, ?, ?)")
+            ->execute([gmdate('Y-m-d H:i:s'), $id, $moved['title'], $moved['client_name'], (string)$moved['stage'], (string)$TEAM['email'], (string)$TEAM['role']]); } catch (Throwable $e) {} }
         // A new password signs that person out of every device (the admin who reset it stays signed in).
         if (!empty($body['password_hash']) && in_array($table, ['team_members', 'client_users'], true)) {
             [$myTok] = authCredentials();

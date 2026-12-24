@@ -38,7 +38,7 @@ foreach ($out as $r) if (in_array($r['role'], ['account_manager', 'account_direc
 echo "\nCOLLECTED SO FAR: why work was sent back, and quality stars (not used in any rating yet)\n";
 try {
     $names = []; foreach ($pdo->query("SELECT email, name FROM team_members") as $r) $names[strtolower((string)$r['email'])] = $r['name'];
-    $rows = $pdo->query("SELECT LOWER(worker_email) w, SUM(reason='ours') ours, SUM(reason='client') client, SUM(reason='brief') brief, COUNT(stars) n, AVG(stars) a FROM work_feedback WHERE worker_email <> by_email GROUP BY LOWER(worker_email) ORDER BY w")->fetchAll();
+    $rows = $pdo->query("SELECT LOWER(worker_email) w, SUM(reason='ours') ours, SUM(reason='client') client, SUM(reason='brief') brief, COUNT(stars) n, AVG(stars) a FROM work_feedback WHERE kind <> 'move' AND worker_email <> by_email GROUP BY LOWER(worker_email) ORDER BY w")->fetchAll();
     if (!$rows) echo "  Nothing yet.\n"; else echo '  ' . $pad('NAME', 24) . $pad('our mistake', 13) . $pad('client changed', 16) . $pad('brief not clear', 17) . "quality stars\n";
     foreach ($rows as $r) echo '  ' . $pad(mb_substr($names[$r['w']] ?? ($r['w'] ?: 'nobody set'), 0, 22), 24) . $pad((int)$r['ours'], 13) . $pad((int)$r['client'], 16) . $pad((int)$r['brief'], 17) . ($r['n'] ? number_format((float)$r['a'], 1) . " from {$r['n']}" : '-') . "\n";
     foreach ($pdo->query("SELECT LOWER(am_email) w, COUNT(*) n FROM work_feedback WHERE reason = 'brief' AND am_email <> '' GROUP BY LOWER(am_email)")->fetchAll() as $r) echo '  Unclear briefs from ' . ($names[$r['w']] ?? $r['w']) . ": {$r['n']}\n";

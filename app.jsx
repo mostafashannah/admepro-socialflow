@@ -7860,9 +7860,9 @@ function PostFinalPreview({post}) {
 // Task title edits in place (click it, type, Enter or click away to save, Esc to cancel) — like Trello.
 // Resume a held task, or send one back: a person and a new free slot. Blocks already worked stay on the timeline (sfFreezeWork).
 const sfTrackedTotal = id => Math.round((window.__sfData?.timeEntries||[]).filter(t=>t.post_id===id).reduce((a,t)=>a+(Number(t.total_seconds)||0)+(t.status==="active"?Math.max(0,(Date.now()-parseSqlUtc(t.started_at).getTime())/1000):0),0));
-// ── Work feedback (work-feedback.php) ── why work was sent back, and 1-5 stars for approved work. Collected only: no rating or commission uses it yet.
+// ── Work feedback (work-feedback.php) ── why work was sent back, and 1-5 stars for approved work. Points use it from 1 Feb 2027; no rating or commission uses it yet.
 const SF_WHY = [["ours","Our mistake","The work needs fixing"],["client","Client changed their mind","The work was right"],["brief","Brief not clear","Information was missing or wrong"]];
-const sfFbSend = body => fetch("/work-feedback.php",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(async r=>{ const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||"Couldn't save"); return j; });
+const sfFbSend = body => fetch("/work-feedback.php",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(async r=>{ const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||"Couldn't save"); if(body.action!=="need") window.dispatchEvent(new Event("sf-feedback-saved")); return j; });
 function SfWhy({value, onPick}){
   return <div role="group" aria-label="Why is it going back?" style={{display:"flex",flexDirection:"column",gap:6}}>{SF_WHY.map(([k,t,d])=><button key={k} type="button" onClick={()=>onPick(k)} aria-pressed={value===k} style={{textAlign:"left",padding:"9px 12px",borderRadius:10,cursor:"pointer",color:"var(--text)",border:`${value===k?2:1}px solid ${value===k?"#000":"var(--border2)"}`,background:"var(--surface)"}}><b style={{fontSize:13.5}}>{t}</b><span style={{display:"block",fontSize:12,color:"var(--text2)"}}>{d}</span></button>)}</div>;
 }
@@ -48526,15 +48526,23 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
 // ════════════════════════════════════════════════════════════════
 const POINTS_RULES_DEFAULT = [
   ["task_on_time",   "Task delivered on time",                 10],
-  ["task_clean",     "Delivered with no revisions",             5],
+  ["task_clean",     "Delivered with no revisions (from 1 Feb: once approved)", 5],
   ["task_late",      "Task delivered late",                    -5],
   ["routine_done",   "Routine task closed, all points ticked",  3],
   ["routine_missed", "Routine task missed",                    -5],
-  ["extension",      "Due date moved (each time)",             -3],
+  ["extension",      "Due date moved (from 1 Feb: only for who moved it)", -3],
   ["mai_full",       "Mai check-in completed, all points",      5],
   ["mai_missed",     "Mai check-in missed",                   -10],
   ["lead_won",       "Lead closed won",                        25],
   ["prayer",         "Prayer marked done (each prayer)",        1],
+  // From 1 Feb 2027 (POINTS_V2_FROM): returns, quality stars and the monthly score.
+  ["returned",       "From 1 Feb: task returned, our mistake (each time)", -5],
+  ["stars5",         "From 1 Feb: work scored 5 stars",         5],
+  ["stars4",         "From 1 Feb: work scored 4 stars",         3],
+  ["score45",        "From 1 Feb: month score 4.5 or more",   100],
+  ["score40",        "From 1 Feb: month score 4.0 to 4.4",     60],
+  ["score35",        "From 1 Feb: month score 3.5 to 3.9",     30],
+  ["score_up",       "From 1 Feb: month score up 0.3 or more", 30],
   // From the time tracked on tasks: after 9 PM (Cairo) each working day, under 7 tracked hours = a deduction for that day.
   ["short_day",      "Tracked task time under 7 hours (daily, after 9 PM)", -10],
   // Team leaders also earn/lose from how their team performs (each task delivered by someone they lead).
@@ -48551,36 +48559,79 @@ function pointsConfig(appSettings) {
   const rules = {}; POINTS_RULES_DEFAULT.forEach(([k,,v]) => { rules[k] = (c.rules && c.rules[k] != null && !isNaN(Number(c.rules[k]))) ? Number(c.rules[k]) : v; });
   return { enabled: !!c.enabled, visibility: c.visibility || "private", reward_note: c.reward_note || "", rules, adjustments: Array.isArray(c.adjustments) ? c.adjustments : [], prizes: Array.isArray(c.prizes) ? c.prizes : [], redemptions: Array.isArray(c.redemptions) ? c.redemptions : [], start_month: c.start_month || "", members: Array.isArray(c.members) ? c.members : null, member_starts: (c.member_starts && typeof c.member_starts === "object") ? c.member_starts : {} };
 }
+// ── Points rules from 1 Feb 2027 ── earlier days keep the old rules, so points already earned never change.
+const POINTS_V2_FROM = "2027-02-01", POINTS_MIN_TASKS = 10;
+const sfCairoMonth = () => new Date().toLocaleDateString("en-CA",{timeZone:"Africa/Cairo"}).slice(0,7);
+const sfPrevMonth = ym => { const [y,m]=ym.split("-").map(Number); return m===1?`${y-1}-12`:`${y}-${String(m-1).padStart(2,"0")}`; };
+const sfNextMonth = ym => { const [y,m]=ym.split("-").map(Number); return m===12?`${y+1}-01`:`${y}-${String(m+1).padStart(2,"0")}`; };
+const sfPostMap = (()=>{ let ref=null, map=new Map(); return posts=>{ if(ref!==posts){ ref=posts; map=new Map((posts||[]).map(p=>[p.id,p])); } return map; }; })();
+// Returns that count against this person: their own mistakes; for the account team, briefs that weren't clear.
+const sfFaults = (email, role) => { const me=String(email||"").toLowerCase(), acct=SF_ACCT_ROLES.includes(role); return (pointsBridge.feedback||[]).filter(f=>f.kind==="back" && (acct?(f.reason==="brief"&&f.am===me):(f.reason==="ours"&&f.worker===me&&!f.self))); };
+// Approved = past the review of the step this person did.
+const sfStepApproved = (p, from) => !p ? true : from==="design" ? ["client_approval","approved","scheduled","published"].includes(p.stage) : from==="content_creation" ? !["client_request","planning","content_creation","internal_review","rejected","on_hold"].includes(p.stage) : true;
+// One month's score out of 5: on time 40, right first time 40 (1 return = half, 2 = zero), quality stars 20 (without stars: 50 / 50). Used only for points.
+function sfMonthScore(email, role, ym, perfLogs) {
+  const T=(perfLogs||[]).filter(l=>l.user_email===email && !(l.stage_from||"").startsWith("returned_") && String(l.completed_at||l.created_at||"").slice(0,7)===ym);
+  if(!T.length || !pointsBridge.feedback) return {n:T.length, score:null};
+  const me=String(email).toLowerCase(), ids=new Set(T.map(l=>l.post_id)), upTo=f=>String(f.created_at||"").slice(0,7)<=ym, back={};   // a closed month never changes later
+  sfFaults(email, role).filter(upTo).forEach(f=>{ back[f.post_id]=(back[f.post_id]||0)+1; });
+  const stars=pointsBridge.feedback.filter(f=>f.kind==="stars"&&f.worker===me&&ids.has(f.post_id)&&upTo(f)).map(f=>f.stars);
+  const onTime=T.filter(l=>Number(l.on_time)===1).length/T.length*100, first=T.reduce((a,l)=>a+([100,50][back[l.post_id]||0]||0),0)/T.length, avg=stars.length?stars.reduce((a,b)=>a+b,0)/stars.length:null;
+  const pct=avg==null?(onTime+first)/2:onTime*0.4+first*0.4+avg*20*0.2;
+  return {n:T.length, onTime:Math.round(onTime), first:Math.round(first), stars:avg==null?null:Math.round(avg*10)/10, score:Math.round(pct/2)/10};
+}
+const sfScoreKey = s => s>=4.5?"score45":s>=4?"score40":s>=3.5?"score35":null;
 // month = "YYYY-MM". Returns {total, lines:[{date,label,pts}]}
 function calcMemberPoints(member, month, {perfLogs, posts, maiSessions, leads, cfg}) {
   const lines = []; const R = cfg.rules; const ps = (cfg.member_starts && cfg.member_starts[member.email]) || "";   // this person's own start day (set when points were switched on for them)
   const inM = d => !!d && (month ? String(d).slice(0,7) === month : (!cfg.start_month || String(d).slice(0,7) >= cfg.start_month)) && (!ps || String(d).slice(0,10) >= ps);
   const add = (date, key, label) => { if (R[key]) lines.push({date: String(date||"").slice(0,10), label, pts: R[key]}); };
   const email = member.email;
+  const v2 = d => String(d||"").slice(0,10) >= POINTS_V2_FROM, fbOn = !!pointsBridge.feedback, pmap = sfPostMap(posts), faults = new Set(sfFaults(email, member.role).map(f=>f.post_id));
   (perfLogs||[]).forEach(l => {
     if (l.user_email !== email || (l.stage_from||"").startsWith("returned_")) return;
     const d = l.completed_at || l.created_at; if (!inM(d)) return;
     const t = l.post_title || "task";
     if (l.on_time === true || l.on_time === 1 || l.on_time === "1") add(d, "task_on_time", `On time: ${t}`); else add(d, "task_late", `Late: ${t}`);
-    if (!(Number(l.revision_count) > 0) && !(l.rejected === true || l.rejected === 1 || l.rejected === "1")) add(d, "task_clean", `No revisions: ${t}`);
+    if (v2(d)) { if (fbOn && !faults.has(l.post_id) && sfStepApproved(pmap.get(l.post_id), l.stage_from)) add(d, "task_clean", `Approved, no revisions: ${t}`); }
+    else if (!(Number(l.revision_count) > 0) && !(l.rejected === true || l.rejected === 1 || l.rejected === "1")) add(d, "task_clean", `No revisions: ${t}`);
   });
+  if (fbOn) {
+    const me = email.toLowerCase(), acct = SF_ACCT_ROLES.includes(member.role);
+    pointsBridge.feedback.forEach(f => {
+      const d = f.created_at; if (!v2(d) || !inM(d)) return; const t = f.post_title || "task";
+      if (f.kind === "back" && f.reason === "ours" && f.worker === me && !f.self && !acct) add(d, "returned", `Returned: ${t}`);
+      else if (f.kind === "stars" && f.worker === me && f.stars >= 4) add(d, f.stars === 5 ? "stars5" : "stars4", `${f.stars}-star work: ${t}`);
+      else if (f.kind === "move" && f.mover === me) add(d, "extension", `Due date moved: ${t}`);
+    });
+    // The bonus for a month is given once that month is over.
+    for (let ym = POINTS_V2_FROM.slice(0,7), now = sfCairoMonth(); ym < now; ym = sfNextMonth(ym)) {
+      const [y,mo] = ym.split("-").map(Number), last = `${ym}-${new Date(Date.UTC(y,mo,0)).getUTCDate()}`; if (!inM(last)) continue;
+      const s = sfMonthScore(email, member.role, ym, perfLogs); if (s.score == null || s.n < POINTS_MIN_TASKS) continue;
+      const k = sfScoreKey(s.score), b = sfMonthScore(email, member.role, sfPrevMonth(ym), perfLogs);
+      if (k) add(last, k, `Month score ${s.score.toFixed(1)} (${s.n} tasks)`);
+      if (b.score != null && b.n >= POINTS_MIN_TASKS && Math.round((s.score - b.score)*10) >= 3) add(last, "score_up", `Score up from ${b.score.toFixed(1)} to ${s.score.toFixed(1)}`);
+    }
+  }
   // Team leader: the points of the people they lead (team_leader_id) flow into the leader's score as well.
   const crew = (pointsBridge.team||[]).filter(t => t.team_leader_id && t.team_leader_id === member.id && t.email && t.email !== email);
   if (crew.length) {
     const crewEmails = new Set(crew.map(t=>t.email));
     const nameOf = e => (crew.find(t=>t.email===e)?.name||"").split(" ")[0];
+    const crewFaults = new Set(crew.flatMap(t => sfFaults(t.email, t.role).map(f => t.email+"|"+f.post_id)));
+    (pointsBridge.feedback||[]).forEach(f => { const c = f.kind === "move" && v2(f.created_at) && inM(f.created_at) && crew.find(t=>t.email.toLowerCase()===f.mover); if (c) add(f.created_at, "team_extension", `Team due date moved (${nameOf(c.email)}): ${f.post_title||"task"}`); });
     (perfLogs||[]).forEach(l => {
       if (!crewEmails.has(l.user_email) || (l.stage_from||"").startsWith("returned_")) return;
       const d = l.completed_at || l.created_at; if (!inM(d)) return;
       const t = `${nameOf(l.user_email)} — ${l.post_title || "task"}`;
       if (l.on_time === true || l.on_time === 1 || l.on_time === "1") add(d, "team_on_time", `Team on time: ${t}`); else add(d, "team_late", `Team late: ${t}`);
-      if (!(Number(l.revision_count) > 0) && !(l.rejected === true || l.rejected === 1 || l.rejected === "1")) add(d, "team_clean", `Team no revisions: ${t}`);
+      if (v2(d) ? (fbOn && !crewFaults.has(l.user_email+"|"+l.post_id) && sfStepApproved(pmap.get(l.post_id), l.stage_from)) : (!(Number(l.revision_count) > 0) && !(l.rejected === true || l.rejected === 1 || l.rejected === "1"))) add(d, "team_clean", `Team no revisions: ${t}`);
     });
     (posts||[]).forEach(p => {
       if (p.is_routine || !p.due_history) return;
       const who = [p.assigned_to, p.design_assigned_to, p.content_assigned_to].find(e => crewEmails.has(e)); if (!who) return;
       let hist = []; try { hist = Array.isArray(p.due_history) ? p.due_history : JSON.parse(p.due_history); } catch(e) {}
-      (hist||[]).forEach(h => { if (h && inM(h.date || h.at) && h.to && String(h.to).slice(0,10) > String(h.date || h.at).slice(0,10)) add(h.date || h.at, "team_extension", `Team due date moved (${nameOf(who)}): ${p.title}`); });
+      (hist||[]).forEach(h => { if (h && !v2(h.date || h.at) && inM(h.date || h.at) && h.to && String(h.to).slice(0,10) > String(h.date || h.at).slice(0,10)) add(h.date || h.at, "team_extension", `Team due date moved (${nameOf(who)}): ${p.title}`); });
     });
   }
   (posts||[]).forEach(p => {
@@ -48592,7 +48643,7 @@ function calcMemberPoints(member, month, {perfLogs, posts, maiSessions, leads, c
     }
     if (!p.due_history || ![p.assigned_to, p.design_assigned_to, p.content_assigned_to].includes(email)) return;
     let hist = []; try { hist = Array.isArray(p.due_history) ? p.due_history : JSON.parse(p.due_history); } catch(e) {}
-    (hist||[]).forEach(h => { if (h && inM(h.date || h.at) && h.to && String(h.to).slice(0,10) > String(h.date || h.at).slice(0,10)) add(h.date || h.at, "extension", `Due date moved: ${p.title}`); });
+    (hist||[]).forEach(h => { if (h && !v2(h.date || h.at) && inM(h.date || h.at) && h.to && String(h.to).slice(0,10) > String(h.date || h.at).slice(0,10)) add(h.date || h.at, "extension", `Due date moved: ${p.title}`); });
   });
   (maiSessions||[]).forEach(s => {
     if (s.account_manager_email !== email || !inM(s.report_date || s.started_at)) return;
@@ -48787,6 +48838,14 @@ function RedemptionRequests({cfg}) {
   );
 }
 const POINTS_ROLES_EXCLUDED = ["admin","accountant","office_boy","client"];
+// This month's score and the bonus it is heading for.
+function PointsMonthScore({member, month, perfLogs, cfg}) {
+  const s = sfMonthScore(member.email, member.role, month, perfLogs), k = s.score==null?null:sfScoreKey(s.score), open = month>=sfCairoMonth(), few = s.n<POINTS_MIN_TASKS;
+  return <div className="sf-pt-score" style={{padding:"12px 14px",borderRadius:10,background:"var(--surface2)",border:"1px solid var(--border)",display:"flex",flexDirection:"column",gap:4}}>
+    <p style={{fontSize:14,fontWeight:800}}>{open?"Month score so far":"Month score"}: {s.score==null?"–":s.score.toFixed(1)}{!few&&k&&cfg.rules[k]?<span style={{color:"#05944F"}}> · {open?`on the way to +${cfg.rules[k]}`:`+${cfg.rules[k]}`} points</span>:""}</p>
+    <p style={{fontSize:12,color:"var(--text2)",lineHeight:1.5}}>{s.score==null?"Your first finished task this month starts your score.":`On time ${s.onTime}% · right first time ${s.first}%${s.stars!=null?` · quality ${s.stars.toFixed(1)} of 5`:""}.`} {few?`The bonus needs ${POINTS_MIN_TASKS} finished tasks (${s.n} now).`:open&&s.score<4.5?`Reach ${s.score>=4?"4.5":s.score>=3.5?"4.0":"3.5"} for +${cfg.rules[s.score>=4?"score45":s.score>=3.5?"score40":"score35"]}.`:""}</p>
+  </div>;
+}
 function MyPointsCard({member, cfg, data, month}) {
   const [all, setAll] = useState(false);
   const r = calcMemberPoints(member, month, {...data, cfg});
@@ -48819,6 +48878,7 @@ function MyPointsCard({member, cfg, data, month}) {
         {tile("Lost", loss, "#f43f5e", Icons.alert)}
         {tile("Balance", bal.balance, "#8b5cf6", Icons.wallet)}
       </div>
+      {month+"-01">=POINTS_V2_FROM&&pointsBridge.feedback&&<PointsMonthScore member={member} month={month} perfLogs={data.perfLogs} cfg={cfg}/>}
       {cfg.reward_note&&<div style={{fontSize:12,color:"var(--text2)",display:"flex",alignItems:"center",gap:8,padding:"10px 12px",borderRadius:10,background:"var(--accent)10",border:"1px dashed var(--accent)55"}}><Ico d={Icons.award} size={14} stroke="var(--accent)"/>{cfg.reward_note}</div>}
       <div>
         <p style={{fontSize:12,fontWeight:800,color:"var(--text2)",marginBottom:8,textTransform:"uppercase",letterSpacing:"0.05em"}}>Activity</p>
@@ -59026,6 +59086,13 @@ function App() {
   },[currentUser?.role, page, rolePermsMap]);
 
   const [appSettings, setAppSettings] = useState(SEED.appSettings);
+  // Send-back reasons, stars and moved dates for the points. null = not loaded (then no new-rule points are shown).
+  const [workFeedback, setWorkFeedback] = useState(null);
+  useEffect(()=>{
+    if(!currentUser?.email || currentUser.role==="client") return;
+    const load=()=>fetch("/work-feedback.php",{credentials:"include",cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>{ if(Array.isArray(j?.rows)) setWorkFeedback(j.rows); }).catch(()=>{});
+    load(); window.addEventListener("sf-feedback-saved",load); return ()=>window.removeEventListener("sf-feedback-saved",load);
+  },[currentUser?.email]);
   // Mirror the team-wide agent config into a global so agentAI() (a plain
   // helper, not a component) can read each agent's model/skills at call time.
   useEffect(()=>{
@@ -60603,7 +60670,7 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
     const found=(data.posts||[]).find(p=>String(p.id)===id);
     if(found){ setSelectedPost(found); try{ const u=new URL(window.location.href); u.searchParams.delete("open_post"); window.history.replaceState({},"",u.toString()); }catch(e){} }
   },[(data.posts||[]).length]);
-  pointsBridge.appSettings = appSettings; pointsBridge.leads = data.leads||[]; pointsBridge.team = data.team||[]; pointsBridge.leaves = data.leaveRequests||[]; pointsBridge.prayers = data.prayerLogs||[]; pointsBridge.quotes = data.quotes||[]; pointsBridge.invoices = data.invoices||[]; pointsBridge.onSaveSettings = (x)=>saveAppSettings(x); pointsBridge.currentUser = currentUser;
+  pointsBridge.feedback = workFeedback; pointsBridge.appSettings = appSettings; pointsBridge.leads = data.leads||[]; pointsBridge.team = data.team||[]; pointsBridge.leaves = data.leaveRequests||[]; pointsBridge.prayers = data.prayerLogs||[]; pointsBridge.quotes = data.quotes||[]; pointsBridge.invoices = data.invoices||[]; pointsBridge.onSaveSettings = (x)=>saveAppSettings(x); pointsBridge.currentUser = currentUser;
   clientAssetsBridge.assets = data.assets; clientAssetsBridge.addAsset = addAsset; clientAssetsBridge.clients = data.clients||[];
 
   const updateAsset = async (id, patch) => {
@@ -62008,7 +62075,7 @@ Return ONLY valid JSON (no markdown, no explanation):
   const applyMoves = (moves, who, forTitle) => {
     if(!moves.length) return; const name=(data.team||[]).find(m=>m.email===who)?.name||"the designer";
     setData(d=>({...d, posts:d.posts.map(p=>{ const m=moves.find(x=>x.id===p.id); return m?{...p,due_date:m.due_date,due_time:m.due_time}:p; })}));
-    moves.forEach(m=>{ ue("Post", m.id, {due_date:m.due_date, due_time:m.due_time}).catch(()=>{}); pushNote(m.am, "Task moved later", `"${m.title}" is now due ${m.day?`${m.day} `:""}${m.now} (was ${m.was}), to make room for a fix on "${forTitle}".`, m.id); });
+    moves.forEach(m=>{ ue("Post", m.id, {due_date:m.due_date, due_time:m.due_time}).then(()=>m.day&&sfFbSend({action:"unmove",post_id:m.id})).catch(()=>{}); pushNote(m.am, "Task moved later", `"${m.title}" is now due ${m.day?`${m.day} `:""}${m.now} (was ${m.was}), to make room for a fix on "${forTitle}".`, m.id); });
     pushNote(who, "Your timeline changed", `Fix "${forTitle}" right after your current task. ${moves.length} task${moves.length===1?"":"s"} moved later, with new due times.`, moves[0].id);
     logActivity("Tasks moved for a fix","tasks",`${moves.length} task(s) of ${name} moved later for "${forTitle}"`,"success","",currentUser?.email);
   };
