@@ -48701,6 +48701,14 @@ function pointsBalance(member, cfg, data) {
   const spent = (cfg.redemptions||[]).filter(r=>r.email===member.email && r.status!=="rejected").reduce((s,r)=>s+(Number(r.cost)||0),0);
   return {earned, spent, balance: earned - spent};
 }
+// For the admin deciding on a prize: points this person had when they asked (that day included, earlier prizes taken off), and what is left now with every waiting request already taken.
+function pointsAtRequest(r, cfg, data) {
+  const m = (pointsBridge.team||[]).find(t=>t.email===r.email); if (!m) return null;
+  const list = cfg.redemptions||[], at = list.findIndex(x=>x.id===r.id), day = String(r.date||"").slice(0,10);
+  const earned = calcMemberPoints(m, "", {...data, cfg}).lines.filter(l=>l.date<=day).reduce((s,l)=>s+l.pts,0);
+  const before = list.slice(0,at).filter(x=>x.email===r.email && x.status!=="rejected").reduce((s,x)=>s+(Number(x.cost)||0),0);
+  return {had: earned-before, left: pointsBalance(m, cfg, data).balance};
+}
 async function savePointsPatch(mutate) {
   let raw = pointsBridge.appSettings?.points_system; if (typeof raw==="string") { try { raw = JSON.parse(raw); } catch(e) { raw = {}; } }
   raw = raw || {};
@@ -48825,12 +48833,12 @@ function RedemptionRequests({cfg}) {
       <p style={{fontSize:14,fontWeight:800,display:"flex",alignItems:"center",gap:6}}><Ico d={Icons.award} size={16} stroke="var(--accent)"/>Prize requests {pend.length>0&&<span style={{fontSize:11,background:"#f59e0b",color:"#fff",borderRadius:99,padding:"2px 8px",marginLeft:6}}>{pend.length} pending</span>}</p>
       {pend.map(r=>(
         <div key={r.id} style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",padding:"8px 10px",borderRadius:8,background:"var(--surface2)"}}>
-          <span style={{flex:1,minWidth:180,fontSize:13}}><b>{r.name}</b> — {r.prize} ({prizeValueText(r)}) · {r.cost} pts · {r.date}</span>
+          <span style={{flex:1,minWidth:180,fontSize:13}}><b>{r.name}</b> — {r.prize} ({prizeValueText(r)}) · {r.cost} pts · {r.date}{(()=>{ const b=pointsAtRequest(r,cfg,pointsData()); return b&&<span className="sf-pt-req" style={{display:"block",fontSize:12,marginTop:3,color:"var(--text2)"}}>Had {b.had} pts when they asked{b.had<r.cost?<b style={{color:"#ef4444"}}> (not enough)</b>:""} · {b.left<0?<b style={{color:"#ef4444"}}>{b.left} pts left now</b>:`${b.left} pts left now`}, after this prize</span>; })()}</span>
           <button onClick={()=>decide(r.id,"approved")} style={{padding:"6px 12px",borderRadius:8,fontSize:12,fontWeight:800,border:"none",background:"#10b981",color:"#fff",cursor:"pointer"}}>Approve</button>
           <button onClick={()=>decide(r.id,"rejected")} style={{padding:"6px 12px",borderRadius:8,fontSize:12,fontWeight:800,border:"1px solid #ef444455",background:"#ef444411",color:"#ef4444",cursor:"pointer"}}>Reject</button>
         </div>
       ))}
-      {pend.length>0&&<p style={{fontSize:11,color:"var(--text3)"}}>Approving records the redemption and deducts the points. Add the money to payroll / the time off to their leave yourself (it isn't applied automatically).</p>}
+      {pend.length>0&&<p style={{fontSize:11,color:"var(--text3)"}}>The points are taken when the person asks; Reject gives them back. Approving time off adds it to their leave by itself, so don't add it again. Money must be added to payroll by you.</p>}
       {done.map(r=>(
         <div key={r.id} style={{fontSize:12,color:"var(--text3)"}}>{r.date} · {r.name} — {r.prize} · <span style={{color:r.status==="approved"?"#10b981":"#ef4444",fontWeight:700}}>{r.status}</span></div>
       ))}
