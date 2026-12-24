@@ -155,6 +155,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
         sf_out(200, ['chats' => $out]);
     }
+    // All chats page on the website: every chat of the signed-in person, names and dates only (messages are read when a chat is opened)
+    if ($act === 'pro_list') {
+        $st = $pdo->prepare("SELECT id, title, created_at, updated_at, shared_with, is_shared_copy,
+              (title = 'Island' OR title LIKE 'Island until %' OR CAST(messages AS CHAR) LIKE '%mac_island%') AS island
+            FROM pro_chat_sessions WHERE user_email = ? AND (CAST(messages AS CHAR) LIKE '%\"role\": \"user\"%' OR CAST(messages AS CHAR) LIKE '%\"role\":\"user\"%')");
+        $st->execute([$email]); $out = [];
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $out[] = ['id' => (string)$r['id'], 'title' => (string)($r['title'] ?: 'New conversation'), 'created_at' => $r['created_at'], 'updated_at' => $r['updated_at'],
+            'shared_with' => json_decode((string)$r['shared_with'], true) ?: [], 'is_shared_copy' => (int)$r['is_shared_copy'] === 1, 'island' => (int)$r['island'] === 1];
+        sf_out(200, ['member' => $memberId, 'chats' => $out]);
+    }
     if ($act === 'pro_chat') {
         $st = $pdo->prepare("SELECT messages FROM pro_chat_sessions WHERE id = ? AND user_email = ?"); $st->execute([(string)($in['id'] ?? ''), $email]); $raw = $st->fetchColumn();
         if ($raw === false) sf_out(404, ['error' => 'Chat not found']);

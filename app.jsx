@@ -2261,8 +2261,8 @@ async function sfImageBlock(url, maxPx=1600, always=false){
     return {type:"image",source:{type:"base64",media_type:"image/jpeg",data:c.toDataURL("image/jpeg",0.85).split(",")[1]}};
   }catch(_){ return null; }
 }
-// Auto-update: every 2 minutes check whether a newer app.js is live. If so, show a bar; reload by itself
-// the next time the tab is shown again or after 10 idle minutes, so nobody runs an old version for long.
+// Auto-update: every 5 minutes check whether a newer app.js is live. If so, show "Update ready". Coming back to the tab never reloads;
+// it reloads by itself only after 30 minutes without use, and never while something typed isn't saved.
 (function sfUpdateWatch(){
   // Shows the bar only when the server has a HIGHER version than the code actually running in this tab.
   // Refresh loads the page with a fresh URL (?v=…) so the browser can't hand back its cached copy.
@@ -2275,14 +2275,17 @@ async function sfImageBlock(url, maxPx=1600, always=false){
   const aiBusy=()=>Object.values(window.__sfAiStatus||{}).some(v=>v&&v.state==="working");
   const go=(force)=>{ if(aiBusy() && !force) return; try{ const t=Number(sessionStorage.getItem("sf_upd_reload")||0); if(!force && Date.now()-t<10*60000) return; sessionStorage.setItem("sf_upd_reload",String(Date.now())); }catch(_){}
     const u=new URL(location.href); u.searchParams.set("v",String(newer||Date.now())); location.replace(u.toString()); };
+  // Fields someone typed in that still hold text. Closing the form or sending the message clears it.
+  const typed=new Set();
+  document.addEventListener("input",e=>{ const t=e.target; if(t && !t.closest?.("[data-sf-nosave]") && t.type!=="search") typed.add(t); },true);
+  const unsaved=()=>{ for(const t of typed){ if(!t.isConnected) typed.delete(t); else if(String(t.isContentEditable?t.textContent:t.value||"").trim()) return true; } return false; };
   const showBar=()=>{ if(document.getElementById("sf-upd")) return; const b=document.createElement("div"); b.id="sf-upd";
     b.style.cssText="position:fixed;right:14px;bottom:14px;z-index:99999;background:var(--surface2,#222);color:var(--text2,#bbb);border:1px solid var(--border,#333);padding:5px 10px;border-radius:99px;font:600 11px system-ui;cursor:pointer;opacity:.85";
     b.title="A newer version is ready. Click to load it (AI jobs in progress keep running until you do)."; b.textContent="● Update ready";
     b.onclick=()=>{ if(aiBusy() && !confirm("Yahia/Ziad are still working here — refreshing now stops them. Refresh anyway?")) return; go(true); }; document.body.appendChild(b); };
   // clean the ?v= from the address bar after a refresh
   try{ const u=new URL(location.href); if(u.searchParams.has("v")){ u.searchParams.delete("v"); history.replaceState(null,"",u.toString()); } }catch(_){}
-  setInterval(async()=>{ try{ const v=await ver(); if(v>running){ newer=v; showBar(); if(Date.now()-lastAct>30*60000) go(false); } }catch(_){} }, 300000);
-  document.addEventListener("visibilitychange",()=>{ if(newer>running && document.visibilityState==="visible") go(false); });
+  setInterval(async()=>{ try{ const v=await ver(); if(v>running){ newer=v; showBar(); if(Date.now()-lastAct>30*60000 && !unsaved()) go(false); } }catch(_){} }, 300000);
 })();
 // Live status of AI agents per task (shown above the task's comment box).
 window.__sfAiStatus = window.__sfAiStatus || {};
@@ -53862,7 +53865,7 @@ Rules:
 
 // Chats made in the Mac island app: every message written there carries via:"mac_island" (the island runs this site hidden with ?island_engine=1).
 const SF_IN_ISLAND = (()=>{ try{ return new URLSearchParams(window.location.search).get("island_engine")==="1"; }catch(e){ return false; } })();
-const isIslandChat = (s) => /^Island( until .*)?$/.test(s?.title||"") || (s?.messages||[]).some(m=>m.via==="mac_island");
+const isIslandChat = (s) => !!s?.island || /^Island( until .*)?$/.test(s?.title||"") || (s?.messages||[]).some(m=>m.via==="mac_island");
 // Scoped per-user (by email) so switching who's logged in on the same
 // browser — including an admin using "Access Account" to view as someone
 // else — never shows one person's Pro chat history to another.
@@ -53912,6 +53915,17 @@ async function fetchProSessionsFromServer(email){
     return {id:row.id, user_id:row.user_email, client_id:row.client_id||"", title:row.title||"New conversation",
       created_at:row.created_at, updated_at:row.updated_at, messages, shared_with, is_shared_copy: !!(row.is_shared_copy==1||row.is_shared_copy===true)};
   });
+}
+// Every chat the signed-in person has, names and dates only — for the All chats list. These rows have no messages: never save them back.
+// null = couldn't be read, false = you are viewing as someone else (the login is not theirs).
+async function fetchProChatList(memberId){
+  try{
+    const r = await fetch("/island.php", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action:"pro_list"})});
+    if(!r.ok) return null;
+    const d = await r.json(); if(!Array.isArray(d.chats)) return null;
+    if(String(d.member||"")!==String(memberId||"")) return false;
+    return d.chats.map(x=>({...x, light:true}));
+  }catch(e){ return null; }
 }
 // Upsert one session to the server. Returns the session, with `id` swapped to
 // the real server id the first time it's created (mirrors how every other
@@ -56409,9 +56423,34 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
   const [nbServerChats,setNbServerChats] = useState(null);
   const [nbChatsState,setNbChatsState] = useState("idle"); // loading | ok | error
   const [nbRetry,setNbRetry] = useState(0);
+  const [nbIndex,setNbIndex] = useState(null);    // all chats, names and dates only
+  const [nbSearch,setNbSearch] = useState("");
+  const [nbOpening,setNbOpening] = useState("");  // id of the chat being read from the server
+  // The whole chat (with its messages) for a row of the list; null when it can't be read.
+  const nbFull = async (x) => {
+    const here = (chatSessions||[]).find(s=>s.id===x.id) || (x.light?null:x);
+    if(String(x.id).startsWith("local_")) return here;
+    const r = await qe("ProChatSession", {id:x.id}, null, 1), row = r.ok && r.entities?.[0];
+    if(!row) return here;
+    const arr = v=>{ if(Array.isArray(v)) return v; try{ const p=JSON.parse(v||"[]"); return Array.isArray(p)?p:[]; }catch(e){ return []; } };
+    const there = {id:row.id, user_id:row.user_email, client_id:row.client_id||"", title:row.title||"New conversation", created_at:row.created_at, updated_at:row.updated_at,
+      messages:arr(row.messages), shared_with:arr(row.shared_with), is_shared_copy:Number(row.is_shared_copy)===1};
+    return here && (here.messages||[]).length>there.messages.length ? here : there;
+  };
+  const nbOpen = async (x) => {
+    if(nbOpening) return; setNbOpening(x.id);
+    const s = await nbFull(x).catch(()=>null); setNbOpening("");
+    if(!s){ alert("This chat couldn't be opened. Check your connection and try again."); return; }
+    loadSession(s); setNbList(false);
+  };
   useEffect(()=>{ if(!nbList) return; let live=true; setNbChatsState("loading");
     const email=currentUser?.email;
-    (async()=>{ let r=await fetchProSessionsFromServer(email);
+    (async()=>{
+      const list=(await fetchProChatList(currentUser?.id)) ?? (await fetchProChatList(currentUser?.id)); // one quick retry
+      if(!live) return;
+      if(list){ setNbIndex(list); setNbChatsState("ok"); return; }
+      setNbIndex(null);
+      let r=await fetchProSessionsFromServer(email);
       if(r===null) r=await fetchProSessionsFromServer(email); // one quick retry
       if(!live) return;
       if(r===null){ setNbChatsState("error"); return; }
@@ -56423,12 +56462,16 @@ function ProHomePage({currentUser, data, onAction, onDirectAction, setPage, onUp
   const nbChatMenu = (x) => (
     <span onClick={e=>e.stopPropagation()} style={{display:"inline-flex",flexShrink:0}}>
       <ChatSessionMenu
-        onRename={()=>{ const t=window.prompt("Rename chat", cleanSessionTitle(x.title)); if(t&&t.trim()){ const up={...x,title:t.trim()}; setChatSessions(prev=>{ const n=prev.map(y=>y.id===x.id?up:y); saveProSessions(n, currentUser?.email); return n; }); setNbServerChats(prev=>prev?prev.map(y=>y.id===x.id?up:y):prev); persistProSessionToServer(up, currentUser?.email); } }}
-        onDelete={()=>{ if(!window.confirm("Delete this chat?")) return; deleteProSessionFromServer(x.id); setChatSessions(prev=>{ const n=prev.filter(y=>y.id!==x.id); saveProSessions(n, currentUser?.email); return n; }); setNbServerChats(prev=>prev?prev.filter(y=>y.id!==x.id):prev); if(x.id===activeChatId) setActiveChatId(""); }}
-        onShare={isSharedCopy(x)?null:m=>shareSession(x,m)} onUnshare={email=>unshareSession(x,email)} sharedWith={x.shared_with}
+        onRename={()=>{ const t=window.prompt("Rename chat", cleanSessionTitle(x.title)); if(t&&t.trim()){ const ren=y=>y.id===x.id?{...y,title:t.trim()}:y; setChatSessions(prev=>{ const n=prev.map(ren); saveProSessions(n, currentUser?.email); return n; }); setNbServerChats(prev=>prev?prev.map(ren):prev); setNbIndex(prev=>prev?prev.map(ren):prev);
+          if(!String(x.id).startsWith("local_")) ue("ProChatSession", x.id, {title:t.trim()}); } }}
+        onDelete={()=>{ if(!window.confirm("Delete this chat?")) return; const rest=y=>y.id!==x.id; deleteProSessionFromServer(x.id); setChatSessions(prev=>{ const n=prev.filter(rest); saveProSessions(n, currentUser?.email); return n; }); setNbServerChats(prev=>prev?prev.filter(rest):prev); setNbIndex(prev=>prev?prev.filter(rest):prev); if(x.id===activeChatId) setActiveChatId(""); }}
+        onShare={isSharedCopy(x)?null:async m=>{ const f=await nbFull(x).catch(()=>null); if(!f){ alert("This chat couldn't be shared. Try again."); return; } await shareSession(f,m); setNbIndex(prev=>prev?prev.map(y=>y.id===x.id?{...y,shared_with:[...(y.shared_with||[]).filter(z=>z.email!==m.email),{email:m.email,name:m.name||m.email}]}:y):prev); }}
+        onUnshare={async who=>{ const f=await nbFull(x).catch(()=>null); if(!f) return; await unshareSession(f,who); setNbIndex(prev=>prev?prev.map(y=>y.id===x.id?{...y,shared_with:(y.shared_with||[]).filter(z=>z.email!==who)}:y):prev); }} sharedWith={x.shared_with}
         team={(data?.team||[]).filter(m=>m.email!==currentUser?.email)}/>
     </span>);
   const [nbMacOnly,setNbMacOnly] = useState(false);
+  // All chats page: the full list from the server, plus chats of this browser that aren't saved there yet. Until it arrives: what we already have.
+  const nbAll = () => { if(!nbIndex) return nbListChats; return [...nbIndex, ...nbListChats.filter(x=>String(x.id).startsWith("local_"))]; };
   const nbListChats = (()=>{ const m=new Map(); (nbServerChats||[]).forEach(x=>m.set(x.id,x)); (chatSessions||[]).forEach(x=>{ if(!m.has(x.id)) m.set(x.id,x); }); return [...m.values()].filter(x=>(x.messages||[]).some(mm=>mm.role==="user"&&String(mm.content||"").trim())); })();
   useEffect(()=>{ const f=()=>{ setNbList(true); }; window.addEventListener("sf-pro-list",f); return ()=>window.removeEventListener("sf-pro-list",f); },[]);
   const [longPasteCandidate, setLongPasteCandidate] = useState("");
@@ -57869,7 +57912,7 @@ RULES:
         </button>}
       </div>
 
-      {NBPRO&&nbList&&(
+      {NBPRO&&nbList&&((all,q,shown)=>
         <div style={{position:"absolute",inset:0,background:"#fff",zIndex:150,overflowY:"auto"}}>
           <div style={{position:"sticky",top:0,zIndex:2,height:57,borderBottom:"1px solid #EEEEEE",background:"#fff",display:"flex",alignItems:"center",gap:12,padding:"0 32px"}}>
             <b style={{fontSize:15}}>Pro chats</b><span style={{color:"#A6A6A6",fontSize:11.5}}>Your agency assistant · also on WhatsApp</span>
@@ -57877,19 +57920,20 @@ RULES:
             <button onClick={()=>{ startNewChat(); setNbList(false); }} style={{height:40,padding:"0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:14}}>+ New chat</button>
           </div>
           <div style={{padding:"28px 32px"}}>
-          <h1 style={{fontSize:30,fontWeight:700,letterSpacing:"-0.02em",marginBottom:18}}>{nbMacOnly?"Mac island chats":"All chats"} <span style={{color:"#A6A6A6",fontWeight:500,fontSize:20}}>{nbMacOnly?nbListChats.filter(isIslandChat).length:nbListChats.length}</span></h1>
-          <div style={{display:"flex",gap:8,marginBottom:16}}>
+          <h1 style={{fontSize:30,fontWeight:700,letterSpacing:"-0.02em",marginBottom:18}}>{nbMacOnly?"Mac island chats":"All chats"} <span style={{color:"#A6A6A6",fontWeight:500,fontSize:20}}>{shown.length}</span></h1>
+          <div style={{display:"flex",gap:8,marginBottom:16,flexWrap:"wrap",alignItems:"center"}}>
             {[[false,"All"],[true,"Mac island"]].map(([v,l])=><button key={l} aria-pressed={nbMacOnly===v} onClick={()=>setNbMacOnly(v)} style={{height:36,padding:"0 14px",borderRadius:8,background:nbMacOnly===v?"#000":"#F3F3F3",color:nbMacOnly===v?"#fff":"#000",fontWeight:600,fontSize:13}}>{l}</button>)}
+            <input value={nbSearch} onChange={e=>setNbSearch(e.target.value)} placeholder="Search chat names…" aria-label="Search chats" data-sf-nosave="1" style={{height:36,flex:"1 1 200px",maxWidth:340,marginLeft:"auto",padding:"0 14px",borderRadius:8,border:"1px solid #E2E2E2",background:"#fff",color:"#000",fontSize:13}}/>
           </div>
-          {nbMacOnly&&nbListChats.length>0&&!nbListChats.some(isIslandChat)&&<p style={{color:"#757575",padding:"40px 0",textAlign:"center"}}>No chats from the Mac island yet.</p>}
-          {nbListChats.length>0&&(nbChatsState==="error"||nbChatsState==="loading"&&!nbServerChats)&&<div role="status" style={{display:"flex",alignItems:"center",gap:12,marginBottom:16,padding:"12px 16px",borderRadius:12,background:"#F3F3F3",color:"#545454",fontSize:13}}>
+          {all.length>0&&!shown.length&&<p style={{color:"#757575",padding:"40px 0",textAlign:"center"}}>{q?"No chat with this name.":"No chats from the Mac island yet."}</p>}
+          {all.length>0&&(nbChatsState==="error"||nbChatsState==="loading"&&!nbIndex)&&<div role="status" style={{display:"flex",alignItems:"center",gap:12,marginBottom:16,padding:"12px 16px",borderRadius:12,background:"#F3F3F3",color:"#545454",fontSize:13}}>
             {nbChatsState==="loading" ? "Loading your other chats…" : <><span style={{flex:1}}>Your other chats couldn't be loaded. This is only what is saved in this browser.</span><button onClick={()=>setNbRetry(x=>x+1)} style={{height:36,padding:"0 14px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600,fontSize:13,flexShrink:0}}>Try again</button></>}</div>}
-          {nbListChats.length===0 ? (nbChatsState==="loading"||nbChatsState==="idle" ? <p style={{color:"#757575",padding:"40px 0",textAlign:"center"}}>Loading your chats…</p>
+          {all.length===0 ? (nbChatsState==="loading"||nbChatsState==="idle" ? <p style={{color:"#757575",padding:"40px 0",textAlign:"center"}}>Loading your chats…</p>
             : nbChatsState==="error" ? <div style={{textAlign:"center",padding:"40px 0"}}><p style={{color:"#545454"}}>Couldn't load your chats from the server.</p><button onClick={()=>setNbRetry(x=>x+1)} style={{marginTop:12,height:40,padding:"0 16px",borderRadius:8,background:"#000",color:"#fff",fontWeight:600}}>Try again</button></div>
             : <p style={{color:"#757575",padding:"40px 0",textAlign:"center"}}>No chats yet. Start a new one.</p>) :
-            <div style={{border:"1px solid #EEEEEE",borderRadius:12,overflow:"hidden"}}>
-              {nbListChats.filter(x=>!nbMacOnly||isIslandChat(x)).sort((a,b)=>new Date(b.updated_at||b.created_at||0)-new Date(a.updated_at||a.created_at||0)).map((x,i)=>(
-                <div key={x.id} onClick={()=>{ loadSession(x); setNbList(false); }} style={{display:"flex",alignItems:"center",gap:12,padding:"14px 18px",borderTop:i?"1px solid #F3F3F3":"none",cursor:"pointer"}}
+            <div style={{border:shown.length?"1px solid #EEEEEE":"none",borderRadius:12,overflow:"hidden"}}>
+              {shown.map((x,i)=>(
+                <div key={x.id} onClick={()=>nbOpen(x)} style={{opacity:nbOpening===x.id?0.5:1,display:"flex",alignItems:"center",gap:12,padding:"14px 18px",borderTop:i?"1px solid #F3F3F3":"none",cursor:"pointer"}}
                   onMouseEnter={e=>e.currentTarget.style.background="#F6F6F6"} onMouseLeave={e=>e.currentTarget.style.background=""}>
                   <div style={{flex:1,minWidth:0}}><p style={{fontWeight:600,fontSize:14,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{cleanSessionTitle(x.title)}</p></div>
                   {isIslandChat(x)&&<span style={{background:"#F3F3F3",color:"#545454",borderRadius:6,padding:"3px 8px",fontSize:11.5,fontWeight:600,flexShrink:0}}>Mac island</span>}
@@ -57899,7 +57943,8 @@ RULES:
             </div>}
           </div>
         </div>
-      )}
+      )(...(()=>{ const all=nbAll(), q=nbSearch.trim().toLowerCase();
+        return [all, q, all.filter(x=>(!nbMacOnly||isIslandChat(x))&&(!q||cleanSessionTitle(x.title).toLowerCase().includes(q))).sort((a,b)=>new Date(b.updated_at||b.created_at||0)-new Date(a.updated_at||a.created_at||0))]; })())}
       {/* ── History Panel ── */}
       {showHistory&&(
         <div style={{position:"absolute",top:48,right:0,width:300,maxHeight:420,background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,boxShadow:"0 8px 32px rgba(0,0,0,0.18)",zIndex:200,overflowY:"auto",padding:12}}>
