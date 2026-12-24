@@ -657,7 +657,7 @@ let WORKING_END = 23; // 11pm (view); task work and the delay counter stop at 9 
 let OFFICE_START_MIN = 10*60, OFFICE_END_MIN = 19*60;   // paid office day (task speed, auto timers)
 let WORKING_MINS = (WORKING_END - WORKING_START) * 60;
 // Timeline settings (app_settings.feature_flags.timeline_rules), edited from the button on the timeline page. The server jobs read the same values: sf_timeline_rules() in work-settings-lib.php.
-const SF_TL_DEFAULT = {delay_from:11, delay_to:21, auto_timer:true, remind_lead:60, remind_am:120, review_days:1, ask_stars:true, ask_why:true, fix_mins:30, move_ask:true, hold_blocks:false};
+const SF_TL_DEFAULT = {delay_from:11, delay_to:21, auto_timer:true, remind_lead:60, remind_am:120, review_days:1, review_pause:true, ask_stars:true, ask_why:true, fix_mins:30, move_ask:true, hold_blocks:false};
 let SF_TL = {...SF_TL_DEFAULT};
 const sfReviewDays = () => SF_TL.review_days===1?"one working day":`${SF_TL.review_days} working days`;
 
@@ -971,6 +971,7 @@ function sfTimelineRuleList(v){
       {t:"Remind the team leader after",d:"In working hours. The ✓ icon turns red at the same moment.",c:[["remind_lead",mins([30,60,90,120,180,240])]]},
       {t:"Tell the account manager after",d:"When the team leader still hasn't answered.",c:[["remind_am",mins([60,90,120,180,240,360,480])]]},
       {t:"An account manager's review is late after",d:"Counted from when the work was sent to them, without weekends and holidays.",c:[["review_days",[1,2,3,4,5].map(x=>[x,`${x} working day${x===1?"":"s"}`])]],score:2},
+      {t:"Review time isn't late time",d:"While a task waits in review, the late counter of the person who made it stops. If it comes back, it goes on from the same number.",sw:"review_pause",score:1},
       {t:"Ask for quality stars",d:"After work is approved, the person approving gives it 1 to 5 stars. Points use them from 1 February.",sw:"ask_stars"}]],
     ["Sending work back",[
       {t:"Ask why it goes back",d:"Our mistake, client changed their mind, or brief not clear. Without it, returns can't lower points.",sw:"ask_why"},
@@ -992,7 +993,7 @@ function TimelineSettingsButton(){
 function TimelineSettings({onClose}){
   const admin=pointsBridge.currentUser?.role==="admin", first=useRef(null); if(!first.current) first.current={...SF_TL, day_from:WORKING_START, day_to:WORKING_END};
   const [v,setV]=useState(first.current), [busy,setBusy]=useState(false), set=(k,x)=>setV(o=>({...o,[k]:x})), base={...SF_TL_DEFAULT,day_from:11,day_to:23};
-  const list=sfTimelineRuleList(v), changed=Object.keys(v).filter(k=>v[k]!==first.current[k]), hit=list.flatMap(g=>g[1]).filter(x=>x.score&&(x.c||[]).some(([k])=>changed.includes(k)));
+  const list=sfTimelineRuleList(v), changed=Object.keys(v).filter(k=>v[k]!==first.current[k]), hit=list.flatMap(g=>g[1]).filter(x=>x.score&&(x.sw?changed.includes(x.sw):(x.c||[]).some(([k])=>changed.includes(k))));
   const err=v.day_to-v.day_from<4?"The timeline day needs at least 4 hours.":v.delay_from>=v.delay_to?"The late counter must start before it ends.":v.delay_from<v.day_from||v.delay_to>v.day_to?"The late counter must be inside the timeline day.":v.remind_am<=v.remind_lead?"The account manager must be told after the team leader is reminded.":"";
   const save=async()=>{ if(err||busy) return; setBusy(true); const ff=sfFF(pointsBridge.appSettings), {day_from,day_to,...tl}=v, hh=h=>`${String(h).padStart(2,"0")}:00`, w=ff.work_hours||{};
     try{ await pointsBridge.onSaveSettings({feature_flags:{...ff, timeline_rules:tl, ...(day_from!==first.current.day_from||day_to!==first.current.day_to?{work_hours:{...w,day_start:hh(day_from),day_end:hh(day_to)}}:{})}}); onClose(); } finally { setBusy(false); } };
@@ -5662,6 +5663,14 @@ function insideDelayWindow(ms=Date.now()) {
 }
 // Delay counter: from the task's due time until it is moved to review (live while it is still with its owner).
 const sfAiOwned = p => /@ai\.socialflow$/i.test(String(p?.design_assigned_to||"")) && p?.stage==="design";
+// The time a task waited in review isn't the maker's late time. Each wait is kept as [sent, came back] in coworker_since._rev, so it stays right when the due time changes.
+// Returns the coworker_since to save when a task comes back to Design / Content (`cs`: the one about to be saved, if any).
+function sfReviewWait(post, stage, cs){
+  const c={...(cs===undefined?sfCs(post):sfCs({coworker_since:cs}))}, at=post.leader_review_status==="pending"&&post.leader_review_at ? post.leader_review_at : (stage==="content_creation"?post.content_completed_at:post.design_completed_at)||sfCs(post)._sent, a=at?parseSqlUtc(at):null;
+  if(a && !isNaN(a) && a.getTime()<Date.now()) c._rev=[...(c._rev||[]).slice(-19), [a.toISOString(), new Date().toISOString()]];
+  return JSON.stringify(c);
+}
+const sfReviewSecs = (post, fromMs, toMs) => !SF_TL.review_pause ? 0 : (Array.isArray(sfCs(post)._rev)?sfCs(post)._rev:[]).reduce((t,[a,b])=>{ const x=Math.max(fromMs,new Date(a).getTime()), y=Math.min(toMs,new Date(b).getTime()); return y>x?t+workingDelaySecs(x,y):t; },0);
 function postDelayInfo(post, asOfDate) {
   if(!post?.due_date) return null;
   if(sfAiOwned(post)) return null;   // Yahia/Ziad is redoing it — no delay on the team
@@ -5683,7 +5692,7 @@ function postDelayInfo(post, asOfDate) {
   const todayKey = new Date().toISOString().split("T")[0];
   let frozenDay = false;
   if(asOfDate && inOwnerStage && asOfDate < todayKey) { const e = new Date(`${asOfDate}T23:59:59`); endTs = Math.min(endTs, e.getTime()); frozenDay = true; }
-  const secs = workingDelaySecs(dueTs.getTime(), endTs) - (Number(post.leader_paused_secs)||0);
+  const secs = workingDelaySecs(dueTs.getTime(), endTs) - (Number(post.leader_paused_secs)||0) - sfReviewSecs(post, dueTs.getTime(), endTs);
   if(secs <= 0) return null;
   if(waitingLeader) return {secs, live:false, frozenDay:false, waitingLeader:true, pausedNow:true};
   return {secs, sentAt: inOwnerStage?null:endTs, live: inOwnerStage && !frozenDay, frozenDay, pausedNow: inOwnerStage && !frozenDay && !insideDelayWindow()};
@@ -62242,6 +62251,7 @@ Return ONLY valid JSON (no markdown, no explanation):
     } else {
       const {_picked, _why, ...slot} = ov;
       if(_why) sfFbSend({action:"back",post_id:post.id,stage:post.stage,worker:owner,reason:_why}).catch(e=>setToast(` The reason wasn't saved: ${e.message}`));
+      slot.coworker_since = sfReviewWait(post, post.stage, slot.coworker_since);
       const patch = {...clear, ...slot, leader_paused_secs:0, leader_review_note:note||null,
         // What was sent to the leader is a submission of its own, so the next files don't mix with it.
         design_assets:sfStampRound(await sfFreshAssets(post, data.posts.find(p=>p.id===post.id)), owner, post.leader_review_at?parseSqlUtc(post.leader_review_at).toISOString():new Date().toISOString())};   // new due time, so the waiting time before it can't count as delay
@@ -62361,6 +62371,7 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       assigned_to: owner,
       [isContent?"content_completed_at":"design_completed_at"]: null,
       [histField]: JSON.stringify(hist),
+      coworker_since: sfReviewWait(data.posts.find(p=>p.id===post.id)||post, back),
     };
     // The files from that push go back to "not submitted yet".
     if(!opts.keepSubmission) { const list = Array.isArray(post.design_assets) ? post.design_assets : parseJ(post.design_assets||"[]");
@@ -62463,6 +62474,7 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
     // backward stage move.
     const wentBackward = (oldIdx>-1 && newIdx>-1 && newIdx<oldIdx && !["on_hold"].includes(priorStage) && !["on_hold"].includes(newStage)) || newStage==="rejected";
     const revisionCount = (post.revision_count||0) + (wentBackward?1:0);
+    if(wentBackward && ["design","content_creation"].includes(newStage)) overrides={...overrides, coworker_since:sfReviewWait(data.posts.find(p=>p.id===post.id)||post, newStage, overrides.coworker_since)};
     const wasRejected = post.was_rejected || newStage==="rejected";
 
     // A manually-picked assignee/schedule (from the Move-to modal) always wins.
@@ -62934,10 +62946,16 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
     { const b=data.posts.find(p=>p.id===updatedPost.id);
       const T=x=>String(x||"").slice(0,5), D10=x=>String(x||"").slice(0,10), u=updatedPost, moved = b && (T(b.due_time)!==T(u.due_time) || D10(b.due_date)!==D10(u.due_date)), other = b && b.assigned_to!==u.assigned_to;
       // Only work that still takes someone's time is checked: not tasks in review, approved, on hold, or waiting for the team leader.
+      // The new time is already over (often only the time was changed and the date is still yesterday): offer to save it as today, or at the next free time.
+      const nextSlot = () => { const today=sfLocalDay(), now=sfDayMins(new Date()), t=timeToMins(T(u.due_time)), est=estimateDuration(u), others=data.posts.filter(p=>p.id!==u.id), m=data.team.find(x=>x.email===u.assigned_to), dl=d=>new Date(d+"T12:00:00").toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"});
+        const same = D10(u.due_date)<today && t>now && !sfMemberOff(m, today) && !sfFindClash(others, data.team, u.assigned_to, today, T(u.due_time), est), n = same ? {date:today,time:T(u.due_time)} : firstFreeSlot(others, u.assigned_to, est, new Date()), left=t-Math.max(now,WORKING_START*60);
+        const ok = window.confirm(`${D10(u.due_date)<today?`The due date is still ${dl(D10(u.due_date))}, which has passed.`:`${minsToAmPm(t)} has already passed today.`}\n\n${same?"Save it as":`${(m?.name||"They").split(" ")[0]}'s next free time is`} ${n.date===today?"today, ":""}${dl(n.date)}, due ${minsToAmPm(timeToMins(n.time))}${same?"?":". Save it there?"}${same&&left<est?`\n\nThat leaves ${sfHM(left)} for a ${sfHM(est)} task.`:""}`);
+        return ok ? n : null; };
       const takesTime = SF_WORK_STAGES.includes(u.stage) && u.leader_review_status!=="pending" && !u.is_routine && !u.is_plan_parent && u.due_time && u.due_date;
       const over = D10(u.due_date)<sfLocalDay() || (D10(u.due_date)===sfLocalDay() && timeToMins(T(u.due_time))<=sfDayMins(new Date()));
       // A late task given to someone else without a new time just carries over to them; there is no slot to check.
-      if(takesTime && (moved || (other && !over)) && sfOverlapBlocked(u.assigned_to, u.due_date, T(u.due_time), estimateDuration(u), u.id)) return false; }
+      if(takesTime && moved && over && u.assigned_to){ const n=nextSlot(); if(!n) return false; updatedPost={...u, due_date:n.date, due_time:n.time}; }
+      else if(takesTime && (moved || (other && !over)) && sfOverlapBlocked(u.assigned_to, u.due_date, T(u.due_time), estimateDuration(u), u.id)) return false; }
     // Same stage but a different person in charge -> close their row, open the new person's.
     try {
       const before = data.posts.find(p=>p.id===updatedPost.id);
