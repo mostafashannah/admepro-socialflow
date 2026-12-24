@@ -3357,9 +3357,7 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
         // While Pro listens it catches a quieter voice too: a loud song just before must not raise the bar for you.
         var loud: Bool = level > max(0.006, noise * 3.5)
         if mode == .capture {
-            let starting: Bool = Date().timeIntervalSince(captureStart) < 1      // the room's noise is still being measured without the song
-            let room: Float = starting ? min(noise, 0.006) : noise
-            loud = level > max(0.004, room * 2.5)
+            loud = level > max(0.004, noise * 2.5)
         }
         if mode == .capture && spoke && m?.musicLow == true {
             // only to notice that you finished: the soft song that is left is not your voice
