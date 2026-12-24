@@ -660,7 +660,40 @@ final class IslandModel: ObservableObject {
     private func run(_ src: String) -> String? {
         scriptLock.lock(); defer { scriptLock.unlock() }
         var err: NSDictionary?
-        return NSAppleScript(source: src)?.executeAndReturnError(&err).stringValue
+        let out: String? = NSAppleScript(source: src)?.executeAndReturnError(&err).stringValue
+        if let e = err, let code = e[NSAppleScript.errorNumber] as? Int, code == -1743 { musicBlocked = true }
+        return out
+    }
+    private var musicBlocked = false       // macOS doesn't let the island control Spotify / Music
+    // While Pro listens the whole Mac goes nearly silent, so it hears you over any sound: Spotify, Music, YouTube, a video.
+    private let macVolumeQueue = DispatchQueue(label: "sf.island.macvolume")
+    private let macVolumeKey = "sf_island_mac_volume"
+    private let macLow = 5
+    @discardableResult private func osascript(_ line: String) -> String {
+        let p = Process(), pipe = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = ["-e", line]
+        p.standardOutput = pipe; p.standardError = Pipe()
+        do { try p.run() } catch { return "" }
+        let d = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return (String(data: d, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    func quietMac() {
+        macVolumeQueue.async {
+            guard UserDefaults.standard.object(forKey: self.macVolumeKey) == nil else { return }
+            guard let v = Int(self.osascript("output volume of (get volume settings)")), v > self.macLow else { return }
+            UserDefaults.standard.set(v, forKey: self.macVolumeKey)
+            self.osascript("set volume output volume \(self.macLow)")
+        }
+    }
+    func unquietMac() {
+        macVolumeQueue.async {
+            guard let v = UserDefaults.standard.object(forKey: self.macVolumeKey) as? Int else { return }
+            UserDefaults.standard.removeObject(forKey: self.macVolumeKey)
+            if let n = Int(self.osascript("output volume of (get volume settings)")), abs(n - self.macLow) > 3 { return }     // you changed it yourself: keep that
+            self.osascript("set volume output volume \(v)")
+        }
     }
     // While you talk to Pro the song goes down to a low volume, and back to its own volume when the conversation ends.
     private let volumeQueue = DispatchQueue(label: "sf.island.volume")
@@ -685,6 +718,7 @@ final class IslandModel: ObservableObject {
     }
     func restoreMusic() {
         musicLow = false
+        unquietMac()
         volumeQueue.async {
             guard let saved = UserDefaults.standard.dictionary(forKey: self.loweredKey) as? [String: Int], !saved.isEmpty else { return }
             UserDefaults.standard.removeObject(forKey: self.loweredKey)
@@ -982,22 +1016,36 @@ final class IslandModel: ObservableObject {
                     _ = self.run("tell application \"\(s.0)\" to set sound volume to \(ask)")
                     return
                 }
-                if let n = exact { _ = self.run("set volume output volume \(n)"); return }
                 let sign: String = step > 0 ? "+ 15" : "- 15"
-                _ = self.run("set volume output volume ((output volume of (get volume settings)) \(sign))")
+                let line: String = exact.map { "set volume output volume \($0)" } ?? "set volume output volume ((output volume of (get volume settings)) \(sign))"
+                self.macVolumeQueue.async { self.osascript(line) }
             }
         }
     }
     private func musicOrder(_ cmd: String, icon: String, text: String) {
         // the player that is really playing, also when the music widget is off
+        proBusy = true
+        let turn = proTurn
+        let ar: Bool = IslandModel.hasArabic(text)
         DispatchQueue.global().async {
+            self.musicBlocked = false
             let open: [String] = self.players.filter { self.isRunning($0.1) }.map { $0.0 }
             let playing: [String] = open.filter { self.isPlaying($0) }
             let targets: [String] = playing.isEmpty ? Array(open.prefix(cmd == "pause" ? 0 : 1)) : playing
             for app in targets { _ = self.run("tell application \"\(app)\" to \(cmd)") }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.readMusic() }
+            let blocked: Bool = self.musicBlocked
+            let done: Bool = !playing.isEmpty || (!targets.isEmpty && !blocked)
+            DispatchQueue.main.async {
+                self.readMusic()
+                guard turn == self.proTurn else { return }
+                if done { self.finished(icon: icon, text: text); return }
+                if blocked {
+                    self.answer(ar ? "الماك مانعني أتحكم في المزيكا. افتح System Settings، بعدين Privacy & Security، بعدين Automation، وشغل Spotify و Music تحت SocialFlow Island." : "Your Mac doesn't let me control the music. Open System Settings, Privacy & Security, Automation, and turn on Spotify and Music under SocialFlow Island.")
+                } else {
+                    self.answer(ar ? "مش لاقي أغنية شغالة على Spotify أو Music. لو شغالة من المتصفح، مقدرش أتحكم فيها." : "I can't find a song playing in Spotify or Music. I can't control one that plays in the browser.")
+                }
+            }
         }
-        finished(icon: icon, text: text)
     }
     /// "Play music": carries on in the player that is open, or opens one.
     private func playAnything(_ ar: Bool) {
@@ -3447,6 +3495,7 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
         mode = .capture
         recording = first; spoke = false; captureStart = Date(); peak = 0
         m?.proInput = ""; m?.voiceState = "listening"
+        m?.quietMac()
         m?.lowerMusic { [weak self] in self?.peak = 0 }      // measured again without the loud song
         if !startMic() { mode = .off; m?.restoreMusic() }
     }
@@ -3516,6 +3565,7 @@ final class ProVoice: NSObject, AVAudioPlayerDelegate {
         stopTalking()
         turn += 1
         mode = .talking; m?.voiceState = "speaking"
+        m?.unquietMac()          // so you hear the answer; the song itself stays low
         m?.lowerMusic { }
         parts = ProVoice.split(text); partIndex = 0; partVoice = voice; afterTalk = then
         if parts.isEmpty { finishTalking(); return }
