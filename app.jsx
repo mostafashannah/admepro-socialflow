@@ -1488,7 +1488,7 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
   // no due time) go to the nearest free gap the same day so they don't sit on top of real tasks. Tasks with a due time never move.
   {
     const floating = sl => !sl.completed_today && !sl.ghost && !sl.frozen && !sl.held && !sl.waiting && !sl.worked && !sl.step_id && (sl.delivered_here || !((posts.find(x=>x.id===sl.post_id)||{}).due_time));
-    const fixedOnes = slots.filter(sl => !floating(sl)).map(sl => ({a:sl.start_mins, b:sl.end_mins}));
+    const fixedOnes = slots.filter(sl => !floating(sl) && !sl.waiting).map(sl => ({a:sl.start_mins, b:sl.end_mins}));
     const dayA = WORKING_START*60, dayB = WORKING_END*60;
     for (const sl of slots.filter(floating).sort((x,y)=>x.start_mins-y.start_mins)) {
       const dur = Math.max(1, sl.end_mins - sl.start_mins);
@@ -48172,7 +48172,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                     {(()=>{ // Planned (slots on the lane) vs tracked (timers) for this day; over 8h planned = overbooked
                       const plan=memberSlots.filter(sl=>!sl.ghost && !sl.waiting).reduce((a,sl)=>a+Math.max(0,sl.end_mins-sl.start_mins),0)/60;
                       const trk=(timeEntries||[]).filter(t=>t.user_email===member.email && String(t.date||"").slice(0,10)===dateStr).reduce((a,t)=>a+(Number(t.total_seconds)||0)+(t.status==="active"&&t.started_at?Math.max(0,(Date.now()-parseSqlUtc(t.started_at).getTime())/1000):0),0)/3600;
-                      return <p style={{fontSize:10,fontWeight:700,whiteSpace:"normal",lineHeight:1.3,color:plan>8?"#E11900":"var(--text2)"}} title="Planned = time blocks on the timeline · Tracked = timer time">Planned {plan.toFixed(1)}h{plan>8?" · overbooked":""} · Tracked {trk.toFixed(1)}h</p>; })()}
+                      return <p style={{fontSize:10,fontWeight:700,whiteSpace:"normal",lineHeight:1.3,color:plan>8?"#E11900":"var(--text2)"}} title="Planned = time blocks on the timeline · Tracked = timer time">Planned {plan.toFixed(1)}h{plan>8?" · overbooked":""} · Tracked {window.__sfData?.timesLoaded?`${trk.toFixed(1)}h`:"…"}</p>; })()}
                     <ApproveBadge posts={postsRaw} team={team} member={member} onOpen={onPostClickRaw}/>
                     {laneRest.length>0&&<p title={laneRest.map(x=>posts.find(p=>p.id===x.post_id)?.title||"").join("\n")} style={{fontSize:10,fontWeight:800,color:"#c2410c",whiteSpace:"normal",lineHeight:1.3}}>+{laneRest.length} more don't fit{laneRest.every(x=>x.waiting)?" · on hold":""}</p>}
                   </div>
@@ -59501,7 +59501,7 @@ function App() {
         clientDocuments: pick(wave2[15], d.clientDocuments),
         perfLogs: pick(wave2[16], d.perfLogs),
         aiInsights: pick(wave2[17], d.aiInsights),
-        timeEntries: pick(wave2[18], d.timeEntries),
+        timeEntries: pick(wave2[18], d.timeEntries), timesLoaded: true,
         scheduleOverrides: pick(wave2[19], d.scheduleOverrides),
         clientContracts: pick(wave2[20], d.clientContracts||[]),
         invitations: pick(wave2[21], d.invitations||[]),
