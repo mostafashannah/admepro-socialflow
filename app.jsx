@@ -48834,7 +48834,7 @@ async function payPrize(r) {
 function RedemptionRequests({cfg}) {
   const busy = useRef(false), [working, setWorking] = useState("");
   const once = (id, fn) => async () => { if (busy.current) return; busy.current = true; setWorking(id); try { await fn(); } finally { busy.current = false; setWorking(""); } };
-  const toPayroll = async r => { try { await payPrize(r); return true; } catch(e) { window.alert(`The money was not added to payroll: ${e.message}. Please try again.`); return false; } };
+  const toPayroll = async r => { try { await payPrize(r); try { pointsBridge.refreshFinance?.(); } catch(_) {} return true; } catch(e) { window.alert(`The money was not added to payroll: ${e.message}. Please try again.`); return false; } };
   const addToPayroll = async r => { if (!window.confirm(`Add ${prizeValueText(r)} for ${r.name} to payroll? Only do this if it was not paid or added by hand already.`)) return; if (await toPayroll(r)) await savePointsPatch(raw => ({...raw, redemptions:(raw.redemptions||[]).map(x=>x.id===r.id?{...x,payroll_at:new Date().toISOString().slice(0,10)}:x)})); };
   const pend = (cfg.redemptions||[]).filter(r=>r.status==="pending");
   const done = (cfg.redemptions||[]).filter(r=>r.status!=="pending").slice(-8).reverse();
@@ -60665,16 +60665,18 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
   perfBridge.logs = data.perfLogs||[]; perfBridge.mai = data.maiReportSessions||[]; perfBridge.posts = data.posts||[];
   // A time-off prize goes straight into leave credit: hours -> this month's personal-leave allowance (the monthly reset clears
   // anything unused on the 1st), days -> the vacation allowance. A leave_credit_events row (negative amount) records it.
+  pointsBridge.refreshFinance = refreshFinance;
   pointsBridge.grantTimeOff = async (r) => {
+    const show = res => { const e=res?.entities?.[0]; if (e?.id && !e._saveError) setData(d=>({...d, leaveCreditEvents:[e,...(d.leaveCreditEvents||[])]})); };
     const m0 = (data.team||[]).find(t=>t.email===r.email); if (!m0) return;
     const m = await freshLeave(m0), v = Number(r.value)||0; if (v <= 0) return;
     const monthKey = new Date().toISOString().slice(0,7), today = new Date().toISOString().slice(0,10);
     if ((r.unit||"days") === "hours") {
       await updateTeamMember(m.id, {personal_leave_hours_used: Number(m.personal_leave_hours_used||0) - v});
-      ce("LeaveCreditEvent",[{team_member_id:m.id, member_name:m.name, credit_type:"personal_leave_hours", amount:-v, month_key:monthKey, work_date:today, reason:"points_prize"}]).catch(()=>{});
+      ce("LeaveCreditEvent",[{team_member_id:m.id, member_name:m.name, credit_type:"personal_leave_hours", amount:-v, month_key:monthKey, work_date:today, reason:"points_prize"}]).then(show).catch(()=>{});
     } else {
       await updateTeamMember(m.id, {vacation_days_used: +(Number(m.vacation_days_used||0) - v).toFixed(2)});   // this year only: the yearly number stays
-      ce("LeaveCreditEvent",[{team_member_id:m.id, member_name:m.name, credit_type:"vacation_days", amount:-v, month_key:monthKey, work_date:today, reason:"points_vacation"}]).catch(()=>{});
+      ce("LeaveCreditEvent",[{team_member_id:m.id, member_name:m.name, credit_type:"vacation_days", amount:-v, month_key:monthKey, work_date:today, reason:"points_vacation"}]).then(show).catch(()=>{});
     }
   };
   // Bridge for the Mac island: it runs SocialFlow invisibly and calls these, so timers and stage moves
