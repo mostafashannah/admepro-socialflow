@@ -33392,7 +33392,14 @@ function askLostReason(leadName) {
     root.render(<Ask/>);
   });
 }
-function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead, onUpdateLead:onUpdateLeadRaw, onAddActivity, onConvertLead, onDeleteLead, appSettings, onSaveSettings}) {
+// Long lists: draws the first `step` rows and adds more as you scroll near the end (drawing thousands at once froze the page).
+function SfMore({items, step=40, children}) {
+  const [n,setN]=useState(step), end=useRef(null), left=items.length-n;
+  useEffect(()=>{ const el=end.current; if(!el||left<=0||typeof IntersectionObserver==="undefined") return;
+    const io=new IntersectionObserver(es=>{ if(es.some(e=>e.isIntersecting)) setN(x=>x+step); },{rootMargin:"600px"}); io.observe(el); return ()=>io.disconnect(); },[n,left>0]);
+  return <>{items.slice(0,n).map(children)}{left>0&&<button ref={end} type="button" onClick={()=>setN(x=>x+step)} style={{padding:"10px 14px",border:"none",background:"transparent",color:"var(--text2)",fontSize:12.5,fontWeight:700,cursor:"pointer",textAlign:"center",width:"100%"}}>Show more ({left} left)</button>}</>;
+}
+function LeadsPage({leads, loading, leadActivities, team, clients, currentUser, onAddLead, onUpdateLead:onUpdateLeadRaw, onAddActivity, onConvertLead, onDeleteLead, appSettings, onSaveSettings}) {
   // Moving a lead to Closed Lost (not qualified) always needs a reason, from any place on this page (drag, status menu, detail panel).
   const onUpdateLead = async (l) => {
     const prev = (leads||[]).find(x=>x.id===l.id);
@@ -33715,8 +33722,9 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
         </div>;
       })()}
 
+      {loading&&!leads.length&&<div role="status" style={{padding:"50px",textAlign:"center",color:"var(--text2)",display:"flex",flexDirection:"column",alignItems:"center",gap:12}}><Spinner size={22}/>Loading leads…</div>}
       {/* TODAY VIEW: what to act on first */}
-      {view==="today"&&(()=>{
+      {!(loading&&!leads.length)&&view==="today"&&(()=>{
         const open = l => !["closed_won","closed_lost","dead"].includes(l.status);
         const isNew = l => !l.status||l.status==="new";
         const overdueL = filtered.filter(l=>open(l)&&isOverdue(l.followup_date)).sort((a,b)=>String(a.followup_date).localeCompare(String(b.followup_date)));
@@ -33752,7 +33760,7 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
             <span style={{fontSize:11,fontWeight:800,letterSpacing:"0.07em",textTransform:"uppercase",color:"var(--text2)"}}>{title}</span>
             <span style={{fontSize:10,color:"var(--text3)",background:"var(--surface2)",padding:"1px 8px",borderRadius:99,border:"1px solid var(--border)"}}>{items.length}</span>
           </div>
-          {items.length?items.map(l=><Row key={l.id} l={l}/>):<p style={{fontSize:12,color:"var(--text3)",padding:"4px 2px"}}>{empty}</p>}
+          {items.length?<SfMore items={items}>{l=><React.Fragment key={l.id}>{Row({l})}</React.Fragment>}</SfMore>:<p style={{fontSize:12,color:"var(--text3)",padding:"4px 2px"}}>{empty}</p>}
         </div>;
         if(!overdueL.length&&!dueL.length&&!newL.length) return <div style={{padding:"50px",textAlign:"center",color:"var(--text3)",border:"1px dashed var(--border)",borderRadius:"var(--r)"}}>You're all caught up. Nothing is overdue, due today or waiting for a first reply. 🎉</div>;
         return <div style={{display:"flex",flexDirection:"column",gap:20}}>
@@ -33763,7 +33771,7 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
       })()}
 
       {/* KANBAN VIEW */}
-      {view==="kanban"&&(
+      {view==="kanban"&&!(loading&&!leads.length)&&(
         <div style={{display:"flex",gap:12,overflowX:"auto",paddingBottom:12,alignItems:"flex-start"}}>
           {LEAD_STATUSES.map(status=>{
             // Leads with a missing/unrecognized status (e.g. a NULL from a manual
@@ -33794,11 +33802,11 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
                   </div>
                 </div>
                 <div style={{display:"flex",flexDirection:"column",gap:8,minHeight:60}}>
-                  {statusLeads.map(l=>(
+                  <SfMore items={statusLeads} step={25}>{l=>(
                     <div key={l.id} draggable onDragStart={e=>{dragLead.current=l;e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",l.id);}} onDragEnd={()=>{dragLead.current=null;}} style={{cursor:"grab"}}>
                       <LeadCard lead={l} onClick={setSelectedLead} team={team} onShortcut={leadShortcut}/>
                     </div>
-                  ))}
+                  )}</SfMore>
                   {statusLeads.length===0&&<div title={status.label} style={{border:"1px dashed var(--border)",borderRadius:"var(--r)",padding:status.key==="new"?"20px":"20px 0",textAlign:"center",color:"var(--text3)",fontSize:11}}>{status.key==="new"?"No leads":"·"}</div>}
                 </div>
               </div>
@@ -33815,7 +33823,7 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
               <span key={h} style={nbOn()?{fontSize:12,fontWeight:600,color:"#757575"}:{fontSize:10,fontWeight:700,letterSpacing:"0.06em",textTransform:"uppercase",color:"var(--text3)"}}>{h}</span>
             ))}
           </div>
-          {filtered.map((lead,i)=>{
+          <SfMore items={filtered} step={60}>{(lead,i)=>{
             const status = LEAD_STATUS_MAP[lead.status]||LEAD_STATUSES[0];
             const overdue = isOverdue(lead.followup_date);
             const assignee = team.find(t=>t.email===lead.assigned_to);
@@ -33836,7 +33844,7 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
                 {nbOn()?<span style={{justifySelf:"end",color:"#A6A6A6",fontSize:16}}>›</span>:<Btn size="sm" variant="ghost" onClick={e=>{e.stopPropagation();setSelectedLead(lead);}}>View</Btn>}
               </div>
             );
-          })}
+          }}</SfMore>
           {filtered.length===0&&<div style={{padding:"50px",textAlign:"center",color:"var(--text3)"}}>
             <Ico d={Icons.leads} size={36} stroke="var(--text3)"/>
             <p style={{marginTop:10}}>No leads found</p>
@@ -33923,7 +33931,7 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
               <span key={hi} style={{fontSize:10,fontWeight:700,letterSpacing:"0.06em",textTransform:"uppercase",color:"var(--text3)"}}>{h}</span>
             ))}
           </div>
-          {bankFiltered.map((lead,i)=>(
+          <SfMore items={bankFiltered} step={60}>{(lead,i)=>(
             <div key={lead.id} style={{display:"grid",gridTemplateColumns:cols,padding:"12px 18px",alignItems:"center",borderBottom:i<bankFiltered.length-1?"1px solid var(--border)":"none"}}>
               {bankSelectMode&&<input type="checkbox" checked={selectedBankIds.includes(lead.id)} onChange={()=>toggleBankSelect(lead.id)}/>}
               <div style={{cursor:"pointer",minWidth:0}} onClick={()=>setSelectedLead(lead)}>
@@ -33952,7 +33960,7 @@ function LeadsPage({leads, leadActivities, team, clients, currentUser, onAddLead
                 </button>
               </div>
             </div>
-          ))}
+          )}</SfMore>
           {bankFiltered.length===0&&<div style={{padding:"50px",textAlign:"center",color:"var(--text3)"}}>
             <Ico d={Icons.leads} size={36} stroke="var(--text3)"/>
             <p style={{marginTop:10}}>{bankLeads.length===0?"The bank is empty — import leads or add one directly.":"No leads match the current filters."}</p>
@@ -59510,6 +59518,9 @@ function App() {
         setLoading(false);
         return;
       }
+      // Leads don't wait for the other 50 lists: they show as soon as they arrive, and are asked for first when the leads page is open.
+      const askLeads = () => qe("Lead",{},"-created_at",5000).then(r=>{ if(!silent&&r.ok) setData(d=>({...d, leads:r.entities, leadsReady:true})); return r; });
+      let leadsFirst=null; try{ if(!silent && localStorage.getItem("sf_page")==="growth") leadsFirst=askLeads(); }catch(e){}
       // ── Wave 1: critical data needed to show any page (all parallel) ──
       const wave1 = await Promise.allSettled([
         qe("TeamMember"), // 0
@@ -59559,7 +59570,7 @@ function App() {
         qe("TimeLog",{},null,5000), // 2
         qe("Template"), // 3
         qe("Quote",{},"-created_at",2000), // 4
-        qe("Lead",{},"-created_at",5000), // 5 — default limit(500) was cutting off the Leads Bank once it grew past 500 imported leads
+        leadsFirst||askLeads(), // 5 — default limit(500) was cutting off the Leads Bank once it grew past 500 imported leads
         // The newest are asked for, then put back in oldest-first order (what the screens expect): asking oldest-first lost everything new after 500.
         qe("LeadActivity",{},"-created_at",5000).then(r=>({...r,entities:[...(r.entities||[])].reverse()})), // 6
         qe("Invoice",{},"-created_at",5000), // 7
@@ -59619,7 +59630,7 @@ function App() {
         timelogs: pick(wave2[2], d.timelogs),
         templates: pick(wave2[3], d.templates),
         quotes: pick(wave2[4], d.quotes),
-        leads: pick(wave2[5], d.leads),
+        leads: !silent&&d.leadsReady ? d.leads : pick(wave2[5], d.leads), leadsReady:true,
         leadActivities: pick(wave2[6], d.leadActivities),
         invoices: pick(wave2[7], d.invoices),
         payments: pick(wave2[8], d.payments),
@@ -64489,7 +64500,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
         {page==="growth"&&(
           <GrowthPage setPage={setPage} isTeam={["admin","account_director","account_manager","account_executive"].includes(currentUser?.role)} canLeads={currentUser?.role==="admin"||hasPerm(currentUser,rolePermsMap,"crm.leads")}
             renderLeads={()=>(
-              <LeadsPage
+              <LeadsPage loading={!data.leadsReady}
                 leads={(data.leads||[]).filter(l=>(!l.client_name || l.client_name.toLowerCase()==="admepro") && (!l.category || l.category==="lead"))}
                 leadActivities={data.leadActivities} team={data.team} clients={data.clients} currentUser={currentUser}
                 onAddLead={addLead} onUpdateLead={updateLead} onAddActivity={addLeadActivity} onConvertLead={convertLeadToClient} onDeleteLead={deleteLead}
@@ -64517,7 +64528,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
           />
         )}
         {page==="leads"&&(currentUser?.role==="admin"||hasPerm(currentUser,rolePermsMap,"crm.leads"))&&(
-          <LeadsPage
+          <LeadsPage loading={!data.leadsReady}
             leads={(data.leads||[]).filter(l=>(!l.client_name || l.client_name.toLowerCase()==="admepro") && (!l.category || l.category==="lead"))}
             leadActivities={data.leadActivities}
             team={data.team}
