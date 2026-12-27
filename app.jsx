@@ -29646,7 +29646,7 @@ const HIRING_POLICY_SECTIONS = [
   ["", "Fair warning: we're an agency, so there'll be days you're still here past checkout chasing a deadline. It's not a bug, it's the agency life — we make it up to you (see the weekend policy below 😉)."],
   ["Days Off", "Friday and Saturday are our weekend, and national holidays are off too — unless there's an exceptional event or deadline that needs us in. If you do end up working on a Friday, Saturday, or a national holiday, every hour is credited at 1.5x straight into your vacation balance, to use whenever you like during the year."],
   ["Annual Vacation", "You get 15 vacation days per year. Requests must be submitted at least 2 working days before the vacation day, and will be approved or rejected based on workload and timeline. In normal cases, you can take a maximum of 2 vacation days per month, unless there's an emergency. For a longer summer vacation, it's capped at 1 week max, and must be approved at least 2 weeks in advance. Any sudden or unapproved vacation will cost you 2 days from your vacation credit the first time, and 3 days for any time after that."],
-  ["Personal Leave", "You get 4 hours of personal leave per month — take it all at once, or split it into two 2-hour blocks. Whatever fits your day. Heads up: for the first 2 times you're late in a month, that 2-hour deduction comes out of these personal leave hours instead of your day."],
+  ["Personal Leave", "You get 4 hours of personal leave per month — take it all at once, or split it into smaller blocks of at least 1 hour each. Whatever fits your day. Heads up: for the first 2 times you're late in a month, that 2-hour deduction comes out of these personal leave hours instead of your day."],
   ["Work From Home", "You get 2 work-from-home days per month. These need to be approved ahead of time, and on your WFH day you're expected to be fully available during working hours for tasks, calls, or meetings — same as being in the office, just from home."],
   ["Probation Period", "During your first 3 months (probation), if you're not showing the experience or fit the role needs, we may end things immediately — you'll be paid for the days you actually worked in that final month's payroll."],
 ];
@@ -41297,7 +41297,7 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
   // blocked — the excess just gets approved as a half-day instead of a
   // full WFH day off (see decideLeaveRequest).
   const canSubmit = !!reason.trim() && (isPersonal
-    ? !!startDate && !!startTime && Number(hours)>=2 && Number(hours)<=plRemaining
+    ? !!startDate && !!startTime && Number(hours)>=1 && Number(hours)<=plRemaining
     : isWfh
       ? !!startDate && !!endDate && requestedDays>0 && requestedDays<=wfhTotal
       : !!startDate && !!endDate);
@@ -41389,10 +41389,10 @@ function MyWorkTab({member, attendanceRecords, leaveRequests, onSubmit}) {
                 <Field label="From" required><input type="time" value={startTime} onChange={e=>setStartTime(e.target.value)} style={inputSt}/></Field>
                 <Field label="To" hint="Auto-calculated"><input type="time" value={endTime} disabled style={{...inputSt,opacity:0.6,cursor:"not-allowed"}}/></Field>
               </div>
-              <Field label="Hours" required hint={`Min 2h per request · ${plRemaining}h remaining this month`}>
-                <input type="number" min={2} max={plRemaining} step={0.5} value={hours} onChange={e=>setHours(e.target.value)} style={inputSt}/>
+              <Field label="Hours" required hint={`Min 1h per request · ${plRemaining}h remaining this month`}>
+                <input type="number" min={1} max={plRemaining} step={0.5} value={hours} onChange={e=>setHours(e.target.value)} style={inputSt}/>
               </Field>
-              {plRemaining<2 && <p style={{fontSize:12,color:"#ef4444"}}>Less than 2 hours remaining this month — no personal leave left to request.</p>}
+              {plRemaining<1 && <p style={{fontSize:12,color:"#ef4444"}}>Less than 1 hour remaining this month — no personal leave left to request.</p>}
             </>
           ) : (
             <>
