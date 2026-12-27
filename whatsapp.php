@@ -57,6 +57,14 @@ if (nr_use_template($nrCh) && waIsTeamNumber(authPdo(), $to) && !waWindowOpen(au
     [$tok, $tstatus, $tres] = waSendTeamTemplate($to, $body);
     if ($tok) { http_response_code($tstatus); echo $tres; exit; }
 }
+// Team member who hasn't messaged in 24 hours and no template: Meta accepts the message and drops it later (error 131047).
+// Don't send it; email it when "Email when WhatsApp can't reach someone" is on. Same rule as sendWhatsAppReply() in pro-lib.php.
+if (waIsTeamNumber(authPdo(), $to) && !waWindowOpen(authPdo(), $to)) {
+    $how = nr_rules()['email_fallback'] && nr_send_email($to, $body) ? 'emailed' : 'skipped';
+    try { authPdo()->prepare("INSERT INTO whatsapp_send_log (to_number, body_preview, status, http_status, error_message) VALUES (?, ?, ?, 0, '24-hour window closed')")->execute([$to, mb_substr($body, 0, 200), $how]); } catch (Throwable $e) {}
+    echo json_encode($how === 'emailed' ? ['sent_by' => 'email', 'ok' => true] : ['skipped' => 'This person has not messaged the WhatsApp number in 24 hours']);
+    exit;
+}
 
 $endpoint = "https://graph.facebook.com/v19.0/{$phone_id}/messages";
 $payload  = json_encode([
