@@ -43,13 +43,14 @@ function sfSystemHealth(PDO $pdo) {
     $quiet = shList($pdo, "SELECT c.name FROM clients c WHERE (c.status IS NULL OR c.status IN ('active','')) AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.client_id = c.id AND p.created_at >= CURDATE() - INTERVAL 14 DAY)");
     if ($quiet) $add('Clients', 'medium', count($quiet) . ' active client(s) had no new tasks in 14 days: ' . $names($quiet), 'Check if they are paused, or plan their next content.');
 
-    // ── Leads accuracy ──
-    $n = shCount($pdo, "SELECT COUNT(*) FROM leads WHERE created_at >= CURDATE() - INTERVAL 30 DAY AND (source IS NULL OR source = '')");
+    // ── Leads accuracy (admepro's own leads only: leads that belong to a client are that client's) ──
+    $own = "(((client_name IS NULL OR client_name = '') AND (client_id IS NULL OR client_id = '')) OR LOWER(TRIM(client_name)) = 'admepro') AND (category IS NULL OR category IN ('', 'lead'))";
+    $n = shCount($pdo, "SELECT COUNT(*) FROM leads WHERE $own AND created_at >= CURDATE() - INTERVAL 30 DAY AND (source IS NULL OR source = '')");
     if ($n) $add('Leads', 'medium', "$n lead(s) from the last 30 days have no source", 'Set the source so you know which channel brings clients.');
-    $n = shCount($pdo, "SELECT COUNT(*) FROM (SELECT REPLACE(REPLACE(phone,' ',''),'+','') ph FROM leads WHERE phone IS NOT NULL AND phone <> '' GROUP BY ph HAVING COUNT(*) > 1) d");
-    if ($n) $add('Leads', 'medium', "$n phone number(s) appear on more than one lead (duplicates)", 'Merge the duplicates so lead counts are real.');
-    $n = shCount($pdo, "SELECT COUNT(*) FROM leads WHERE status IN ('new','') AND created_at < NOW() - INTERVAL 2 DAY");
-    if ($n) $add('Leads', 'high', "$n lead(s) are still 'new' after 2+ days (no follow-up)", 'Assign and contact them — slow follow-up loses deals.');
+    $n = shCount($pdo, "SELECT COUNT(*) FROM (SELECT REPLACE(REPLACE(phone,' ',''),'+','') ph FROM leads WHERE $own AND phone IS NOT NULL AND phone <> '' GROUP BY ph HAVING COUNT(*) > 1) d");
+    if ($n) $add('Leads', 'medium', "$n phone number(s) appear on more than one admepro lead (duplicates)", 'Merge the duplicates so lead counts are real.');
+    $n = shCount($pdo, "SELECT COUNT(*) FROM leads WHERE $own AND status IN ('new','') AND created_at < NOW() - INTERVAL 2 DAY");
+    if ($n) $add('Leads', 'high', "$n admepro lead(s) are still 'new' after 2+ days (no follow-up)", 'Assign and contact them — slow follow-up loses deals.');
 
     // ── HR ──
     $n = shCount($pdo, "SELECT COUNT(*) FROM leave_requests WHERE status = 'pending' AND created_at < NOW() - INTERVAL 3 DAY");
@@ -87,9 +88,14 @@ function sfSystemHealth(PDO $pdo) {
         }
     } catch (Throwable $e) {}
     try {
-        $dup = $pdo->query("SELECT COUNT(*) - COUNT(DISTINCT LOWER(TRIM(name)), COALESCE(category,'')) n FROM assets")->fetchColumn();
-        $dupUrl = $pdo->query("SELECT COALESCE(SUM(c - 1), 0) FROM (SELECT COUNT(*) c FROM assets WHERE file_url <> '' GROUP BY file_url HAVING c > 1) x")->fetchColumn();
-        if ((int)$dup > 0 || (int)$dupUrl > 0) $add('Storage', 'medium', (int)$dup . ' duplicate asset(s) by name and ' . (int)$dupUrl . ' extra record(s) pointing to the same file', 'Settings → System → Storage → Scan for Duplicates → Remove.');
+        // Real copies only (same rule as "Scan for Duplicates" in the app): same client, project, name, category and size, or the very same file.
+        $seen = []; $dup = 0;
+        foreach ($pdo->query("SELECT * FROM assets") as $a) {
+            $size = (float)($a['file_size'] ?? 0); $u = (string)($a['file_url'] ?? '');
+            $k = $size > 0 ? implode('|', ['f', mb_strtolower(trim((string)$a['name'])), $a['category'] ?? '', $a['client_id'] ?? '', $a['project_id'] ?? '', $size]) : ($u !== '' ? 'u|' . $u : 'id|' . $a['id']);
+            if (isset($seen[$k])) $dup++; else $seen[$k] = 1;
+        }
+        if ($dup > 0) $add('Storage', 'low', "$dup asset(s) are exact copies (same client, name and size)", 'Settings → System → Storage → Scan for Duplicates → Remove.');
     } catch (Throwable $e) {}
     $old = shCount($pdo, "SELECT COUNT(*) FROM activity_logs WHERE created_at < NOW() - INTERVAL 180 DAY");
     if ($old && $old > 20000) $add('Storage', 'low', number_format($old) . ' activity-log rows older than 6 months', 'They slow the System Log down; ask the developer to archive logs older than 6 months.');
@@ -100,7 +106,10 @@ function sfSystemHealth(PDO $pdo) {
     try {
         $s = $pdo->query("SELECT action, COUNT(*) n FROM activity_logs WHERE status = 'error' AND created_at >= NOW() - INTERVAL 7 DAY GROUP BY action ORDER BY n DESC LIMIT 5");
         $errs = $s->fetchAll(PDO::FETCH_ASSOC);
-        if ($errs) $add('System', 'high', 'Errors in the last 7 days: ' . implode('; ', array_map(fn($e) => $e['action'] . ' ×' . $e['n'], $errs)), 'These break things for the team — fix the top one first.');
+        // WhatsApp: say why Meta didn't deliver. Most are people who can't be reached, not a broken connection.
+        $why = fn($e) => $e['action'] !== 'WhatsApp delivery failed' ? '' : ' (Meta did not deliver; reasons: ' . implode(', ', array_map(fn($r) => $r['why'] . ' ×' . $r['n'],
+            $pdo->query("SELECT SUBSTRING(details, LOCATE(' ', details) + 1, 70) why, COUNT(*) n FROM activity_logs WHERE action = 'WhatsApp delivery failed' AND created_at >= NOW() - INTERVAL 7 DAY GROUP BY why ORDER BY n DESC LIMIT 3")->fetchAll(PDO::FETCH_ASSOC))) . ')';
+        if ($errs) $add('System', 'high', 'Errors in the last 7 days: ' . implode('; ', array_map(fn($e) => $e['action'] . ' ×' . $e['n'] . $why($e), $errs)), 'These break things for the team — fix the top one first.');
     } catch (Throwable $e) {}
 
     $order = ['high' => 0, 'medium' => 1, 'low' => 2];
@@ -108,7 +117,7 @@ function sfSystemHealth(PDO $pdo) {
     return $issues;
 }
 
-// Pro writes the improvement suggestions from the findings (short, Egyptian Arabic, WhatsApp-ready).
+// Pro writes the improvement suggestions from the findings (short, simple English, WhatsApp-ready).
 function sfSystemHealthReport(PDO $pdo, bool $withSuggestions = true) {
     $issues = sfSystemHealth($pdo);
     $lines = array_map(fn($i) => '- [' . strtoupper($i['severity']) . '] ' . $i['area'] . ': ' . $i['text'] . ' → ' . $i['fix'], $issues);
@@ -116,7 +125,7 @@ function sfSystemHealthReport(PDO $pdo, bool $withSuggestions = true) {
     $out = ['issues' => $issues, 'summary' => $raw, 'suggestions' => null];
     if ($withSuggestions && defined('ANTHROPIC_API_KEY') && ANTHROPIC_API_KEY) {
         $prompt = "You are Pro, the operations brain of the admepro agency's SocialFlow system. Here are this week's automatic system-health findings:\n\n$raw\n\n"
-            . "Write a short WhatsApp report for the admin in natural Egyptian Arabic (no markdown headers, short lines): "
+            . "Write a short WhatsApp report for the admin in simple, friendly English (no markdown headers, short lines). Use only the numbers and reasons above; never guess a cause: "
             . "1) one-line overall health score out of 10 with a light, friendly tone, 2) the 3 most important data fixes (who should do what), "
             . "3) 2-3 concrete ideas to improve the system or the team's experience based on these findings (features, reminders, automations), "
             . "4) end by asking if he wants Pro to start any of them. Max ~15 lines.";

@@ -657,8 +657,10 @@ let WORKING_END = 23; // 11pm (view); task work and the delay counter stop at 9 
 let OFFICE_START_MIN = 10*60, OFFICE_END_MIN = 19*60;   // paid office day (task speed, auto timers)
 let WORKING_MINS = (WORKING_END - WORKING_START) * 60;
 // Timeline settings (app_settings.feature_flags.timeline_rules), edited from the button on the timeline page. The server jobs read the same values: sf_timeline_rules() in work-settings-lib.php.
-const SF_TL_DEFAULT = {delay_from:11, delay_to:21, auto_timer:true, remind_lead:60, remind_am:120, review_days:1, review_pause:true, ask_stars:true, ask_why:true, fix_mins:30, move_ask:true, hold_blocks:false};
+const SF_TL_DEFAULT = {delay_from:11, delay_to:21, auto_timer:true, remind_lead:60, remind_am:120, review_days:1, review_pause:true, ask_stars:true, ask_why:true, fix_mins:30, move_ask:true, hold_blocks:false, lead_boss:true};
 let SF_TL = {...SF_TL_DEFAULT};
+// Who can decide in the team leader's place (approve, send back, or move a task that waits for the leader): the account director and admins, nobody else.
+const sfCanLead = user => user?.role==="admin" || (user?.role==="account_director" && SF_TL.lead_boss!==false);
 const sfReviewDays = () => SF_TL.review_days===1?"one working day":`${SF_TL.review_days} working days`;
 
 // ── Smart Schedule Engine ──────────────────────────────────────
@@ -968,6 +970,7 @@ function sfTimelineRuleList(v){
       {t:"Finishing early frees the slot",d:"Finished work never blocks time that hasn't come yet."}]],
     ["Approvals and reviews",[
       {t:"Waiting for the team leader",d:"The designer's part is done and they go on. The leader sees it in the ✓ icon under their name."},
+      {t:"The account director can decide too",d:"While a task waits for the team leader, the account director can approve it, send it back, or move it to another stage. Admins always can. Nobody else can move it.",sw:"lead_boss"},
       {t:"Remind the team leader after",d:"In working hours. The ✓ icon turns red at the same moment.",c:[["remind_lead",mins([30,60,90,120,180,240])]]},
       {t:"Tell the account manager after",d:"When the team leader still hasn't answered.",c:[["remind_am",mins([60,90,120,180,240,360,480])]]},
       {t:"An account manager's review is late after",d:"Counted from when the work was sent to them, without weekends and holidays.",c:[["review_days",[1,2,3,4,5].map(x=>[x,`${x} working day${x===1?"":"s"}`])]],score:2},
@@ -9502,11 +9505,12 @@ Write 2-4 sentences, plain text (no markdown/JSON): what should the team keep in
         {/* Waiting for the team leader */}
         {post.leader_review_status==="pending" && (()=>{
           const lead = (team||[]).find(m=>m.email===post.leader_reviewer);
-          const canDecide = onLeaderDecide && (currentUser?.email===post.leader_reviewer || currentUser?.role==="admin");
+          const canDecide = onLeaderDecide && (currentUser?.email===post.leader_reviewer || sfCanLead(currentUser));
           const at = post.leader_review_at ? parseSqlUtc(post.leader_review_at) : null;
           return (
             <div style={{padding:"12px 14px",background:"#eab30818",border:"1px solid #eab30866",borderRadius:"var(--rs)",display:"flex",flexDirection:"column",gap:10}}>
               <p style={{fontSize:13,color:"var(--text)",lineHeight:1.5}}>⏳ <b>Waiting {lead?.name||"team leader"}'s approval</b> to move to {STAGE_MAP[post.leader_review_to]?.label||"review"}{at?` · sent ${at.toLocaleString([], {weekday:"short",hour:"2-digit",minute:"2-digit"})}`:""}. Timer and delay are paused.</p>
+              {canDecide && currentUser?.email!==post.leader_reviewer && <p style={{fontSize:12.5,color:"var(--text2)",lineHeight:1.5}}>You can decide instead of {(lead?.name||"the team leader").split(" ")[0]}, or move the task to another stage.</p>}
               {canDecide && <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
                 <button onClick={async()=>{ await onLeaderDecide(post,true); onClose&&onClose(); }} style={{padding:"8px 16px",borderRadius:8,border:"none",background:"#10b981",color:"#fff",fontWeight:700,fontSize:13,cursor:"pointer"}}>✓ Approve</button>
                 <button onClick={async()=>{ const note = window.prompt("What needs fixing? (optional — sent to them)",""); if(note===null) return; await onLeaderDecide(post,false,note); onClose&&onClose(); }} style={{padding:"8px 16px",borderRadius:8,border:"1px solid #ef444466",background:"#ef444414",color:"#ef4444",fontWeight:700,fontSize:13,cursor:"pointer"}}>✕ Reject — keep working</button>
@@ -26991,7 +26995,7 @@ function TaskFlowPanel({post, team=[], allPosts=[], currentUser, onEdit, canEdit
     window.__sfFeedback?.({kind:"back", post_id:post.id, title:`${post.title}${st.part?` · ${st.part}`:""}`, stage:post.stage==="content_creation"?"content_creation":"design", worker:st.email});
     ce("Notification",[{recipient_email:st.email, title:"Your part was sent back", message:`${currentUser?.name||"Your team leader"} sent back "${st.part||"your part"}" of "${post.title}"${note?`: ${note}`:"."}`, type:"info", is_read:false, link_type:"post", link_id:post.id}]).catch(()=>{});
   };
-  const leaderView = post.leader_review_status==="pending" && (post.leader_reviewer===me || isManager);
+  const leaderView = post.leader_review_status==="pending" && (post.leader_reviewer===me || sfCanLead(currentUser));
   // Shared task without steps: each person (owner + coworkers) can finish their own part and move on.
   const crew = [post.assigned_to, ...parseJ(post.assigned_to_extra||"[]")].filter((e,i,a)=>e&&a.indexOf(e)===i);
   const sinceObj = (()=>{ let v=post.coworker_since; try{ v=typeof v==="string"?JSON.parse(v||"{}"):(v||{}); }catch(_){ v={}; } return v||{}; })();
@@ -47759,7 +47763,8 @@ function TeamLeaderInsights({data, team, currentUser, onOpen, setPage}) {
 
 // Team leader: work waiting for my approval (My Timeline + Dashboard).
 function LeaderApprovals({posts, team, currentUser, onOpen}) {
-  const _toApprove = (posts||[]).filter(p=>p.leader_review_status==="pending" && p.leader_reviewer===currentUser?.email)
+  const _boss = sfCanLead(currentUser), _lead = p => p.leader_reviewer!==currentUser?.email ? (team||[]).find(m=>m.email===p.leader_reviewer)?.name?.split(" ")[0] : null;
+  const _toApprove = (posts||[]).filter(p=>p.leader_review_status==="pending" && ["design","content_creation"].includes(p.stage) && (_boss || p.leader_reviewer===currentUser?.email))
     .sort((x,y)=>String(x.leader_review_at||"").localeCompare(String(y.leader_review_at||"")));
   if(!_toApprove.length) return null;
   return (
@@ -47772,7 +47777,7 @@ function LeaderApprovals({posts, team, currentUser, onOpen}) {
                 <TaskThumb post={p} team={team} size={32}/>
                 <span style={{flex:1,minWidth:0}}>
                   <span style={{display:"block",fontSize:13,fontWeight:700,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.title}</span>
-                  <span style={{display:"block",fontSize:11,color:"var(--text3)"}}>{[who?.name, p.client_name, STAGE_MAP[p.leader_review_to]?.label&&("→ "+STAGE_MAP[p.leader_review_to].label)].filter(Boolean).join(" · ")}</span>
+                  <span style={{display:"block",fontSize:11,color:"var(--text3)"}}>{[who?.name, p.client_name, _lead(p)&&`waiting for ${_lead(p)}`, STAGE_MAP[p.leader_review_to]?.label&&("→ "+STAGE_MAP[p.leader_review_to].label)].filter(Boolean).join(" · ")}</span>
                 </span>
                 {mins!=null&&<span style={{fontSize:11,fontWeight:700,color:mins>SF_TL.remind_lead?"#ef4444":"#ca8a04",flexShrink:0}}>waiting {mins>=60?`${Math.floor(mins/60)}h ${mins%60}m`:`${mins}m`}</span>}
                 <span style={{fontSize:12,fontWeight:800,color:"#ca8a04"}}>Review →</span>
@@ -60904,17 +60909,18 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
     const asset = data.assets.find(a=>a.id===id);
     setData(d=>({...d, assets:d.assets.filter(a=>a.id!==id)}));
     try { await de("Asset", id); } catch(e){}
-    if(asset?.file_url) deleteFromStorage(asset.file_url);
+    // Another record can point to the same file: then the file stays.
+    if(asset?.file_url && !data.assets.some(a=>a.id!==id && a.file_url===asset.file_url)) deleteFromStorage(asset.file_url);
   };
 
-  // Groups assets by name (case/whitespace-insensitive) + category, and within
-  // each group keeps only the earliest upload — deleting the rest. Mirrors the
-  // manual SQL cleanup done for a client (same-name re-uploads, often just a
-  // different letter case, left over from before file_size was tracked).
+  // Real copies only: the same client and project, the same name and category, and exactly the same size
+  // (or records of the very same file). Keeps the earliest. A shared name alone is not a copy: "logo.png" exists for many clients.
+  // Same rule as system-health-lib.php.
   const findDuplicateAssets = () => {
     const groups = new Map();
     (data.assets||[]).forEach(a=>{
-      const key = `${(a.name||"").trim().toLowerCase()} ${a.category||""}`;
+      const size = Number(a.file_size)||0;
+      const key = size>0 ? ["f",(a.name||"").trim().toLowerCase(),a.category||"",a.client_id||"",a.project_id||"",size].join("|") : a.file_url ? "u|"+a.file_url : "id|"+a.id;
       if(!groups.has(key)) groups.set(key, []);
       groups.get(key).push(a);
     });
@@ -62325,6 +62331,8 @@ Return ONLY valid JSON (no markdown, no explanation):
   window.__sfDecidePush = decidePush;
   const leaderDecide = async (post, approve, note="", ov=null) => {
     if(post.leader_review_status!=="pending") return;
+    if(currentUser?.email!==post.leader_reviewer && !sfCanLead(currentUser)) { setToast(" Only the team leader, the account director or an admin can decide this."); return; }
+    if((data.posts.find(p=>p.id===post.id)||post).leader_review_status!=="pending") { setToast(" Someone already decided this one."); return; }
     // Not approved: the submitted block stays green, and the person chosen gets a new slot.
     if(!approve && !ov) { setBackPick({post, newStage:post.stage, leader:note||""}); return; }
     const owner = post.stage==="design" ? (post.design_assigned_to||post.assigned_to) : (post.content_assigned_to||post.assigned_to);
@@ -62335,6 +62343,7 @@ Return ONLY valid JSON (no markdown, no explanation):
       const at = post.leader_review_at ? parseSqlUtc(post.leader_review_at).toISOString() : null;
       try { await ue("Post", post.id, {...clear, leader_review_note:null}); } catch(e) { setToast(" Couldn't approve — try again."); return; }
       await handleStageChange({...post, ...clear}, to, {_leaderOk:true, _leaderBy:currentUser?.email, completed_at:at});
+      pushNote(post.leader_reviewer, "Already approved", `${currentUser?.name} approved "${post.title}" for you.`, post.id);
       setToast(` Approved — moved to ${STAGE_MAP[to]?.label||to}`);
     } else {
       const {_picked, _why, ...slot} = ov;
@@ -62349,6 +62358,7 @@ Return ONLY valid JSON (no markdown, no explanation):
       if(ownerM) withLink(sfLink("task", post.id))("task_sent_back", ownerM.email, `[SocialFlow] Not approved yet: ${post.title}`,
         `<div style="font-family:sans-serif;font-size:14px;color:#111827;line-height:1.6"><p>${currentUser?.name||"Your team leader"} didn't approve "${post.title}" yet${note?`:</p><p style="color:#555">${note}</p><p>`:"."} It's back on your timeline with a new slot — continue and push again when ready.</p></div>`,
         getNotifPrefs(ownerM.email), ownerM.whatsapp_number||null).catch(()=>{});
+      pushNote(post.leader_reviewer, "Already sent back", `${currentUser?.name} sent "${post.title}" back${note?`: ${note}`:"."}`, post.id);
       setToast(" Sent back to keep working");
     }
   };
@@ -62496,10 +62506,18 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       if(newStage==="on_hold" && post.stage!=="on_hold") { const _p=data.posts.find(p=>p.id===post.id)||post, _c=sfCs(_p); _c._hold=sfHoldRecord(_p, currentUser?.email); overrides={...overrides, coworker_since:JSON.stringify(_c)}; } }
     // Team-leader approval: when someone with a team leader pushes their OWN work to Review /
     // Design Review, it waits for the leader first. The timer + delay freeze at the push time.
-    if(!overrides._leaderOk && (data.posts.find(p=>p.id===post.id)||post).leader_review_status==="pending") {
-      setToast(" This task is waiting for the team leader's approval.");
-      return;
-    }
+    // The account director and admins can move it anyway: forward counts as their approval, any other move just ends the wait.
+    let _endWait = null;
+    { const _w=data.posts.find(p=>p.id===post.id)||post;
+      if(!overrides._leaderOk && _w.leader_review_status==="pending") {
+        if(!sfCanLead(currentUser)) { setToast(" This task is waiting for the team leader's approval."); return; }
+        overrides={...overrides, _leaderOk:true};
+        if(newStage!==_w.stage) {
+          _endWait={leader_review_status:null, leader_review_at:null, leader_review_to:null, leader_reviewer:null, leader_review_note:null, by:_w.leader_reviewer};
+          const _i=k=>STAGES.findIndex(s=>s.key===k);
+          if(!["on_hold","rejected"].includes(newStage) && _i(newStage)>_i(_w.stage)) overrides={...overrides, _leaderBy:currentUser?.email, completed_at:overrides.completed_at||(_w.leader_review_at?parseSqlUtc(_w.leader_review_at).toISOString():undefined)};
+        }
+      } }
     if(!overrides._leaderOk) {
       const isPush = (post.stage==="design" && newStage==="design_review") || (post.stage==="content_creation" && newStage==="internal_review");
       const owner = post.stage==="design" ? (post.design_assigned_to||post.assigned_to) : (post.content_assigned_to||post.assigned_to);
@@ -62549,6 +62567,10 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
         return;
       }
     }
+    // Nothing stops the move any more: end the wait for the team leader, and tell them.
+    if(_endWait) { const {by, ..._clr}=_endWait;
+      try { if(!(await ue("Post", post.id, _clr))) throw 0; } catch(e) { setToast(" Couldn't move it — try again."); return; }
+      post={...post, ..._clr}; pushNote(by, "No approval needed any more", `${currentUser?.name} moved "${post.title}" to ${STAGE_MAP[newStage]?.label||newStage}.`, post.id); }
     // Track revisions (moved backward to an earlier stage in the pipeline)
     // and any rejection ever hit, so a real PerformanceLog can be written once
     // the task actually completes — Performance/My Performance's Review Score

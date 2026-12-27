@@ -12,7 +12,7 @@ require_once __DIR__ . '/system-health-lib.php';
 $dry = (($argv[1] ?? '') === 'dry');
 $pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 $rep = sfSystemHealthReport($pdo, true);
-$msg = $rep['suggestions'] ?: ("تقرير صحة السيستم الأسبوعي:\n" . $rep['summary']);
+$msg = $rep['suggestions'] ?: ("Weekly system health report:\n" . $rep['summary']);
 echo $msg . "\n\n---\n" . $rep['summary'] . "\n";
 if ($dry) exit;
 $admins = $pdo->query("SELECT whatsapp_number FROM team_members WHERE role = 'admin' AND status <> 'inactive' AND whatsapp_number IS NOT NULL AND whatsapp_number <> ''")->fetchAll(PDO::FETCH_COLUMN);
