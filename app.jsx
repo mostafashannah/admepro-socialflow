@@ -784,6 +784,17 @@ function sfGap(busy, dur, from, to){
   let t=from; for(const [a,b] of [...busy].sort((x,y)=>x[0]-y[0])){ if(b<=t) continue; if(t+dur<=a) break; t=b; }
   return t+dur<=to ? t : null;
 }
+// Today, the lane follows the person's own timers. live = its timer is running and the planned time is over: the block goes on until now, so the
+// next task can't start before now. left = minutes still to do on a task they already worked on.
+function sfWithTimers(list, posts, email, date){
+  if(date!==sfLocalDay()) return list;
+  const te=(window.__sfData?.timeEntries||window.__sfTE||[]).filter(t=>t&&t.user_email===email&&t.post_id), now=sfDayMins(new Date()); if(!te.length) return list;
+  return list.map(sl=>{ if(sl.completed_today||sl.snapshot||sl.ghost||sl.held||sl.waiting||sl.early||sl.step_id) return sl;
+    const mine=te.filter(t=>t.post_id===sl.post_id); if(!mine.length) return sl;
+    const p=(posts||[]).find(x=>x.id===sl.post_id); if(!p||p.is_routine) return sl;
+    const secs=mine.reduce((a,t)=>a+(Number(t.total_seconds)||0)+(t.status==="active"?Math.max(0,(Date.now()-parseSqlUtc(t.started_at).getTime())/1000):0),0)-(Number(sfCs(p)._base)||0);
+    return {...sl, live:mine.some(t=>t.status==="active")&&sl.start_mins<now&&sl.end_mins<now, left:secs>=60?Math.max(15,Math.ceil(estimateDuration(p)-secs/60)):null}; });
+}
 // The lane of one person on one day, exactly as the timeline draws it. The page and every booking check use this same result, so they can't disagree.
 function sfLane(posts, member, date, overrides){
   const off=sfMemberOff(member, date), lw=off?sfLeaveWindow(member, date):null;   // hourly personal leave: only the leave hours are closed
@@ -791,7 +802,7 @@ function sfLane(posts, member, date, overrides){
     .filter(sl=>!sl.waiting || SF_TL.hold_blocks)   // on hold: an icon under the name (ApproveBadge); a block too only if the setting says so
     .filter(sl=>!off || sl.completed_today || sl.snapshot || (lw && !(sl.start_mins<lw[1] && sl.end_mins>lw[0])))   // day off: no open/late tasks on the lane (only work actually done that day)
     .map(sl=>{ const ov=(overrides||[]).find(o=>o.post_id===sl.post_id && o.user_email===member.email && o.date===date); return ov?{...sl, start_mins:ov.start_mins, end_mins:ov.start_mins+sl.end_mins-sl.start_mins}:sl; });
-  return {list, ...sfLaneLayout(list, posts, date)};
+  return {list, ...sfLaneLayout(sfWithTimers(list, posts, member.email, date), posts, date)};
 }
 // The blocks that really take this person's time from now on. Finished, past and moved-away blocks never stop a booking; a past day has nothing to book.
 function sfBusy(posts, team, email, date){
@@ -854,7 +865,7 @@ function sfLaneLayout(slots, posts, date){
   const A=WORKING_START*60, B=WORKING_END*60, occ=[], out=[], rest=[]; const P=id=>(posts||[]).find(x=>x.id===id)||{};
   const fixed=x=>!x.waiting&&!x.early&&!!(x.completed_today||x.snapshot||x.ghost||x.held);
   const put=(x,st,en)=>{ occ.push([st,en]); const o={...x,start_mins:st,end_mins:en,start_time:minsToAmPm(st),end_time:minsToAmPm(en),duration_mins:en-st,lane:0};
-    if(!fixed(x)&&!x.waiting&&!x.early){ const p=P(x.post_id), due=x.step_to!=null?x.step_to:timeToMins(p.due_time); if(due!=null&&!x.carried&&en!==due){ o.due_mins=due; o.misses=en>due; } }
+    if(!fixed(x)&&!x.waiting&&!x.early){ const p=P(x.post_id), due=x.step_to!=null?x.step_to:timeToMins(p.due_time); if(due!=null&&!x.carried&&!x.live&&en!==due){ o.due_mins=due; o.misses=en>due; } }
     out.push(o); };
   slots.filter(fixed).sort((a,b)=>a.start_mins-b.start_mins).forEach(x=>{
     const st=Math.max(A,x.start_mins), en=Math.min(B,Math.max(st+15,x.end_mins));
@@ -867,10 +878,18 @@ function sfLaneLayout(slots, posts, date){
       if(g==null){ len=d; g=sfGap(occ,d,A,B); } if(g!=null) best=[g,g+len]; }
     best?put(x,best[0],best[1]):rest.push(x);
   });
+  const now=date===sfLocalDay()?Math.min(B,sfDayMins(new Date())):-1;
+  // Being worked on right now, past its planned end: from its start (or the last finished block after it) until now.
+  slots.filter(x=>!fixed(x)&&x.live&&now>=A+15).forEach(x=>{
+    let st=Math.max(A,x.start_mins); occ.forEach(([a,b])=>{ if(b>st&&a<now) st=Math.max(st,b); });
+    if(now-st>=15) put(x,st,now); else { const g=sfGap(occ,15,Math.max(A,now-15),B); g==null?rest.push(x):put(x,g,g+15); }
+    x.placed=true; });
   const order=x=>x.early?4:x.waiting?3:x.carried?0:(x.step_to!=null||P(x.post_id).due_time)?1:2;
-  slots.filter(x=>!fixed(x)).sort((a,b)=>order(a)-order(b)||a.start_mins-b.start_mins).forEach(x=>{
-    const d=Math.max(15,x.end_mins-x.start_mins), from=Math.max(A,Math.min(x.start_mins,B-15));
+  slots.filter(x=>!fixed(x)&&!x.placed).sort((a,b)=>order(a)-order(b)||a.start_mins-b.start_mins).forEach(x=>{
+    let d=Math.max(15,x.end_mins-x.start_mins), from=Math.max(A,Math.min(x.start_mins,B-15));
     let g=sfGap(occ,d,from,B); if(g==null) g=sfGap(occ,d,A,B);
+    // It had to move later and was already partly done: only the rest of the work still takes time.
+    if(x.left!=null&&x.left<d&&now>=0&&(g==null||g>x.start_mins)){ const g2=sfGap(occ,x.left,Math.max(from,now),B); if(g2!=null){ g=g2; d=x.left; } }
     if(g==null&&x.early){ g=sfGap(occ,15,A,B); g==null?rest.push(x):put(x,g,g+15); return; }
     g==null?rest.push(x):put(x,g,g+d);
   });
@@ -964,6 +983,7 @@ function sfTimelineRuleList(v){
       {t:"One lane each",d:"Every person has one lane, and blocks never sit on top of each other."},
       {t:"The due time is the end",d:"A 1-hour task due at 5 PM takes 4 to 5 PM. If it can't be ready by then, it shows ⚠."},
       {t:"Taken time can't be booked",d:"The check uses exactly what the timeline shows, and suggests the first free time. A time that has passed can't be booked."},
+      {t:"A task that runs over",d:"While its timer is running, its block goes on until now and the next task starts after it. A task that has to move later and was partly done keeps only the time still needed."},
       {t:"Late work carries over",d:"A task not finished on its day moves to today's lane in red, before the other work."}]],
     ["Finished work",[
       {t:"Finished work stays",d:"It stays green on its day, at the time it was really done. If it comes back, the green block stays and the new round gets a new slot."},
@@ -1515,7 +1535,8 @@ function generateDailySchedule(posts, userEmail, date, userRole, includeGhosts=f
     if (date===today && at && !isNaN(at) && sfLocalDay(at)===date && sfDayMins(at)<=now) { b = Math.max(WORKING_START*60+15, sfDayMins(at)); if (a >= b) a = Math.max(WORKING_START*60, b - sfWorkedMins(sl.post_id, userEmail, date, Math.min(60, sl.end_mins-sl.start_mins))); }
     else if (a < now) b = Math.max(a+15, now);
     else { sl.early = true; return; }
-    b = Math.max(b, a+15); Object.assign(sl, {start_mins:a, end_mins:b, start_time:minsToAmPm(a), end_time:minsToAmPm(b), duration_mins:b-a});
+    b = Math.max(b, a+15); if (date===today && b>now && now>=WORKING_START*60+15) { b = now; a = Math.min(a, b-15); }   // never past "now"
+    Object.assign(sl, {start_mins:a, end_mins:b, start_time:minsToAmPm(a), end_time:minsToAmPm(b), duration_mins:b-a});
   });
   return slots;
 }
@@ -48042,7 +48063,7 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
   const prevDay = () => { const d = new Date(viewDate); d.setDate(d.getDate()-1); setViewDate(d); };
   const nextDay = () => { const d = new Date(viewDate); d.setDate(d.getDate()+1); setViewDate(d); };
 
-  const mySlots = combinedView ? [] : sfLaneLayout(generateDailySchedule(posts, effectiveUser?.email, dateStr, effectiveUser?.role, true).map(x=>{ const o=slots.find(y=>y.post_id===x.post_id&&!x.completed_today&&!x.ghost&&!x.waiting&&!x.step_id); return o?{...x,start_mins:o.start_mins,end_mins:o.end_mins}:x; }), posts, dateStr).slots;
+  const mySlots = combinedView ? [] : sfLaneLayout(sfWithTimers(generateDailySchedule(posts, effectiveUser?.email, dateStr, effectiveUser?.role, true).map(x=>{ const o=slots.find(y=>y.post_id===x.post_id&&!x.completed_today&&!x.ghost&&!x.waiting&&!x.step_id); return o?{...x,start_mins:o.start_mins,end_mins:o.end_mins}:x; }), posts, effectiveUser?.email, dateStr), posts, dateStr).slots;
   const getSlotForHour = (hour) => mySlots.filter(s => Math.floor(s.start_mins/60) === hour);
   const getSlotOverlapping = (hour) => slots.filter(s => {
     const startHour = Math.floor(s.start_mins/60);
@@ -48328,11 +48349,11 @@ function MyTimelinePage({posts:postsRaw, team, currentUser, timeEntries, onPostC
                       <div key={`${slot.post_id}-${slot.snapshot?"done":slot.ghost?"ghost":"live"}-${slot.start_mins}`} title={`${post?.title||""} (${slot.start_time}–${slot.end_time})${slot.overdue?" — OVERDUE":""}${sfSlotNote(slot)}${canMove?" — drag, or right-click to move (works across days too)":""}`}
                         onClick={(e)=>{e.stopPropagation();onPostClick&&post&&onPostClick(post);}}
                         draggable={canMove}
-                        onDragStart={canMove?(e)=>{e.stopPropagation();dragTaskRef.current={postId:post.id,durationMins:slot.end_mins-slot.start_mins};e.dataTransfer.effectAllowed="move";e.currentTarget.style.opacity="0.4";}:undefined}
+                        onDragStart={canMove?(e)=>{e.stopPropagation();dragTaskRef.current={postId:post.id,durationMins:slot.live||slot.left!=null?estimateDuration(post):slot.end_mins-slot.start_mins};e.dataTransfer.effectAllowed="move";e.currentTarget.style.opacity="0.4";}:undefined}
                         onDragEnd={(e)=>{e.currentTarget.style.opacity="1";}}
                         onContextMenu={canMove?(e)=>{
                           e.preventDefault(); e.stopPropagation();
-                          setCopiedTask({postId:post.id, durationMins: slot.end_mins-slot.start_mins});
+                          setCopiedTask({postId:post.id, durationMins: slot.live||slot.left!=null?estimateDuration(post):slot.end_mins-slot.start_mins});
                           setToast(` "${post.title}" copied — right-click a free slot (any day) to move it there`);
                         }:undefined}
                         data-tone={slot.waiting?"orange":(slot.held||slot.frozen||slot.worked||slot.hist||slot.sent)?"green":(post?.leader_review_status==="pending"&&!slot.ghost)?"amber":(slot.overdue||(!slot.completed_today&&!slot.snapshot&&!slot.held&&post&&postDelayInfo(post,dateStr)))?"red":slot.completed_today?"green":"blue"} className="nb-tlb" style={{...(post?.projected?{opacity:0.55,outline:"2px dashed rgba(255,255,255,0.7)",outlineOffset:-3}:{}),position:"absolute",zIndex:2,left:`${leftPct}%`,width:`${_pastDayStretch?_stretchedPct:widthPct}%`,top:slot.lane*(laneH+3)+3,height:laneH-6,background:slot.waiting?"#f97316":(slot.held||slot.frozen||slot.worked||slot.hist||slot.sent)?"#22c55e":(post?.leader_review_status==="pending"&&!slot.ghost)?"#eab308":(slot.overdue||(!slot.completed_today&&!slot.snapshot&&!slot.held&&post&&postDelayInfo(post,dateStr)))?"#ef4444":slot.completed_today?"#22c55e":(stage?.color||"var(--accent)"),borderRadius:8,backgroundImage:"linear-gradient(180deg, rgba(255,255,255,0.16), rgba(0,0,0,0.08))",boxShadow:(slot.overdue||(!slot.waiting&&!slot.completed_today&&!slot.snapshot&&!slot.held&&post&&postDelayInfo(post,dateStr)))?"0 0 0 1.5px #b91c1c inset, 0 2px 6px rgba(0,0,0,0.2)":"0 2px 6px rgba(0,0,0,0.18)",cursor:post?(canMove?"grab":"pointer"):"default",display:"flex",flexDirection:"column",justifyContent:"center",overflow:"hidden",padding:"0 8px"}}>
