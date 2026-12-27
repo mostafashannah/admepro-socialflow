@@ -2145,6 +2145,11 @@ async function ce(entityName, records) {
         results.push(Array.isArray(d) ? d[0] : d);
       } else {
         const errBody = await r.text().catch(()=>"");
+        // The prayer is already ticked (a double tap, or from the phone or the Mac island): use the saved one.
+        if(entityName==="PrayerLog" && /1062|one_per_prayer/.test(errBody)) {
+          const had = (await qe("PrayerLog", {user_email:payload.user_email, prayer_date:payload.prayer_date, prayer:payload.prayer}, null, 1)).entities?.[0];
+          if(had) { results.push(had); continue; }
+        }
         console.warn(`[SB] POST ${tbl} ${r.status}:`, errBody);
         if(entityName!=="ActivityLog") logActivity(`Save Failed: ${entityName}`, "system", `POST ${tbl} → ${r.status}`, "error", errBody.slice(0,500), "system");
         sfSaveFailed(entityName,"saved");
@@ -2182,6 +2187,8 @@ async function ue(entityName, id, updates) {
     const d = await r.json();
     return Array.isArray(d) ? d[0] : d;
   } catch(e) {
+    // The "online now" signal sent every minute: missing one while the laptop sleeps is not an error.
+    if(updates && Object.keys(updates).join()==="last_seen") return null;
     sfSaveFailed(entityName,"saved");
     if(entityName!=="ActivityLog") logActivity(`Update Failed: ${entityName}`, "system", "Network/exception error", "error", String(e?.message||e), "system");
     return null;
@@ -63116,7 +63123,7 @@ Use "fix" only if there is at least one high-severity issue; "minor" for medium/
       text_on_visual: updatedPost.text_on_visual||null,
       reel_hook: updatedPost.reel_hook||null,
     }).then(ok=>{
-      if(ok===false) setToast(" Couldn't save — the server rejected the update");
+      if(ok===null||ok===false) setToast(" Couldn't save. Check your connection and save it again.");
     }).catch(()=>{ setToast(" Couldn't save — the server rejected the update"); });
     logActivity("Task Edited","tasks",`"${updatedPost.title}" edited by ${currentUser?.name}`,"success","",currentUser?.email);
     setToast(" Task updated");

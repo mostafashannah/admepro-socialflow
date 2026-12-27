@@ -239,7 +239,7 @@ function rpClientWhereInner(PDO $pdo, array $s, $table, array &$bind) {
     if (in_array($table, ['app_settings', 'branding_assets', 'role_permissions'], true)) return '1=1';
     if ($table === 'clients') return '`id` = :rp_cid';
     if ($table === 'team_members') return '1=1'; // names/avatars for display; filtered to safe columns below
-    if ($table === 'notifications' || $table === 'notification_prefs') {
+    if (in_array($table, ['notifications', 'notification_prefs', 'push_subscriptions'], true)) {
         $bind[':rp_me'] = (string)$s['email'];
         return in_array('recipient_email', $cols, true) ? '`recipient_email` = :rp_me' : (in_array('user_email', $cols, true) ? '`user_email` = :rp_me' : null);
     }
@@ -273,6 +273,12 @@ function rpClientCheckWrite(PDO $pdo, array $s, $table, $method, $id, array $rec
     if (in_array($table, ['team_members', 'role_permissions', 'app_settings', 'payroll_runs', 'expenses', 'payments', 'subscription_payments',
         'outstanding_liabilities', 'outstanding_payments', 'finance_client_notes', 'clients', 'integrations', 'leave_requests', 'leave_credit_events', 'attendance_records', 'auth_sessions', 'auth_attempts'], true)) rpDeny();
     if (in_array($table, ['notifications', 'activity_logs', 'email_logs'], true) && $method === 'POST') return $rec;
+    if ($table === 'push_subscriptions' && $method === 'POST') {   // phone notifications on this client's own device
+        $st = $pdo->prepare("SELECT COUNT(*) FROM push_subscriptions WHERE endpoint = ?"); $st->execute([(string)($rec['endpoint'] ?? '')]);
+        if ((string)($rec['endpoint'] ?? '') === '' || (int)$st->fetchColumn()) return [];      // this device is already saved (maybe for a team member): leave it
+        $rec['user_email'] = (string)$s['email'];
+        return $rec;
+    }
     $cl = rpClientInfo($pdo, $s);
     $bind = [];
     $where = rpClientWhere($pdo, $s, $table, $bind);
