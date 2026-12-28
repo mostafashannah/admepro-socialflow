@@ -369,6 +369,20 @@ if (PHP_SAPI === 'cli') {
     if ($cmd === 'cron') { if (seoCfg($pdo)['enabled']) { $r = seoRun($pdo, 'weekly'); echo $r[1], "\n"; } seoMeasure($pdo); exit; }
     if ($cmd === 'run') { echo seoRun($pdo, $argv[2] ?? 'cli')[1], "\n"; exit; }
     if ($cmd === 'measure') { seoMeasure($pdo); exit; }
+    if ($cmd === 'watch-add') {   // add searches to "Keywords you want to rank for" (keeps the ones already there), save a snapshot and print where each one stands
+        $have = array_values(array_filter(array_map('trim', explode("\n", (string)seoSetting($pdo, 'watch', '')))));
+        $low = array_map('mb_strtolower', $have); $added = 0; $asked = array_values(array_filter(array_map('trim', array_slice($argv, 2))));
+        foreach ($asked as $k) if (!in_array(mb_strtolower($k), $low, true)) { $have[] = $k; $low[] = mb_strtolower($k); $added++; }
+        if (count($have) > 80 || mb_strlen(implode("\n", $have)) > 6000) { echo "Nothing saved: the list can hold 80 keywords.\n"; exit(1); }
+        seoSave($pdo, 'watch', implode("\n", $have));
+        echo "Added $added, " . count($have) . " in the list now.\n";
+        [$ok, $n] = seoSnapshot($pdo); if (!$ok) { echo "Snapshot not taken: $n\n"; exit(1); }
+        echo "Snapshot saved: $n searches (last 28 days).\n";
+        $at = $pdo->query("SELECT MAX(taken_at) FROM seo_rank_snapshots")->fetchColumn();
+        $st = $pdo->prepare("SELECT position, clicks, impressions FROM seo_rank_snapshots WHERE taken_at = ? AND query = ? LIMIT 1");
+        foreach ($asked as $k) { $st->execute([$at, mb_strtolower($k)]); $r = $st->fetch(PDO::FETCH_ASSOC); echo "  $k: " . ($r && $n ? "position {$r['position']}, shown {$r['impressions']}, clicks {$r['clicks']}" : 'not shown yet') . "\n"; }
+        exit;
+    }
     exit(1);
 }
 
