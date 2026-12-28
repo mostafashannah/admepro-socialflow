@@ -211,6 +211,7 @@ function rpTeamCheckWrite(PDO $pdo, array $s, $table, $method, $id, array $rec) 
         if ($method === 'PATCH') unset($rec['team_member_id']);
         return $rec;
     }
+    if ($table === 'clients' && !rpCanFinance($pdo, $s)) unset($rec['account_manager_commissions']);   // commission terms are set in Finance only: nobody raises their own
     if ($method === 'DELETE' && in_array($table, ['clients', 'invoices', 'subscriptions', 'quotes', 'client_users'], true) && !rpHas($pdo, $s, 'clients.manage') && !rpCanFinance($pdo, $s)) rpDeny();
     return $rec;
 }

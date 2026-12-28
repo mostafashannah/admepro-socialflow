@@ -4434,6 +4434,21 @@ const getAccountManagerCommissions = (client) => {
   if(typeof v==="object") return v;
   try { const parsed = JSON.parse(v); return typeof parsed==="object" && parsed ? parsed : {}; } catch(e) { return {}; }
 };
+// Sales commission of a client (for who brought it, never touched by the score), kept in the same field under "_sales":
+// {member_id, percentage, basis:"all"|"first"|"months", months, from}. Always paid monthly. Null when none is set.
+const getSalesCommission = (client) => { const v=getAccountManagerCommissions(client)._sales; return v&&v.member_id&&Number(v.percentage)>0 ? v : null; };
+const SALES_BASIS = [["all","Every month, on all they pay"],["first","First payment only"],["months","First months only"]];
+const sfSalesText = v => `${v.percentage}% sales commission · ${v.basis==="all"?"every month":v.basis==="months"?`first ${Math.max(1,Number(v.months)||1)} month${Number(v.months)>1?"s":""}`:"first payment"}`;
+// Which of a client's payments ([{date,amount}], all of them) earn the sales commission. Same rule as sales_rows() in commission-cron.php.
+function sfSalesHits(v, rows) {
+  const from=String(v?.from||"").slice(0,10); if(!/^\d{4}-\d{2}-\d{2}$/.test(from)) return [];
+  const list=(rows||[]).map(x=>({...x,date:String(x.date||"").slice(0,10)})).filter(x=>x.date>=from&&Number(x.amount)>0); if(!list.length) return [];
+  if(v.basis==="all") return list;
+  const first=list.reduce((a,x)=>x.date<a?x.date:a, list[0].date);
+  if(v.basis==="months") { let [y,m,d]=first.split("-").map(Number); m+=Math.max(1,Math.min(60,Math.trunc(Number(v.months))||1)); y+=Math.floor((m-1)/12); m=(m-1)%12+1;
+    const p=x=>String(x).padStart(2,"0"), end=`${y}-${p(m)}-${p(Math.min(d,new Date(y,m,0).getDate()))}`; return list.filter(x=>x.date<end); }
+  return list.filter(x=>x.date===first);
+}
 // Names an uploaded file after its task/post title, keeping the original extension.
 const renameForTask = (taskTitle, originalName, suffix="") => {
   const ext = (originalName||"").includes(".") ? originalName.slice(originalName.lastIndexOf(".")) : "";
@@ -24822,16 +24837,17 @@ function getCommissionCycleRange(cycle) {
 // same three sources FinancePage's ledger builds from (invoice payments,
 // subscription payments, manual client-payment income entries) so the
 // commission figure matches what Finance itself would show.
-function computeClientPaymentsInRange(clientName, {invoices=[],payments=[],subscriptionPayments=[],expenses=[]}, start, end) {
-  const inRange = (d) => { if(!d) return false; const dt=new Date(d); return dt>=start && dt<end; };
+function clientPaymentRows(clientName, {invoices=[],payments=[],subscriptionPayments=[],expenses=[]}, start, end) {
+  const inRange = (d) => { if(!d) return false; if(!start) return true; const dt=new Date(d); return dt>=start && dt<end; };
   const invoiceClientMap = {};
   invoices.forEach(inv=>{ if(inv.invoice_number) invoiceClientMap[inv.invoice_number]=inv.client_name; });
-  let total = 0;
-  payments.forEach(p=>{ if(inRange(p.payment_date) && sfIsEgp(sfPaymentCurrency(p,invoices)) && invoiceClientMap[p.invoice_number]===clientName) total += Number(p.amount||0); });
-  subscriptionPayments.forEach(p=>{ if(inRange(p.payment_date) && sfIsEgp(p.currency) && p.client_name===clientName) total += Number(p.amount||0); });
-  expenses.forEach(e=>{ if((e.type||"out")==="in" && e.category==="client_payment" && sfIsEgp(e.currency) && String(e.description||"").replace(/^\s*(client\s*payment|bank\s*transfer|cash\s*payment|wire\s*transfer)\s*[—\-:]\s*/i,"").trim().toLowerCase()===String(clientName||"").trim().toLowerCase() && inRange(e.date)) total += Number(e.amount||0); });
-  return total;
+  const rows = [];
+  payments.forEach(p=>{ if(inRange(p.payment_date) && sfIsEgp(sfPaymentCurrency(p,invoices)) && invoiceClientMap[p.invoice_number]===clientName) rows.push({date:p.payment_date, amount:Number(p.amount||0)}); });
+  subscriptionPayments.forEach(p=>{ if(inRange(p.payment_date) && sfIsEgp(p.currency) && p.client_name===clientName) rows.push({date:p.payment_date, amount:Number(p.amount||0)}); });
+  expenses.forEach(e=>{ if((e.type||"out")==="in" && e.category==="client_payment" && sfIsEgp(e.currency) && String(e.description||"").replace(/^\s*(client\s*payment|bank\s*transfer|cash\s*payment|wire\s*transfer)\s*[—\-:]\s*/i,"").trim().toLowerCase()===String(clientName||"").trim().toLowerCase() && inRange(e.date)) rows.push({date:e.date, amount:Number(e.amount||0)}); });
+  return rows;
 }
+const computeClientPaymentsInRange = (clientName, src, start, end) => clientPaymentRows(clientName, src, start, end).reduce((a,x)=>a+x.amount,0);
 
 // Full breakdown of exactly how this member's score is built — every
 // weighted input shown separately, plus the accumulated total — so a score
@@ -25551,6 +25567,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
   // Clients where this member is listed as an account manager — surfaced on
   // Overview so assigning an AM to a client is visible from both directions.
   const myClients = (clients||[]).filter(c=>getAccountManagerIds(c).includes(member.id));
+  const mySales = (clients||[]).filter(c=>getSalesCommission(c)?.member_id===member.id);
   const myTasks = (posts||[]).filter(p=>wasOwnerOf(p, member.email, member.role));
   const myScheduled = myTasks.filter(p=>p.scheduled_date).sort((a,b)=>new Date(a.scheduled_date)-new Date(b.scheduled_date));
   const myLeave = (leaveRequests||[]).filter(r=>r.team_member_id===member.id).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
@@ -26236,6 +26253,21 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
         );
       })()}
 
+      {mySales.length>0&&(()=>{
+        const cyc = getCommissionCycleRange("monthly"), rows = mySales.map(c=>{ const v=getSalesCommission(c), hits=sfSalesHits(v, clientPaymentRows(c.name,{invoices,payments,subscriptionPayments,expenses})), now=hits.filter(x=>{ const d=new Date(x.date); return d>=cyc.start&&d<cyc.end; }).reduce((a,x)=>a+x.amount,0); return {c,v,paid:now,earned:now*Number(v.percentage)/100}; });
+        const total = rows.reduce((a,x)=>a+x.earned,0);
+        return <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,overflow:"hidden"}}>
+          <div style={{padding:"14px 18px",borderBottom:"1px solid var(--border)",display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
+            <div style={{flex:1,minWidth:200}}><h3 style={{fontWeight:700,fontSize:14}}>Sales commission</h3><p style={{fontSize:12,color:"var(--text3)",marginTop:2}}>Clients {member.name} brought. Not affected by the score. Paid on the 1st for the month before.</p></div>
+            <div><p style={{fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.05em"}}>So far ({cyc.label})</p><p style={{fontSize:18,fontWeight:800,color:"#10b981"}}>EGP {Math.round(total).toLocaleString()}</p></div>
+          </div>
+          {rows.map(({c,v,paid,earned},i)=><div key={c.id} style={{padding:"12px 18px",borderTop:i?"1px solid var(--border)":"none",display:"flex",alignItems:"center",gap:12}}>
+            <div style={{flex:1,minWidth:0}}><p style={{fontWeight:700,fontSize:13}}>{c.name}</p><p style={{fontSize:11,color:"var(--text3)"}}>{sfSalesText(v)} · payments from {fmtDate(v.from)}</p></div>
+            <div style={{textAlign:"right"}}><p style={{fontWeight:800,fontSize:13}}>EGP {Math.round(earned).toLocaleString()}</p><p style={{fontSize:11,color:"var(--text3)"}}>of EGP {Math.round(paid).toLocaleString()} paid</p></div>
+          </div>)}
+        </div>;
+      })()}
+
       {myClients.length>0&&(()=>{
         // Per client: real money earned so far this cycle, plus a
         // straight-line projection ("if payments keep coming in at this
@@ -26244,7 +26276,9 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
         const rows = myClients.map(c=>{
           const commission = getAccountManagerCommissions(c)[member.id];
           const cycleRange = commission?.percentage ? getCommissionCycleRange(commission.cycle) : null;
-          const cyclePayments = cycleRange ? computeClientPaymentsInRange(c.name, {invoices,payments,subscriptionPayments,expenses}, cycleRange.start, cycleRange.end) : 0;
+          // Sales first, then management: a payment that gives this person a sales commission is not counted here.
+          const sales = getSalesCommission(c), sold = cycleRange&&sales?.member_id===member.id ? sfSalesHits(sales, clientPaymentRows(c.name,{invoices,payments,subscriptionPayments,expenses})).filter(x=>{ const d=new Date(x.date); return d>=cycleRange.start&&d<cycleRange.end; }).reduce((a,x)=>a+x.amount,0) : 0;
+          const cyclePayments = cycleRange ? Math.max(0, computeClientPaymentsInRange(c.name, {invoices,payments,subscriptionPayments,expenses}, cycleRange.start, cycleRange.end)-sold) : 0;
           const pct = Number(commission?.percentage)||0;
           const earnedSoFar = cycleRange ? cyclePayments * pct / 100 : 0;
           let expectedForCycle = earnedSoFar;
@@ -26264,8 +26298,8 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
         return (
         <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,overflow:"hidden"}}>
           <div style={{padding:"14px 18px",borderBottom:"1px solid var(--border)"}}>
-            <h3 style={{fontWeight:700,fontSize:14}}>Assigned Clients</h3>
-            <p style={{fontSize:12,color:"var(--text3)",marginTop:2}}>Clients where {member.name} is the account manager</p>
+            <h3 style={{fontWeight:700,fontSize:14}}>Management commission</h3>
+            <p style={{fontSize:12,color:"var(--text3)",marginTop:2}}>Clients where {member.name} is the account manager. The score changes how much is paid.</p>
           </div>
           <div style={{padding:"14px 18px",borderBottom:"1px solid var(--border)",display:"flex",flexWrap:"wrap",gap:20}}>
             <div>
@@ -26295,7 +26329,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
                 </div>
                 <div style={{flex:1,minWidth:0}}>
                   <p style={{fontWeight:700,fontSize:13}}>{c.name}</p>
-                  <p style={{fontSize:11,color:"var(--text3)"}}>{c.industry||"—"}{commission?.percentage?` · ${commission.percentage}% commission (${commission.cycle==="quarterly"?"quarterly":"monthly"})`:""}</p>
+                  <p style={{fontSize:11,color:"var(--text3)"}}>{c.industry||"—"}{commission?.percentage?` · ${commission.percentage}% management commission (${commission.cycle==="quarterly"?"quarterly":"monthly"})`:""}</p>
                   {cycleRange&&<p style={{fontSize:11,color:"#10b981",marginTop:2,fontWeight:600}}>EGP {Math.round(earnedSoFar).toLocaleString()} so far · EGP {Math.round(expectedForCycle).toLocaleString()} expected — {cycleRange.label}</p>}
                 </div>
                 <span style={{background:c.status==="active"?"#10b98122":"#6b728022",color:c.status==="active"?"#10b981":"#6b7280",borderRadius:6,padding:"3px 10px",fontSize:11,fontWeight:600}}>{c.status||"active"}</span>
@@ -43400,17 +43434,25 @@ function CategoryDetail({categoryKey,ledger,onBack,onOpenTransaction}) {
 // Account manager + commission terms editor for a client — % of that
 // client's payments, paid out on a monthly or quarterly cycle. A client can
 // have more than one account manager, each with their own commission terms.
-function AccountManagerModal({client, team, onSave, onClose}) {
+function AccountManagerModal({client, team, paidRows=[], onSave, onClose}) {
   const accountManagers = (team||[]).filter(t=>["account_manager","account_director","account_executive","admin"].includes(t.role) && t.status!=="inactive");
   const [selectedIds, setSelectedIds] = useState(getAccountManagerIds(client));
   const [commissions, setCommissions] = useState(getAccountManagerCommissions(client));
   const [saving, setSaving] = useState(false);
+  const saved = commissions._sales||{}, [sale, setSale_] = useState({member_id:"",percentage:"",basis:"all",months:3,from:sfLocalDay(),...saved}), setSale = p => setSale_(x=>({...x,...p}));
+  const sellers = (team||[]).filter(t=>(["account_manager","account_director","account_executive","business_development","sales","admin"].includes(t.role) && t.status!=="inactive") || t.id===sale.member_id);
+  const saleErr = !sale.member_id ? "" : !(Number(sale.percentage)>0&&Number(sale.percentage)<=100) ? "Write the sales commission percentage (1 to 100)." : !sale.from ? "Choose from which date payments count." : sale.basis==="months"&&!(Number(sale.months)>=1) ? "Write how many months." : "";
+  // What it means with the payments already in Finance.
+  const saleNote = (()=>{ if(!sale.member_id||saleErr) return ""; const hits=sfSalesHits(sale, paidRows), first=(team||[]).find(t=>t.id===sale.member_id)?.name?.split(" ")[0]||"They";
+    const m0=sfLocalDay().slice(0,7), now=hits.filter(x=>x.date.slice(0,7)===m0).reduce((a,x)=>a+x.amount,0), old=hits.filter(x=>x.date.slice(0,7)<m0).length, n=x=>`EGP ${Math.round(x).toLocaleString()}`;
+    return (now?`This month so far: ${n(now*Number(sale.percentage)/100)} for ${first} (${sale.percentage}% of ${n(now)}), paid on the 1st of next month.`:`${first} has nothing from this client this month yet.`)+(old?` ${old} payment${old===1?"":"s"} from earlier months will not be paid automatically: add ${old===1?"it":"them"} by hand as a Commission if you want.`:""); })();
   const toggleAM = (id) => setSelectedIds(ids=>ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]);
   const setCommission = (id, patch) => setCommissions(c=>({...c, [id]:{percentage:"", cycle:"monthly", ...(c[id]||{}), ...patch}}));
 
   const save = async () => {
     setSaving(true);
     const cleanCommissions = Object.fromEntries(Object.entries(commissions).filter(([id])=>selectedIds.includes(id)));
+    if(sale.member_id) cleanCommissions._sales = {member_id:sale.member_id, percentage:Number(sale.percentage), basis:sale.basis, months:Math.max(1,Math.trunc(Number(sale.months))||1), from:sale.from};
     await onSave({
       account_manager_id: JSON.stringify(selectedIds),
       account_manager_commissions: JSON.stringify(cleanCommissions),
@@ -43437,7 +43479,7 @@ function AccountManagerModal({client, team, onSave, onClose}) {
           const c = commissions[id]||{};
           return (
             <div key={id} style={{padding:12,background:"var(--surface2)",borderRadius:10,border:"1px solid var(--border2)",display:"flex",flexDirection:"column",gap:8}}>
-              <p style={{fontWeight:700,fontSize:13}}>{m?.name||"Unknown"} — Commission</p>
+              <div><p style={{fontWeight:700,fontSize:13}}>{m?.name||"Unknown"}: management commission</p><p style={{fontSize:11.5,color:"var(--text2)",marginTop:2}}>For running the account. The score changes how much is paid.</p></div>
               <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
                 <Field label="Percentage (%)">
                   <input type="number" value={c.percentage||""} onChange={e=>setCommission(id,{percentage:e.target.value})} placeholder="e.g. 10" style={inputSt}/>
@@ -43452,16 +43494,31 @@ function AccountManagerModal({client, team, onSave, onClose}) {
             </div>
           );
         })}
+        <div style={{padding:12,background:"var(--surface2)",borderRadius:10,border:"1px solid var(--border2)",display:"flex",flexDirection:"column",gap:8}}>
+          <div><p style={{fontWeight:700,fontSize:13}}>Sales commission</p><p style={{fontSize:11.5,color:"var(--text2)",marginTop:2}}>For who brought this client. Paid monthly, never changed by the score.</p></div>
+          <Field label="Who made the sale"><select value={sale.member_id} onChange={e=>setSale({member_id:e.target.value})} style={inputSt}><option value="">Nobody (no sales commission)</option>{sellers.map(m=><option key={m.id} value={m.id}>{m.name}{ROLES[m.role]?` (${ROLES[m.role].label})`:""}</option>)}</select></Field>
+          {sale.member_id&&<>
+            <Field label="Paid on"><select value={sale.basis} onChange={e=>setSale({basis:e.target.value})} style={inputSt}>{SALES_BASIS.map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></Field>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+              <Field label="Percentage (%)"><input type="number" min={0} max={100} step="any" value={sale.percentage} onChange={e=>setSale({percentage:e.target.value})} placeholder="e.g. 5" style={inputSt}/></Field>
+              {sale.basis==="months"&&<Field label="How many months" hint="From the first payment"><input type="number" min={1} max={60} value={sale.months} onChange={e=>setSale({months:e.target.value})} style={inputSt}/></Field>}
+              <Field label="Count payments from" hint="Older payments never count"><input type="date" value={sale.from} onChange={e=>setSale({from:e.target.value})} style={inputSt}/></Field>
+            </div>
+            {saleNote&&<p style={{fontSize:12.5,lineHeight:1.5}}>{saleNote}</p>}
+            {selectedIds.includes(sale.member_id)&&<p style={{fontSize:12,color:"var(--text2)",lineHeight:1.5}}>This person also manages the client: a payment that gives a sales commission gives no management commission.</p>}
+          </>}
+        </div>
+        {saleErr&&<p role="alert" style={{fontSize:12.5,color:"#E11900"}}>{saleErr}</p>}
         <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
           <Btn variant="secondary" onClick={onClose}>Cancel</Btn>
-          <Btn onClick={save} disabled={saving}>{saving?<Spinner size={13}/>:"Save"}</Btn>
+          <Btn onClick={save} disabled={saving||!!saleErr}>{saving?<Spinner size={13}/>:"Save"}</Btn>
         </div>
       </div>
     </Modal>
   );
 }
 
-function ClientPaymentDetail({clientName,ledger,note,canManage,onBack,onOpenTransaction,onRename,onSaveNote,client,team,onUpdateClient}) {
+function ClientPaymentDetail({clientName,ledger,paidRows,note,canManage,onBack,onOpenTransaction,onRename,onSaveNote,client,team,onUpdateClient}) {
   const {isMobile} = useResponsive();
   const [editing,setEditing] = useState(false);
   const [nameInput,setNameInput] = useState(clientName);
@@ -43536,8 +43593,8 @@ function ClientPaymentDetail({clientName,ledger,note,canManage,onBack,onOpenTran
 
       <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:20}}>
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:(client&&accountManagerIds.length)?12:0}}>
-            <h3 style={{fontWeight:700,fontSize:14}}>Account Manager</h3>
-            {canManage&&client&&<Btn size="sm" variant="secondary" onClick={()=>setShowAMModal(true)}>{accountManagerIds.length?"Manage":"Add Account Manager"}</Btn>}
+            <h3 style={{fontWeight:700,fontSize:14}}>Account Manager & commission</h3>
+            {canManage&&client&&<Btn size="sm" variant="secondary" onClick={()=>setShowAMModal(true)}>{accountManagerIds.length||getSalesCommission(client)?"Manage":"Add Account Manager"}</Btn>}
           </div>
           {!client?(
             <p style={{fontSize:13,color:"var(--text2)"}}>This finance ledger name ("{clientName}") doesn't match a real Client record yet — create/rename the client on the Clients page first, matching this name exactly, then account manager assignment will appear here.</p>
@@ -43554,7 +43611,7 @@ function ClientPaymentDetail({clientName,ledger,note,canManage,onBack,onOpenTran
                     <div style={{flex:1,minWidth:0}}>
                       <p style={{fontWeight:700,fontSize:13}}>{m?.name||"Unknown"}</p>
                       {c?.percentage?(
-                        <p style={{fontSize:11,color:"var(--text3)"}}>{c.percentage}% commission · {c.cycle==="quarterly"?"Quarterly":"Monthly"}</p>
+                        <p style={{fontSize:11,color:"var(--text3)"}}>{c.percentage}% management commission · {c.cycle==="quarterly"?"Quarterly":"Monthly"}</p>
                       ):(
                         <p style={{fontSize:11,color:"var(--text3)"}}>No commission set</p>
                       )}
@@ -43564,9 +43621,10 @@ function ClientPaymentDetail({clientName,ledger,note,canManage,onBack,onOpenTran
               })}
             </div>
           )}
+          {getSalesCommission(client)&&(()=>{ const v=getSalesCommission(client), m=(team||[]).find(t=>t.id===v.member_id); return <div style={{display:"flex",alignItems:"center",gap:10,padding:"8px 0",borderTop:"1px solid var(--border)",marginTop:8}}><Avatar name={m?.name||"?"} size={30}/><div style={{flex:1,minWidth:0}}><p style={{fontWeight:700,fontSize:13}}>{m?.name||"Unknown"} <span style={{fontWeight:600,fontSize:11,color:"var(--text2)"}}>· made the sale</span></p><p style={{fontSize:11,color:"var(--text3)"}}>{sfSalesText(v)} · from {fmtDate(v.from)}</p></div></div>; })()}
         </div>
 
-      {showAMModal&&<AccountManagerModal client={client} team={team} onClose={()=>setShowAMModal(false)} onSave={(updates)=>onUpdateClient(client.id,updates)}/>}
+      {showAMModal&&<AccountManagerModal client={client} team={team} paidRows={paidRows} onClose={()=>setShowAMModal(false)} onSave={(updates)=>onUpdateClient(client.id,updates)}/>}
 
       {/* Monthly payments graph */}
       {months.length>0&&(
@@ -44603,7 +44661,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
     return (
       <ClientPaymentDetail
         clientName={selectedClient}
-        ledger={ledger}
+        ledger={ledger} paidRows={clientPaymentRows(selectedClient,{invoices,payments,subscriptionPayments,expenses})}
         note={financeClientNotes.find(n=>n.client_name===selectedClient)}
         canManage={canManage}
         onBack={()=>window.history.back()}
