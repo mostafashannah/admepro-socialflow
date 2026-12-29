@@ -26,10 +26,17 @@ function wOut($code, $p) { http_response_code($code); echo json_encode($p, JSON_
 
 $a = authResolve();
 $s = $a['session'] ?? null;
-if (!$s || $s['user_type'] !== 'team' || $s['role'] !== 'admin') wOut(403, ['error' => 'Admins only']);
+if (!$s || $s['user_type'] !== 'team') wOut(403, ['error' => 'Admins only']);
 
 $pdo = authPdo();
 $action = $_GET['action'] ?? '';
+// Media center: admins can do everything. Team members an admin ticked under Website → Media → "Who can add files"
+// (app_settings.feature_flags.website_media_uploaders = [team member ids]) can only browse, download, add new files and copy their links: never replace or delete.
+require_once __DIR__ . '/work-settings-lib.php';
+$isAdmin = $s['role'] === 'admin';
+$isUploader = !$isAdmin && in_array((string)$s['user_id'], array_map('strval', (array)(sf_ff($pdo)['website_media_uploaders'] ?? [])), true);
+if ($action === 'media_me') wOut(200, ['access' => $isAdmin ? 'admin' : ($isUploader ? 'add' : 'none')]);
+if (!$isAdmin && !($isUploader && in_array($action, ['media_list', 'media_file', 'media_blob', 'media_commit'], true))) wOut(403, ['error' => 'Admins only']);
 $REPO = defined('WEBSITE_GITHUB_REPO') ? WEBSITE_GITHUB_REPO : '';
 $TOKEN = defined('WEBSITE_GITHUB_TOKEN') ? WEBSITE_GITHUB_TOKEN : '';
 $BRANCH = defined('WEBSITE_GITHUB_BRANCH') && WEBSITE_GITHUB_BRANCH ? WEBSITE_GITHUB_BRANCH : 'main';
@@ -162,7 +169,7 @@ function safePath($p, $ROOT) {
 }
 $ghPath = fn($p) => implode('/', array_map('rawurlencode', explode('/', $p)));
 
-if (in_array($action, ['status', 'list', 'get', 'put', 'upload', 'featured', 'set_published', 'set_project_fields', 'set_projects_batch', 'project_img'], true) && (!$REPO || !$TOKEN)) {
+if (in_array($action, ['status', 'list', 'get', 'put', 'upload', 'featured', 'set_published', 'set_project_fields', 'set_projects_batch', 'project_img', 'media_list', 'media_file', 'media_blob', 'media_commit'], true) && (!$REPO || !$TOKEN)) {
     wOut(200, ['connected' => false, 'error' => 'GitHub is not connected yet — add WEBSITE_GITHUB_REPO and WEBSITE_GITHUB_TOKEN to config.php.']);
 }
 
@@ -377,6 +384,141 @@ if ($action === 'site_images') {
     $map = [];
     foreach ($c['projects'] ?? [] as $p) if (!empty($p['slug']) && !empty($p['image'])) $map[$p['slug']] = $p['image'];
     wOut(200, ['images' => (object)$map, 'error' => $c['error'] ?? null, 'projects' => count($c['projects'] ?? [])]);
+}
+
+/* ─────────────────────────── Media center ───────────────────────────
+ * Every picture, video and PDF of the website, read from the repo's branch. Each file's public link is where the site build copies it:
+ *   src/assets/img|video/…            → <site>/assets/img|video/…
+ *   <content root>/projects/<slug>/…  → <site>/project/<slug>/…
+ * Adding: the browser sends each file once (media_blob → a Git blob), then media_commit puts them all in ONE commit, so the site builds once.
+ * New files never overwrite: a clash gets -2, -3 … Replacing a file (same path, same type) is for admins only. Nothing is ever deleted here. */
+$MEDIA_RX = '/\.(webp|jpe?g|png|gif|svg|avif|ico|mp4|webm|mov|pdf)$/i';
+$mediaTree = function () use ($REPO, $TOKEN, $BRANCH, $ROOT, $SITE, $MEDIA_RX) {
+    [$c, $r] = gh('GET', "/repos/$REPO/git/trees/" . rawurlencode($BRANCH) . "?recursive=1", $TOKEN);
+    if ($c !== 200) wOut(502, ['error' => "GitHub HTTP $c"]);
+    $pbase = ($ROOT ? $ROOT . '/' : '') . 'projects/'; $items = []; $all = []; $slugs = [];
+    foreach ($r['tree'] ?? [] as $t) {
+        if ($t['type'] !== 'blob') continue; $p = $t['path']; $all[$p] = $t['sha'];
+        if (strpos($p, $pbase) === 0 && preg_match('#^([^/_.][^/]*)/project\.json$#', substr($p, strlen($pbase)), $m)) $slugs[$m[1]] = true;
+        if (!preg_match($MEDIA_RX, $p)) continue;
+        if (preg_match('#^src/assets/(img|video)/(.+)$#', $p, $m)) {
+            $url = $SITE . '/assets/' . $m[1] . '/' . $m[2];
+            $g = strpos($m[2], 'uploads/') === 0 ? 'uploads' : ($m[1] === 'video' ? 'video' : (strpos($m[2], 'site/blog/') === 0 ? 'blog' : (strpos($m[2], 'brand/') === 0 ? 'brand' : 'site')));
+        } elseif (strpos($p, $pbase) === 0 && preg_match('#^([^/_.][^/]*)/(.+)$#', substr($p, strlen($pbase)), $m)) {
+            $url = $SITE . '/project/' . $m[1] . '/' . $m[2]; $g = 'project:' . $m[1];
+        } else continue;
+        $items[] = ['path' => $p, 'name' => basename($p), 'size' => (int)($t['size'] ?? 0), 'sha' => $t['sha'], 'url' => implode('/', array_map(fn($x) => preg_match('#^https?:$#', $x) ? $x : rawurlencode($x), explode('/', $url))), 'group' => $g,
+            'kind' => preg_match('/\.(mp4|webm|mov)$/i', $p) ? 'video' : (preg_match('/\.pdf$/i', $p) ? 'pdf' : 'image')];
+    }
+    return [$items, $all, array_keys($slugs)];
+};
+if ($action === 'media_list') {
+    [$items, , $slugs] = $mediaTree();
+    $out = ['items' => $items, 'projects' => $slugs, 'site' => $SITE, 'access' => $isAdmin ? 'admin' : 'add'];
+    if ($isAdmin) {
+        $out['uploaders'] = array_values(array_map('strval', (array)(sf_ff($pdo)['website_media_uploaders'] ?? [])));
+        try { $out['team'] = $pdo->query("SELECT id, name, email, role FROM team_members WHERE status = 'active' AND role <> 'admin' ORDER BY name")->fetchAll(PDO::FETCH_ASSOC); } catch (Throwable $e) { $out['team'] = []; }
+    }
+    wOut(200, $out);
+}
+/* Admins: who may add files (team member ids). Stored with the other admin settings in app_settings.feature_flags. */
+if ($action === 'media_access') {
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') wOut(405, ['error' => 'POST only']);
+    $in = json_decode((string)file_get_contents('php://input'), true) ?: [];
+    $ids = array_values(array_unique(array_map('strval', array_filter((array)($in['ids'] ?? []), fn($x) => is_scalar($x) && $x !== ''))));
+    $row = $pdo->query("SELECT id, feature_flags FROM app_settings ORDER BY created_at DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    if (!$row) wOut(500, ['error' => 'No app settings row yet — open Settings once and save.']);
+    $ff = json_decode((string)$row['feature_flags'], true) ?: []; $ff['website_media_uploaders'] = $ids;
+    $pdo->prepare("UPDATE app_settings SET feature_flags = ? WHERE id = ?")->execute([json_encode($ff, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $row['id']]);
+    try { $pdo->prepare("INSERT INTO activity_logs (id, action, category, details, status, performed_by) VALUES (UUID(), 'website_media_access', 'website', ?, 'success', ?)")->execute([implode(',', $ids), $s['email'] ?? 'admin']); } catch (Throwable $e) {}
+    wOut(200, ['ok' => true, 'uploaders' => $ids]);
+}
+/* Download one media file (GET, path = its path in the repo). Read only: streamed from the repo, so it works before the site has finished publishing. */
+if ($action === 'media_file') {
+    [$items] = $mediaTree(); $it = null; $want = (string)($_GET['path'] ?? '');
+    foreach ($items as $x) if ($x['path'] === $want) { $it = $x; break; }
+    if (!$it) wOut(404, ['error' => 'That file is not in the media center']);
+    @set_time_limit(300); $code = 0;
+    $ch = curl_init('https://api.github.com/repos/' . $REPO . '/git/blobs/' . $it['sha']);
+    curl_setopt_array($ch, [CURLOPT_TIMEOUT => 280, CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $TOKEN, 'Accept: application/vnd.github.raw+json', 'X-GitHub-Api-Version: 2022-11-28', 'User-Agent: SocialFlow-Website-Tab'],
+        CURLOPT_WRITEFUNCTION => function ($c, $part) use (&$code, $it) {
+            if (!$code) {
+                $code = curl_getinfo($c, CURLINFO_HTTP_CODE);
+                if ($code === 200) { header('Content-Type: application/octet-stream'); header('X-Content-Type-Options: nosniff'); header('Content-Disposition: attachment; filename="' . preg_replace('/[^A-Za-z0-9._ -]/', '_', $it['name']) . '"'); if ($it['size']) header('Content-Length: ' . $it['size']); }
+            }
+            if ($code === 200) echo $part;
+            return strlen($part);
+        }]);
+    curl_exec($ch); curl_close($ch);
+    if ($code !== 200) wOut(502, ['error' => "Could not download (GitHub HTTP $code)"]);
+    exit;
+}
+/* One file → a Git blob (nothing changes on the site yet). Body: {"base64": "..."} */
+if ($action === 'media_blob') {
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') wOut(405, ['error' => 'POST only']);
+    @set_time_limit(300); @ini_set('memory_limit', '512M');   // a 25 MB file is ~35 MB of text, held a few times while it is passed on
+    $in = json_decode((string)file_get_contents('php://input'), true) ?: [];
+    $b64 = preg_replace('#^data:[^;]*;base64,#', '', (string)($in['base64'] ?? '')); unset($in);
+    if ($b64 === '' || !preg_match('#^[A-Za-z0-9+/=\s]+$#', $b64)) wOut(400, ['error' => 'Empty or broken file']);
+    if (strlen($b64) > 36 * 1024 * 1024) wOut(400, ['error' => 'File too large (max 25 MB). Compress the video or picture first.']);
+    [$c, $r] = gh('POST', "/repos/$REPO/git/blobs", $TOKEN, ['content' => preg_replace('/\s+/', '', $b64), 'encoding' => 'base64']);
+    if ($c !== 201) wOut(502, ['error' => "GitHub HTTP $c: " . ($r['message'] ?? '')]);
+    wOut(200, ['blob' => $r['sha']]);
+}
+/* Put the uploaded blobs into the site in ONE commit.
+ * Body: {"files":[{"blob":sha,"name":"photo.webp","folder":"uploads"|"project:<slug>"} | {"blob":sha,"replace":"<existing path>"}], "note": "..."} */
+if ($action === 'media_commit') {
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') wOut(405, ['error' => 'POST only']);
+    $in = json_decode((string)file_get_contents('php://input'), true) ?: [];
+    $list = array_slice((array)($in['files'] ?? []), 0, 30); if (!$list) wOut(400, ['error' => 'No files']);
+    [$items, $all, $slugs] = $mediaTree();
+    $byPath = []; foreach ($items as $it) $byPath[$it['path']] = $it;
+    $tree = []; $done = []; $taken = $all; $month = (new DateTime('now', new DateTimeZone('Africa/Cairo')))->format('Y-m');
+    foreach ($list as $f) {
+        $blob = (string)($f['blob'] ?? ''); if (!preg_match('/^[0-9a-f]{40}$/', $blob)) wOut(400, ['error' => 'Bad file reference']);
+        if (!empty($f['replace'])) {
+            if (!$isAdmin) wOut(403, ['error' => 'Only admins can replace files']);
+            $p = (string)$f['replace']; if (!isset($byPath[$p])) wOut(400, ['error' => 'That file is not in the media center: ' . $p]);
+            $newExt = strtolower(pathinfo((string)($f['name'] ?? ''), PATHINFO_EXTENSION));
+            if ($newExt !== strtolower(pathinfo($p, PATHINFO_EXTENSION))) wOut(400, ['error' => 'A replacement must be the same type as ' . basename($p) . ' (.' . pathinfo($p, PATHINFO_EXTENSION) . ')']);
+            $tree[] = ['path' => $p, 'mode' => '100644', 'type' => 'blob', 'sha' => $blob]; $done[] = ['path' => $p, 'replaced' => true];
+            continue;
+        }
+        $name = strtolower(preg_replace('/-{2,}/', '-', preg_replace('/[^A-Za-z0-9._-]+/', '-', basename((string)($f['name'] ?? '')))));
+        $name = trim($name, '-.');
+        if ($name === '' || !preg_match($MEDIA_RX, $name)) wOut(400, ['error' => 'Only pictures, videos and PDFs can be added (' . ($f['name'] ?? '') . ')']);
+        $isVid = (bool)preg_match('/\.(mp4|webm|mov)$/i', $name);
+        $fo = (string)($f['folder'] ?? 'uploads');
+        if ($fo === 'uploads') $dir = 'src/assets/' . ($isVid ? 'video' : 'img') . '/uploads/' . $month;
+        elseif (preg_match('/^project:([^\/_.][^\/]*)$/', $fo, $m) && in_array($m[1], $slugs, true)) $dir = ($ROOT ? $ROOT . '/' : '') . 'projects/' . $m[1] . '/images';
+        else wOut(400, ['error' => 'Choose where to add the file']);
+        $p = "$dir/$name"; $n = 2;
+        while (isset($taken[$p])) { $p = $dir . '/' . preg_replace('/(\.[^.]+)$/', '-' . $n . '$1', $name); $n++; }
+        $taken[$p] = $blob; $tree[] = ['path' => $p, 'mode' => '100644', 'type' => 'blob', 'sha' => $blob]; $done[] = ['path' => $p];
+    }
+    $who = $s['email'] ?? 'team'; $err = '';
+    $repl = count(array_filter($done, fn($d) => !empty($d['replaced'])));
+    $msg = ($repl ? "Media: replace $repl, add " . (count($done) - $repl) : 'Media: add ' . count($done)) . ' file' . (count($done) === 1 ? '' : 's') . ': ' . mb_substr(implode(', ', array_map(fn($d) => basename($d['path']), $done)), 0, 150)
+        . "\n\n" . (trim((string)($in['note'] ?? '')) !== '' ? mb_substr(trim((string)$in['note']), 0, 300) . "\n\n" : '') . 'From SocialFlow Website → Media by ' . $who;
+    for ($try = 0; $try < 3; $try++) {
+        [$c1, $ref] = gh('GET', "/repos/$REPO/git/ref/heads/" . rawurlencode($BRANCH), $TOKEN); if ($c1 !== 200) { $err = "branch HTTP $c1"; break; }
+        $head = $ref['object']['sha'];
+        [$c2, $cm] = gh('GET', "/repos/$REPO/git/commits/$head", $TOKEN); if ($c2 !== 200) { $err = "commit HTTP $c2"; break; }
+        [$c3, $tr] = gh('POST', "/repos/$REPO/git/trees", $TOKEN, ['base_tree' => $cm['tree']['sha'], 'tree' => $tree]); if ($c3 !== 201) { $err = "tree HTTP $c3: " . ($tr['message'] ?? ''); break; }
+        [$c4, $cn] = gh('POST', "/repos/$REPO/git/commits", $TOKEN, ['message' => $msg, 'tree' => $tr['sha'], 'parents' => [$head]]); if ($c4 !== 201) { $err = "commit HTTP $c4: " . ($cn['message'] ?? ''); break; }
+        [$c5, $up] = gh('PATCH', "/repos/$REPO/git/refs/heads/" . rawurlencode($BRANCH), $TOKEN, ['sha' => $cn['sha']]);
+        if ($c5 === 200) {
+            foreach ($done as &$d) {
+                $d['name'] = basename($d['path']);
+                $d['url'] = preg_match('#^src/assets/(img|video)/(.+)$#', $d['path'], $m) ? $SITE . '/assets/' . $m[1] . '/' . $m[2]
+                    : (preg_match('#projects/([^/]+)/(.+)$#', $d['path'], $m) ? $SITE . '/project/' . $m[1] . '/' . $m[2] : null);
+            } unset($d);
+            try { $pdo->prepare("INSERT INTO activity_logs (id, action, category, details, status, performed_by) VALUES (UUID(), 'website_media', 'website', ?, 'success', ?)")->execute([mb_substr(implode(', ', array_column($done, 'path')), 0, 500), $who]); } catch (Throwable $e) {}
+            wOut(200, ['ok' => true, 'files' => $done, 'commit' => substr($cn['sha'], 0, 7)]);
+        }
+        $err = "update HTTP $c5: " . ($up['message'] ?? ''); usleep(600000);
+    }
+    wOut(502, ['error' => 'Could not save: ' . $err . '. Nothing was changed — try again.']);
 }
 
 if ($action === 'status') {

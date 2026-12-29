@@ -38458,6 +38458,216 @@ function WebsiteFiles() {
     </div>);
 }
 
+// ── Media center: every picture, video and PDF of admepro.com, read from the website repo (website-admin.php media_*).
+// Admins: browse, add, replace, and choose who else can add. People an admin ticks under "Who can add files": browse, add and copy links only.
+const wMediaAccessCache = {};
+function useWebMediaAccess(user) {
+  const id = user?.id; const admin = user?.role==="admin";
+  const [a,setA] = useState(()=> admin ? "admin" : (wMediaAccessCache[id]||"none"));
+  useEffect(()=>{
+    if(!id || admin) return;
+    if(wMediaAccessCache[id]){ setA(wMediaAccessCache[id]); return; }
+    fetch(window.location.origin+"/website-admin.php?action=media_me").then(r=>r.ok?r.json():null).then(d=>{ const v=d?.access||"none"; wMediaAccessCache[id]=v; setA(v); }).catch(()=>{});
+  },[id, admin]);
+  return admin ? "admin" : a;
+}
+const wGroupLabel = g => g==="uploads"?"Uploads":g==="site"?"Site pictures":g==="blog"?"Blog":g==="brand"?"Brand":g==="video"?"Site videos":String(g).startsWith("project:")?"Project · "+g.slice(8).replace(/-/g," "):g;
+const wSize = b => b>=1048576?(b/1048576).toFixed(1)+" MB":Math.max(1,Math.round((b||0)/1024))+" KB";
+const wFileB64 = f => new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]); fr.onerror=rej; fr.readAsDataURL(f); });
+// A picture in the format of the file it replaces (webp / jpg / png); anything else is sent as it is.
+async function wAsType(file, ext, max=4000) {
+  const mime = ext==="webp"?"image/webp":/^jpe?g$/.test(ext)?"image/jpeg":ext==="png"?"image/png":null;
+  if(!mime || !/^image\/(jpeg|png|webp)$/.test(file.type) || file.type===mime) return {b64: await wFileB64(file), w:null, h:null};
+  const img = await new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=URL.createObjectURL(file); });
+  const k = Math.min(1, max/Math.max(img.width,img.height)); const c=document.createElement("canvas"); c.width=Math.round(img.width*k); c.height=Math.round(img.height*k);
+  c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  return {b64: c.toDataURL(mime, 0.9).split(",")[1], w:c.width, h:c.height};
+}
+const W_MAX_FILE = 25*1024*1024;
+
+function WMediaThumb({it, poster}) {
+  const box = {width:"100%",aspectRatio:"4 / 3",borderRadius:10,background:"var(--surface2)",display:"flex",alignItems:"center",justifyContent:"center",overflow:"hidden"};
+  if(it.kind==="image") return <div style={box}><img src={it.url} alt="" loading="lazy" style={{maxWidth:"100%",maxHeight:"100%",objectFit:"contain"}}/></div>;
+  if(it.kind==="video") return <div style={{...box,position:"relative"}}>{poster?<img src={poster} alt="" loading="lazy" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:<span style={{fontSize:28}}>🎬</span>}<span style={{position:"absolute",right:6,bottom:6,fontSize:10,fontWeight:800,background:"rgba(0,0,0,.65)",color:"#fff",padding:"2px 6px",borderRadius:6}}>VIDEO</span></div>;
+  return <div style={box}><span style={{fontSize:28}}>📕</span></div>;
+}
+
+function WMediaAdd({projects, onClose, onDone}) {
+  const [folder,setFolder]=useState("uploads"); const [files,setFiles]=useState([]); const [web,setWeb]=useState(true);
+  const [busy,setBusy]=useState(false); const [note,setNote]=useState(""); const [msg,setMsg]=useState(null); const [over,setOver]=useState(false);
+  const pick = list => { const ok=[...list].filter(f=>/^(image|video)\//.test(f.type)||/\.pdf$/i.test(f.name)); setFiles(x=>[...x,...ok].slice(0,30)); };
+  const go = async () => {
+    const big = files.find(f=>f.size>W_MAX_FILE); if(big){ setMsg({err:true,t:`${big.name} is larger than 25 MB — compress it first.`}); return; }
+    setBusy(true); setMsg(null); const sent=[];
+    try {
+      for(let i=0;i<files.length;i++){
+        const f=files[i]; setMsg({t:`Uploading ${i+1} of ${files.length}: ${f.name}`});
+        let name=f.name, b64;
+        if(web && /^image\/(jpeg|png|webp)$/.test(f.type)) { const r=await wToWebp(f, 2400, 0.86); b64=r.b64; name=name.replace(/\.[^.]+$/,"")+".webp"; }
+        else b64 = await wFileB64(f);
+        const r = await wApi.post("media_blob",{base64:b64}); sent.push({blob:r.blob, name, folder});
+      }
+      setMsg({t:"Saving to the website…"});
+      const r = await wApi.post("media_commit",{files:sent, note});
+      onDone(r.files||[]);
+    } catch(e) { setMsg({err:true,t:e.message+(sent.length?" — nothing was added; try again.":"")}); setBusy(false); }
+  };
+  return (
+    <Modal open title="Add files to the media center" onClose={()=>!busy&&onClose()} width={560}>
+      <div style={{display:"flex",flexDirection:"column",gap:12}}>
+        <div><span style={wLabel}>Where</span>
+          <select value={folder} onChange={e=>setFolder(e.target.value)} style={wInput} disabled={busy}>
+            <option value="uploads">General uploads (pictures for posts, newsletters, links)</option>
+            {(projects||[]).slice().sort().map(p=><option key={p} value={"project:"+p}>Project: {p.replace(/-/g," ")}</option>)}
+          </select></div>
+        <div onDragOver={e=>{e.preventDefault();setOver(true);}} onDragLeave={()=>setOver(false)} onDrop={e=>{e.preventDefault();setOver(false);pick(e.dataTransfer.files);}}
+          style={{border:`2px dashed ${over?"var(--accent)":"var(--border2)"}`,borderRadius:12,padding:18,textAlign:"center",fontSize:13,color:"var(--text2)"}}>
+          Drop pictures, videos or PDFs here, or <label style={{color:"var(--accent)",fontWeight:700,cursor:"pointer"}}>choose files<input type="file" multiple accept="image/*,video/mp4,video/webm,video/quicktime,application/pdf" style={{display:"none"}} onChange={e=>{pick(e.target.files); e.target.value="";}} disabled={busy}/></label>
+          <div style={{fontSize:11,color:"var(--text3)",marginTop:4}}>Up to 30 files, 25 MB each</div>
+        </div>
+        {files.length>0&&<div style={{display:"flex",flexDirection:"column",gap:4,maxHeight:180,overflowY:"auto"}}>{files.map((f,i)=>(
+          <div key={i} style={{display:"flex",gap:8,fontSize:12,alignItems:"center"}}><span style={{flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{f.name}</span><span style={{color:f.size>W_MAX_FILE?"#ef4444":"var(--text3)"}}>{wSize(f.size)}</span>{!busy&&<button onClick={()=>setFiles(x=>x.filter((_,k)=>k!==i))} style={{fontSize:12,color:"var(--text3)"}}>✕</button>}</div>))}</div>}
+        <label style={{display:"flex",gap:8,fontSize:12,alignItems:"center",color:"var(--text2)"}}><input type="checkbox" checked={web} onChange={e=>setWeb(e.target.checked)} disabled={busy}/> Make pictures web-ready (WebP, up to 2400 px wide) — smaller and faster on the site</label>
+        <input value={note} onChange={e=>setNote(e.target.value)} placeholder="Note (optional): what these files are for" style={wInput} disabled={busy}/>
+        {msg&&<p style={{fontSize:12,color:msg.err?"#ef4444":"var(--text2)"}}>{msg.t}</p>}
+        <div style={{display:"flex",justifyContent:"flex-end",gap:8}}>
+          <button onClick={onClose} style={wBtn(false)} disabled={busy}>Cancel</button>
+          <button onClick={go} style={wBtn(true)} disabled={busy||!files.length}>{busy?"Adding…":`Add ${files.length||""} file${files.length===1?"":"s"}`}</button>
+        </div>
+      </div>
+    </Modal>);
+}
+
+function WMediaDetail({it, poster, admin, onClose, onReplaced, copy, copied}) {
+  const [dl,setDl]=useState(false);
+  const download = async () => {
+    setDl(true); setMsg(null);
+    try {
+      const r = await fetch(window.location.origin+"/website-admin.php?"+new URLSearchParams({action:"media_file",path:it.path}).toString());
+      if(!r.ok) { const d=await r.json().catch(()=>({})); throw new Error(d.error||("HTTP "+r.status)); }
+      const u = URL.createObjectURL(await r.blob()); const a=document.createElement("a"); a.href=u; a.download=it.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),60000);
+    } catch(e) { setMsg({err:true,t:"Couldn't download: "+e.message}); }
+    setDl(false);
+  };
+  const [busy,setBusy]=useState(false); const [msg,setMsg]=useState(null); const [dim,setDim]=useState(null);
+  const ext = (it.name.split(".").pop()||"").toLowerCase();
+  const replace = async (file) => {
+    if(!file) return;
+    if(file.size>W_MAX_FILE){ setMsg({err:true,t:"Larger than 25 MB — compress it first."}); return; }
+    if(it.kind!=="image" && (file.name.split(".").pop()||"").toLowerCase()!==ext){ setMsg({err:true,t:`The new file must be a .${ext} too.`}); return; }
+    if(!window.confirm(`Replace ${it.name} on the live site with ${file.name}? Every page that shows it will show the new file.`)) return;
+    setBusy(true); setMsg({t:"Uploading…"});
+    try {
+      const r = it.kind==="image" ? await wAsType(file, ext) : {b64: await wFileB64(file)};
+      if(dim && r.w && Math.abs(r.w/r.h - dim.w/dim.h) > 0.03) setMsg({t:`Note: the new picture has a different shape (${r.w}×${r.h} vs ${dim.w}×${dim.h}).`});
+      const b = await wApi.post("media_blob",{base64:r.b64});
+      const c = await wApi.post("media_commit",{files:[{blob:b.blob, replace:it.path, name:it.name}]});
+      setMsg({t:`Replaced (${c.commit}) — live on the site in about 2–3 minutes.`}); onReplaced();
+    } catch(e) { setMsg({err:true,t:e.message}); }
+    setBusy(false);
+  };
+  return (
+    <Modal open title={it.name} onClose={()=>!busy&&onClose()} width={760}>
+      <div style={{display:"flex",flexDirection:"column",gap:12}}>
+        <div style={{background:"var(--surface2)",borderRadius:12,display:"flex",justifyContent:"center",alignItems:"center",minHeight:220,maxHeight:"60vh",overflow:"hidden"}}>
+          {it.kind==="image"&&<img src={it.url} alt="" onLoad={e=>setDim({w:e.target.naturalWidth,h:e.target.naturalHeight})} style={{maxWidth:"100%",maxHeight:"60vh",objectFit:"contain"}}/>}
+          {it.kind==="video"&&<video src={it.url} poster={poster||undefined} controls playsInline preload="metadata" onLoadedMetadata={e=>setDim({w:e.target.videoWidth,h:e.target.videoHeight})} style={{maxWidth:"100%",maxHeight:"60vh"}}/>}
+          {it.kind==="pdf"&&<a href={it.url} target="_blank" rel="noreferrer" style={{fontSize:40,textDecoration:"none"}}>📕</a>}
+        </div>
+        <div style={{display:"flex",gap:14,flexWrap:"wrap",fontSize:12,color:"var(--text2)"}}>
+          <span><b>{wSize(it.size)}</b></span>{dim&&<span>{dim.w} × {dim.h}px</span>}<span>{wGroupLabel(it.group)}</span>
+        </div>
+        <div><span style={wLabel}>Link</span>
+          <div style={{display:"flex",gap:6}}><input readOnly value={it.url} onFocus={e=>e.target.select()} style={{...wInput,fontSize:12}}/>
+            <button onClick={()=>copy(it.url)} style={wBtn(true)}>{copied===it.url?"Copied ✓":"Copy link"}</button>
+            <a href={it.url} target="_blank" rel="noreferrer" style={{...wBtn(false),textDecoration:"none",whiteSpace:"nowrap"}}>Open ↗</a>
+            <button onClick={download} disabled={dl} style={wBtn(false)}>{dl?"Downloading…":"Download"}</button></div></div>
+        <p style={{fontSize:11,color:"var(--text3)",wordBreak:"break-all"}}>File in the website repo: {it.path}</p>
+        {admin&&<div style={{borderTop:"1px solid var(--border)",paddingTop:12,display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+          <label style={{...wBtn(false),cursor:busy?"default":"pointer"}}>{busy?"Replacing…":"Replace file…"}<input type="file" accept={it.kind==="image"?"image/*":it.kind==="video"?"video/*":"application/pdf"} style={{display:"none"}} disabled={busy} onChange={e=>{replace(e.target.files[0]); e.target.value="";}}/></label>
+          <span style={{fontSize:11,color:"var(--text3)"}}>Keeps the same name and link; pages update automatically. Admins only.</span>
+        </div>}
+        {msg&&<p style={{fontSize:12,color:msg.err?"#ef4444":"var(--text2)"}}>{msg.t}</p>}
+      </div>
+    </Modal>);
+}
+
+function WMediaAccess({team, uploaders, onSaved}) {
+  const [ids,setIds]=useState(uploaders||[]); const [busy,setBusy]=useState(false); const [msg,setMsg]=useState(""); const [q,setQ]=useState("");
+  const dirty = JSON.stringify([...ids].sort())!==JSON.stringify([...(uploaders||[])].sort());
+  const save = async () => { setBusy(true); setMsg(""); try { const r=await wApi.post("media_access",{ids}); onSaved(r.uploaders); pointsBridge.mergeFlags?.({website_media_uploaders:r.uploaders}); setMsg("Saved"); } catch(e){ setMsg(e.message); } setBusy(false); };
+  const list=(team||[]).filter(m=>!q||`${m.name} ${m.email}`.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <div style={{...wCard,display:"flex",flexDirection:"column",gap:10}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+        <div><p style={{fontWeight:800,fontSize:14}}>Who can add files</p><p style={{fontSize:12,color:"var(--text3)"}}>They see only this Media center: browse, download, add new files and copy links. They can't replace or delete files, or change anything else on the website.</p></div>
+        <button onClick={save} disabled={!dirty||busy} style={wBtn(dirty)}>{busy?"Saving…":"Save"}</button>
+      </div>
+      <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search team…" style={{...wInput,maxWidth:280}}/>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(220px,1fr))",gap:6,maxHeight:220,overflowY:"auto"}}>
+        {list.map(m=>(<label key={m.id} style={{display:"flex",gap:8,alignItems:"center",fontSize:12,padding:"6px 8px",borderRadius:8,background:ids.includes(String(m.id))?"var(--surface2)":"transparent",cursor:"pointer"}}>
+          <input type="checkbox" checked={ids.includes(String(m.id))} onChange={e=>setIds(x=>e.target.checked?[...x,String(m.id)]:x.filter(y=>y!==String(m.id)))}/>
+          <span style={{minWidth:0}}><b>{m.name}</b><span style={{display:"block",color:"var(--text3)",fontSize:11,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{String(m.role||"").replace(/_/g," ")}</span></span></label>))}
+      </div>
+      {msg&&<p style={{fontSize:12,color:msg==="Saved"?"#10b981":"#ef4444"}}>{msg}</p>}
+    </div>);
+}
+
+function WebsiteMedia({mediaOnly}) {
+  const [d,setD]=useState(null); const [err,setErr]=useState("");
+  const [q,setQ]=useState(""); const [kind,setKind]=useState("all"); const [group,setGroup]=useState("all"); const [sort,setSort]=useState("name");
+  const [show,setShow]=useState(60); const [sel,setSel]=useState(null); const [adding,setAdding]=useState(false); const [copied,setCopied]=useState(""); const [recent,setRecent]=useState([]);
+  const load=()=>{ setErr(""); wApi.get("media_list").then(setD).catch(e=>setErr(e.message)); };
+  useEffect(load,[]);
+  useEffect(()=>setShow(60),[q,kind,group,sort]);
+  const copy=u=>{ try{ navigator.clipboard.writeText(u); }catch(e){} setCopied(u); setTimeout(()=>setCopied(c=>c===u?"":c),1800); };
+  if(err) return <div style={wCard}><p style={{color:"#ef4444",fontSize:13}}>{err}</p><button onClick={load} style={{...wBtn(false),marginTop:8}}>Try again</button></div>;
+  if(!d) return <div style={{padding:40,display:"flex",justifyContent:"center"}}><Spinner size={20}/></div>;
+  if(d.connected===false) return <div style={wCard}><p style={{fontSize:13,color:"#ef4444"}}>{d.error}</p></div>;
+  const items=d.items||[];
+  const posterOf={}; items.forEach(i=>{ if(i.kind==="image") posterOf[i.path.replace(/\.[^.]+$/,"")]=i.url; });
+  const posterFor=i=>i.kind==="video"?(posterOf[i.path.replace(/\.[^.]+$/,"")]||null):null;
+  const gOrder=g=>g==="uploads"?0:g==="site"?1:g==="video"?2:g==="blog"?3:g==="brand"?4:5;
+  const groups=[...new Set(items.map(i=>i.group))].sort((a,b)=>gOrder(a)-gOrder(b)||a.localeCompare(b));
+  const ql=q.trim().toLowerCase();
+  const list=items.filter(i=>(kind==="all"||i.kind===kind)&&(group==="all"||i.group===group)&&(!ql||i.path.toLowerCase().includes(ql)))
+    .sort((a,b)=>sort==="size"?b.size-a.size:sort==="group"?(gOrder(a.group)-gOrder(b.group)||a.group.localeCompare(b.group)||a.name.localeCompare(b.name)):a.name.localeCompare(b.name));
+  const total=list.reduce((s,i)=>s+i.size,0);
+  return (
+    <div style={{display:"flex",flexDirection:"column",gap:14}}>
+      {recent.length>0&&<div style={{...wCard,borderColor:"#10b981"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}><p style={{fontWeight:800,fontSize:14}}>Just added — the links work once the site finishes publishing (about 2–3 minutes)</p><button onClick={()=>setRecent([])} style={{fontSize:12,color:"var(--text3)"}}>✕</button></div>
+        {recent.map(f=>(<div key={f.path} style={{display:"flex",gap:8,alignItems:"center",fontSize:12,padding:"4px 0"}}>
+          <span style={{flex:"0 0 auto",fontWeight:700}}>{f.name}</span><code style={{flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",color:"var(--text3)"}}>{f.url}</code>
+          {f.url&&<button onClick={()=>copy(f.url)} style={wBtn(false)}>{copied===f.url?"Copied ✓":"Copy link"}</button>}</div>))}
+      </div>}
+      <div style={{...wCard,display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+        <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search by file name or folder…" style={{...wInput,flex:"1 1 220px",width:"auto"}}/>
+        <select value={kind} onChange={e=>setKind(e.target.value)} style={{...wInput,width:"auto"}}><option value="all">All types</option><option value="image">Pictures</option><option value="video">Videos</option><option value="pdf">PDFs</option></select>
+        <select value={group} onChange={e=>setGroup(e.target.value)} style={{...wInput,width:"auto",maxWidth:240}}><option value="all">All folders</option>{groups.map(g=><option key={g} value={g}>{wGroupLabel(g)}</option>)}</select>
+        <select value={sort} onChange={e=>setSort(e.target.value)} style={{...wInput,width:"auto"}}><option value="name">Name</option><option value="group">Folder</option><option value="size">Largest first</option></select>
+        <span style={{fontSize:12,color:"var(--text3)"}}>{list.length} files · {wSize(total)}</span>
+        <button onClick={()=>setAdding(true)} style={{...wBtn(true),marginLeft:"auto"}}>+ Add files</button>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(160px,1fr))",gap:10}}>
+        {list.slice(0,show).map(it=>(
+          <div key={it.path} style={{...wCard,padding:8,display:"flex",flexDirection:"column",gap:6,cursor:"pointer"}} onClick={()=>setSel(it)}>
+            <WMediaThumb it={it} poster={posterFor(it)}/>
+            <p title={it.path} style={{fontSize:12,fontWeight:700,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{it.name}</p>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:6}}>
+              <span style={{fontSize:10,color:"var(--text3)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{wSize(it.size)} · {wGroupLabel(it.group)}</span>
+              <button onClick={e=>{e.stopPropagation();copy(it.url);}} title="Copy link" style={{fontSize:11,fontWeight:700,color:copied===it.url?"#10b981":"var(--accent)",whiteSpace:"nowrap"}}>{copied===it.url?"✓":"Link"}</button>
+            </div>
+          </div>))}
+      </div>
+      {!list.length&&<p style={{fontSize:13,color:"var(--text3)",textAlign:"center",padding:20}}>No files match.</p>}
+      {list.length>show&&<button onClick={()=>setShow(s=>s+60)} style={{...wBtn(false),alignSelf:"center"}}>Show more ({list.length-show} left)</button>}
+      {!mediaOnly&&d.team&&<WMediaAccess team={d.team} uploaders={d.uploaders} onSaved={u=>setD(x=>({...x,uploaders:u}))}/>}
+      {sel&&<WMediaDetail it={sel} poster={posterFor(sel)} admin={!mediaOnly} onClose={()=>setSel(null)} onReplaced={load} copy={copy} copied={copied}/>}
+      {adding&&<WMediaAdd projects={d.projects} onClose={()=>setAdding(false)} onDone={files=>{ setAdding(false); setRecent(files); load(); }}/>}
+    </div>);
+}
+
 function WebsiteSetup() {
   const [st, setSt] = useState(null);
   useEffect(()=>{ wApi.get("status").then(setSt).catch(e=>setSt({connected:false,error:e.message})); },[]);
@@ -38682,12 +38892,18 @@ function ClientSites({clients=[], team=[], onCreateClient, onLearnSite, onResear
     </div>);
 }
 
-function WebsitePage({setPage, clients, team, onCreateClient, onLearnSite, onResearch, onOpenClient}) {
+function WebsitePage({setPage, clients, team, onCreateClient, onLearnSite, onResearch, onOpenClient, mediaOnly=false}) {
   const [tab, setTab] = useState(()=>{ try{ return localStorage.getItem("sf_website_tab")||"overview"; }catch(e){ return "overview"; } });
   const [root, setRoot] = useState("src/content");
   useEffect(()=>{ try{ localStorage.setItem("sf_website_tab",tab); }catch(e){} },[tab]);
   useEffect(()=>{ wApi.get("status").then(s=>{ if(s.root!==undefined) setRoot(s.root); }).catch(()=>{}); },[]);
-  const tabs = [["overview","Overview"],["sites","Client sites"],["projects","Projects"],["insights","Insights"],["pages","Pages & SEO"],["leads","Leads"],["seo","SEO agent"],["files","Files"],["setup","Setup"]];
+  const tabs = [["overview","Overview"],["sites","Client sites"],["projects","Projects"],["insights","Insights"],["pages","Pages & SEO"],["media","Media"],["leads","Leads"],["seo","SEO agent"],["files","Files"],["setup","Setup"]];
+  if(mediaOnly) return (
+    <div style={{display:"flex",flexDirection:"column",gap:16}} className="fade-in">
+      <div><h1 style={{fontFamily:"'Montserrat',sans-serif",fontSize:"clamp(20px,5vw,28px)",fontWeight:800}}>Media center</h1>
+        <p style={{fontSize:13,color:"var(--text2)",marginTop:2}}>Every picture and video on admepro.com — add files and copy their links</p></div>
+      <WebsiteMedia mediaOnly/>
+    </div>);
   return (
     <div style={{display:"flex",flexDirection:"column",gap:16}} className="fade-in">
       <div style={{display:"flex",alignItems:"flex-end",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
@@ -38705,6 +38921,7 @@ function WebsitePage({setPage, clients, team, onCreateClient, onLearnSite, onRes
       {tab==="projects"&&<WebsiteProjects root={root}/>}
       {tab==="insights"&&<WebsiteInsights/>}
       {tab==="pages"&&<WebsitePages/>}
+      {tab==="media"&&<WebsiteMedia/>}
       {tab==="leads"&&<WebsiteLeads setPage={setPage}/>}
       {tab==="seo"&&<SeoAgentTab/>}
       {tab==="files"&&<WebsiteFiles/>}
@@ -52346,6 +52563,7 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
   const {isMobile, isTablet} = useResponsive();
   const unread = notifications.filter(n=>n.recipient_email===currentUser?.email&&!n.is_read).length;
   const isAdmin = currentUser?.role==="admin";
+  const webMedia = useWebMediaAccess(currentUser);
   const canViewTeamNav = isAdmin || hasPerm(currentUser, rolePerms, "hr.view_team");
   const canManageRecruitment = isAdmin || hasPerm(currentUser, rolePerms, "hr.manage_recruitment");
   const isAccountant = currentUser?.role==="accountant";
@@ -52436,7 +52654,7 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
       {key:"growth", label:"Growth", ico:Icons.target},
       {key:"growth_leads", label:"Leads Center", ico:Icons.users},
     ]}] : []),
-    ...((canAgency||isAdmin) ? [{ group: "TOOLS", icon: Icons.wand, items: [
+    ...((canAgency||isAdmin||webMedia==="add") ? [{ group: "TOOLS", icon: Icons.wand, items: [
       ...(canAgency?[
         {key:"assets", label:"Assets", ico:Icons.assets},
       ]:[]),
@@ -52445,7 +52663,7 @@ function Sidebar({page,setPage,dark,setDark,currentUser,notifications,userProfil
       ...(isDesignerRole(currentUser?.role)?[
         {key:"brand_guidelines_tool", label:"Brand Guidelines", ico:Icons.palette||Icons.sparkle},
       ]:[]),
-      ...(isAdmin?[{key:"website", label:"Website", ico:Icons.globe}]:[]),
+      ...(isAdmin?[{key:"website", label:"Website", ico:Icons.globe}]:webMedia==="add"?[{key:"website", label:"Media center", ico:Icons.globe}]:[]),
       ...(isAdmin?[
         // "Agents" page hidden for now — the agent crew is managed from
         // Settings → AI Agents instead.
@@ -58844,6 +59062,7 @@ function App() {
   const [currentUser,setCurrentUser] = useState(()=>{
     try { const s=localStorage.getItem("sf_user"); return s?JSON.parse(s):null; } catch(e){return null;}
   });
+  const webMedia = useWebMediaAccess(currentUser);
   // Admin "access account" impersonation — sf_impersonator holds the admin's
   // own user object while they're viewing as someone else, so returning to
   // it survives a refresh instead of being lost.
@@ -61615,6 +61834,8 @@ Write in the main language of the files. Return ONLY valid JSON, no markdown:
     logActivity("App Settings Updated","settings","Agency settings changed","success","",currentUser?.email||"admin");
     setToast("Settings saved successfully");
   };
+  // A server page saved one flag itself (Website → Media): keep it in our copy too, or the next settings save would write the old value back.
+  pointsBridge.mergeFlags = flags => setAppSettings(s=>{ const raw=s?.feature_flags, ff=typeof raw==="string"?parseJ(raw,{}):(raw||{}); return {...s,feature_flags:{...ff,...flags}}; });
 
   const saveEmailSettings = async (esData) => {
     const updated = {...emailSettings,...esData,setting_key:"daily_performance_email",updated_by:currentUser?.email};
@@ -64554,7 +64775,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
             posts={data.posts||[]}
           />
         )}
-        {page==="website"&&currentUser?.role==="admin"&&<WebsitePage setPage={setPage} clients={data.clients||[]} team={data.team||[]} onCreateClient={createSiteClient} onLearnSite={learnFromSite} onResearch={maiResearchNewClient}onOpenClient={c=>{ setPage("clients"); setSelectedClientId(c.id); }}/>}
+        {page==="website"&&(currentUser?.role==="admin"||webMedia==="add")&&<WebsitePage setPage={setPage} mediaOnly={currentUser?.role!=="admin"} clients={data.clients||[]} team={data.team||[]} onCreateClient={createSiteClient} onLearnSite={learnFromSite} onResearch={maiResearchNewClient}onOpenClient={c=>{ setPage("clients"); setSelectedClientId(c.id); }}/>}
         {page==="growth"&&(
           <GrowthPage setPage={setPage} isTeam={["admin","account_director","account_manager","account_executive"].includes(currentUser?.role)} canLeads={currentUser?.role==="admin"||hasPerm(currentUser,rolePermsMap,"crm.leads")}
             renderLeads={()=>(
