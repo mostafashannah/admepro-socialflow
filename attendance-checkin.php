@@ -11,6 +11,7 @@
 //   POST {action:"set_cfg", ...}  (admin) → fixed IPs, office location, members
 require_once 'config.php';
 require_once __DIR__ . '/auth-lib.php';
+require_once __DIR__ . '/attendance-rules-lib.php';
 header('Content-Type: application/json');
 $a = authResolve();
 if (!$a || $a['kind'] !== 'session' || ($a['session']['user_type'] ?? '') !== 'team') { http_response_code(401); echo '{"error":"auth"}'; exit; }
@@ -62,10 +63,38 @@ if ($act === 'register_anchor' || $act === 'set_cfg' || $act === 'cfg') {
          'office' => json_decode((string)cfg($pdo, 'office', '{}'), true), 'members' => json_decode((string)cfg($pdo, 'members', '[]'), true), 'my_ip' => $ip]);
 }
 
+// Manager / admin: after approving or rejecting a WFH request, apply the attendance rules for it.
+//   approved + beyond the monthly WFH quota → half day (4 h): Personal Leave → Vacation → Salary
+//   rejected check-in WFH → 1 vacation day (8 h): Vacation → Salary (probation: salary)
+if ($act === 'wfh_decided') {
+    if (!in_array($role, ['admin', 'account_director', 'account_manager'], true)) { $mq0 = $pdo->prepare("SELECT COUNT(*) FROM team_members t JOIN leave_requests r ON r.team_member_id = t.id JOIN team_members mg ON mg.id = t.manager_id WHERE r.id = ? AND LOWER(mg.email) = ?"); $mq0->execute([(string)($in['request_id'] ?? ''), $email]); if (!(int)$mq0->fetchColumn()) out(['error' => 'not allowed']); }
+    $rq = $pdo->prepare("SELECT * FROM leave_requests WHERE id = ?"); $rq->execute([(string)($in['request_id'] ?? '')]); $req = $rq->fetch(PDO::FETCH_ASSOC);
+    if (!$req || $req['type'] !== 'wfh') out(['error' => 'not a WFH request']);
+    $mm = ar_member($pdo, $req['team_member_id']); $d = substr((string)$req['start_date'], 0, 10);
+    // Each decision is charged once: calling this again for the same request changes nothing.
+    $lk = $pdo->prepare("SELECT GET_LOCK(?, 5)"); $lk->execute(['wfhdec' . substr(md5((string)$req['id']), 0, 20)]);
+    $chargedBefore = function (string $reason) use ($pdo, $mm, $d): bool {
+        $q = $pdo->prepare("SELECT COUNT(*) FROM leave_credit_events WHERE team_member_id = ? AND work_date = ? AND reason = ?"); $q->execute([$mm['id'], $d, $reason]);
+        return (int)$q->fetchColumn() > 0;
+    };
+    if ($req['status'] === 'rejected' && ($req['source'] ?? '') === 'checkin') {
+        if ($chargedBefore('wfh_checkin_rejected')) out(['ok' => true, 'already' => true]);
+        $r = ar_charge($pdo, $mm, null, 8, 'wfh_checkin_rejected', $d);
+        $pdo->prepare("UPDATE attendance_records SET status = 'leave', note = CONCAT(COALESCE(note,''), ' · WFH rejected — counted as a vacation day') WHERE team_member_id = ? AND work_date = ?")->execute([$mm['id'], $d]);
+        out(['ok' => true, 'charged' => $r]);
+    }
+    if ($req['status'] === 'approved' && !empty($in['overflow_days'])) {
+        if ($chargedBefore('wfh_over_quota')) out(['ok' => true, 'already' => true]);
+        $over = min((int)ceil((float)$in['overflow_days']), max(1, (int)ceil((float)($req['days'] ?? 1))));   // never more days than the request itself
+        $res = []; for ($i = 0; $i < $over; $i++) $res[] = ar_charge($pdo, $mm, 4, 4, 'wfh_over_quota', $d);
+        out(['ok' => true, 'charged' => $res]);
+    }
+    out(['ok' => true]);
+}
 // ── who uses SocialFlow check-in (the rest stay on the sheet) ──
 $members = json_decode((string)cfg($pdo, 'members', '[]'), true) ?: [];
 if (!in_array($email, $members, true)) out(['enabled' => false]);
-$st = $pdo->prepare("SELECT id, name FROM team_members WHERE LOWER(email) = ? LIMIT 1"); $st->execute([$email]); $me = $st->fetch(PDO::FETCH_ASSOC);
+$st = $pdo->prepare("SELECT id, name, manager_id FROM team_members WHERE LOWER(email) = ? LIMIT 1"); $st->execute([$email]); $me = $st->fetch(PDO::FETCH_ASSOC);
 if (!$me) out(['enabled' => false]);
 
 // working day? uses the SAME weekend/holiday settings as the sheet import (rules untouched)
@@ -94,17 +123,47 @@ $touch = function () use ($pdo, $me, $today, $ip) { $pdo->prepare("INSERT INTO s
 if ($act === 'checkin') {
     if ($row && $row['check_in']) out(['ok' => true, 'already' => true, 'check_in' => $row['check_in']]);
     $mode = in_array($in['mode'] ?? '', ['office', 'wfh', 'outside'], true) ? $in['mode'] : 'office';
-    if ($mode === 'office' && !$atOffice) out(['need_choice' => true]);          // not at the office → ask WFH / outside
+    if ($mode === 'office' && !$atOffice) { $b0 = ar_balances($pdo, $me); out(['need_choice' => true, 'wfh_left' => $b0['wfh_left'], 'pl_left' => $b0['pl_left']]); }          // not at the office → ask WFH / outside
     $status = $mode === 'wfh' ? 'wfh' : 'present';
     $note = 'SocialFlow check-in · ' . ($mode === 'office' ? 'office (' . ($officeIp ? 'office network' : 'location') . ')' : ($mode === 'wfh' ? 'WFH' : 'working outside')) . (trim((string)($in['note'] ?? '')) !== '' ? ' — ' . mb_substr(trim($in['note']), 0, 200) : '');
+    $msgs = [];
+    // WFH: an approved WFH request for today → accepted; otherwise it waits for the manager (rejected = 1 vacation day).
+    // On a weekend day the hours themselves wait for the manager (at check-out), so no WFH day is used or requested.
+    if (ar_weekend($today, $rules)) $msgs[] = 'You are working on a day off: your hours are added as extra time after your manager approves them.';
+    elseif ($mode === 'wfh') {
+        $aq = $pdo->prepare("SELECT COUNT(*) FROM leave_requests WHERE team_member_id = ? AND type = 'wfh' AND status = 'approved' AND start_date <= ? AND COALESCE(end_date, start_date) >= ?");
+        $aq->execute([$me['id'], $today, $today]);
+        $b = ar_balances($pdo, $me);
+        if ((int)$aq->fetchColumn() > 0) {
+            $msgs[] = "You're checked in as WFH (approved request). You have " . $b['wfh_left'] . ' WFH day(s) left this month.';
+        } else {
+            $pdo->prepare("INSERT INTO leave_requests (id, team_member_id, member_name, type, start_date, end_date, days, reason, status, source) VALUES (UUID(), ?, ?, 'wfh', ?, ?, 1, ?, 'pending', 'checkin')")
+                ->execute([$me['id'], $me['name'], $today, $today, 'Checked in as WFH · ' . $hm]);
+            $note .= ' · WFH pending manager approval';
+            $mgr = null;
+            if (!empty($me['manager_id'])) { $mq = $pdo->prepare("SELECT email FROM team_members WHERE id = ?"); $mq->execute([$me['manager_id']]); $mgr = $mq->fetchColumn() ?: null; }
+            $to = $mgr ? [$mgr] : $pdo->query("SELECT email FROM team_members WHERE role = 'admin' AND (status IS NULL OR status <> 'inactive')")->fetchAll(PDO::FETCH_COLUMN);
+            foreach ($to as $e) { try { $pdo->prepare("INSERT INTO notifications (id, recipient_email, title, message, type, is_read) VALUES (UUID(), ?, ?, ?, 'info', 0)")->execute([$e, 'WFH check-in — approval needed', $me['name'] . " checked in as WFH today ({$hm}) without an approved request. Approve or reject it in Team → Leave & WFH. If rejected it counts as a vacation day."]); } catch (Throwable $e2) {} }
+            $msgs[] = "You're checked in as WFH — waiting for your manager's approval. " . ($b['wfh_left'] > 0 ? 'You have ' . $b['wfh_left'] . ' WFH day(s) left this month.' : 'You have no WFH days left this month: if approved it counts as a half day (4 hours from Personal Leave, then Vacation, then salary).') . ' If it is rejected, the day counts as a vacation day.';
+        }
+    }
     if ($row) $pdo->prepare("UPDATE attendance_records SET check_in = ?, status = ?, note = ? WHERE id = ?")->execute([$hm, $status, $note, $row['id']]);
     else $pdo->prepare("INSERT INTO attendance_records (id, team_member_id, member_name, work_date, status, check_in, note) VALUES (UUID(), ?, ?, ?, ?, ?, ?)")->execute([$me['id'], $me['name'], $today, $status, $hm, $note]);
-    $touch(); out(['ok' => true, 'check_in' => $hm, 'mode' => $mode]);
+    // Late check-in (start time 11:00): charged right away.
+    if ($workday) {
+        $lr = ar_late($pdo, $me, $hm, $today, (string)($rules['lateThresholdTime'] ?? '11:00'));
+        if ($lr) { $msgs[] = $lr['message']; $pdo->prepare("UPDATE attendance_records SET late_deducted = 1 WHERE team_member_id = ? AND work_date = ?")->execute([$me['id'], $today]); }
+        elseif ($mode !== 'wfh') $msgs[] = "You're on time.";
+    }
+    $touch(); out(['ok' => true, 'check_in' => $hm, 'mode' => $mode, 'messages' => $msgs]);
 }
 if ($act === 'checkout') {
     if (!$row || !$row['check_in']) out(['error' => 'not checked in']);
-    $pdo->prepare("UPDATE attendance_records SET check_out = ? WHERE id = ?")->execute([$hm, $row['id']]);
-    out(['ok' => true, 'check_out' => $hm]);
+    // One check-out a day: a second click / retry must not charge (or credit) the day again.
+    $co = $pdo->prepare("UPDATE attendance_records SET check_out = ? WHERE id = ? AND check_out IS NULL"); $co->execute([$hm, $row['id']]);
+    if ($co->rowCount() === 0) out(['ok' => true, 'already' => true, 'check_out' => $row['check_out'] ?: $hm, 'messages' => ['You already checked out today.']]);
+    $r = ar_checkout($pdo, $me, substr((string)$row['check_in'], 0, 5), $hm, $today, $rules);
+    out(['ok' => true, 'check_out' => $hm, 'messages' => $r ? [$r['message']] : []]);
 }
 if ($act === 'seen') { $touch(); }
 if ($act === 'still') { $touch(); $pdo->prepare("UPDATE sf_attendance_live SET still_asked_at = NOW() WHERE team_member_id = ? AND work_date = ?")->execute([$me['id'], $today]); out(['ok' => true]); }
@@ -117,5 +176,6 @@ if ($row && $row['check_in'] && !$row['check_out'] && $hm >= $stillFrom) {
     $l = $pdo->prepare("SELECT still_asked_at IS NULL OR TIMESTAMPDIFF(SECOND, still_asked_at, NOW()) >= 900 FROM sf_attendance_live WHERE team_member_id = ? AND work_date = ?"); $l->execute([$me['id'], $today]);
     $v = $l->fetchColumn(); $askStill = $v === false || (int)$v === 1;
 }
-out(['enabled' => true, 'workday' => $workday, 'now' => $hm, 'at_office' => $atOffice, 'office_set' => !empty($office['lat']),
+out(['enabled' => true, 'workday' => $workday, 'weekend' => ar_weekend($today, $rules), 'now' => $hm, 'at_office' => $atOffice, 'office_set' => !empty($office['lat']),
+     'wfh_left' => ar_balances($pdo, $me)['wfh_left'],
      'checked_in' => (bool)($row['check_in'] ?? null), 'check_in' => $row['check_in'] ?? null, 'check_out' => $row['check_out'] ?? null, 'ask_still' => $askStill]);

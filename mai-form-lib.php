@@ -51,8 +51,8 @@ function maiFormStepOk(array $step, $ans): bool {
 }
 
 function maiFormTodayClients(PDO $pdo, $amId): array {
-    $s = $pdo->prepare("SELECT id, name FROM clients WHERE account_manager_id = :id AND status = 'active' ORDER BY name");
-    $s->execute([':id' => $amId]);
+    $s = $pdo->prepare("SELECT id, name FROM clients WHERE (account_manager_id = :id OR account_manager_id LIKE :idl) AND status = 'active' ORDER BY name");   // one id, or a JSON list of ids
+    $s->execute([':id' => $amId, ':idl' => '%"' . $amId . '"%']);
     return $s->fetchAll(PDO::FETCH_ASSOC);
 }
 

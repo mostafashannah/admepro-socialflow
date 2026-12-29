@@ -127,22 +127,27 @@ foreach ($rows as $r) {
     $probationEndDate = null;
     if ($startDate && $probationMonths > 0 && $probationSalary > 0) {
         $probationEndDate = date('Y-m-d', strtotime($startDate . " +{$probationMonths} months"));
+        // "End Probation" career event: probation ends on that date instead (full salary from then on).
+        $epq = $pdo->prepare("SELECT MIN(effective_date) FROM team_member_events WHERE team_member_id = ? AND event_type = 'end_probation' AND effective_date IS NOT NULL AND effective_date <> ''");
+        $epq->execute([$r['team_member_id']]); $ep = $epq->fetchColumn();
+        if ($ep && substr($ep, 0, 10) < $probationEndDate) $probationEndDate = substr($ep, 0, 10);
     }
 
     $newBase = proratedMonthlySalary($fullSalary, $events, $year, $month, $startDay, $endDay, $daysInMonth, $probationEndDate, $probationSalary, $ext);
 
     $isFreelance = ($r['employment_type'] ?? '') === 'freelance' || !empty($r['attendance_policy_exempt']);
-    $used = $isFreelance ? 0 : floatval($r['vacation_days_used'] ?? 0);
-    $total = floatval($r['vacation_days_total'] ?? 30);
-    $overage = $isFreelance ? 0 : max(0, $used - $total);
+    require_once __DIR__ . '/attendance-rules-lib.php';
+    $overage = $isFreelance ? 0 : ar_vac_over($pdo, ['id' => $r['team_member_id']] + $r, $r['salary_month'] . '-01');   // vacation runs by calendar year: December uses the closed year
     if (strtolower((string)($r['role'] ?? '')) === 'admin') $overage = 0; // owners/admins exempt
     if (($r['overage_status'] ?? '') === 'postponed') $overage = 0; // postponed to next month
     if ($overage > 0) { // don't re-charge overage already charged in earlier approved/pending rows
-        $prev = $pdo->prepare("SELECT COALESCE(SUM(vacation_overage_days),0) FROM payroll_runs WHERE team_member_id = ? AND status IN ('approved','pending') AND salary_month < ?");
-        $prev->execute([$r['team_member_id'], $r['salary_month']]);
+        $prev = $pdo->prepare("SELECT COALESCE(SUM(vacation_overage_days),0) FROM payroll_runs WHERE team_member_id = ? AND status IN ('approved','pending') AND salary_month < ? AND salary_month >= ?");
+        $prev->execute([$r['team_member_id'], $r['salary_month'], substr($r['salary_month'], 0, 4) . '-01']);
         $overage = max(0, $overage - floatval($prev->fetchColumn()));
     }
     $deduction = round($overage * ($fullSalary / $dayRate), 2);
+    // Attendance-rule charges that came out of salary that month: same as monthly-payroll-cron.php, otherwise "Run payroll" wiped them.
+    if (!$isFreelance) { require_once __DIR__ . '/attendance-rules-lib.php'; $deduction = round($deduction + ar_salary_deductions_for_month($pdo, $r['team_member_id'], $r['salary_month']), 2); }
     $newNet = max(0, $newBase - $deduction - floatval($r['termination_deduction'] ?? 0));
 
     $update->execute([$newBase, $overage, $deduction, $newNet, $r['id']]);

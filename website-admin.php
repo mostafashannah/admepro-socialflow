@@ -31,12 +31,12 @@ if (!$s || $s['user_type'] !== 'team') wOut(403, ['error' => 'Admins only']);
 $pdo = authPdo();
 $action = $_GET['action'] ?? '';
 // Media center: admins can do everything. Team members an admin ticked under Website → Media → "Who can add files"
-// (app_settings.feature_flags.website_media_uploaders = [team member ids]) can only browse, add new files and copy their links.
+// (app_settings.feature_flags.website_media_uploaders = [team member ids]) can only browse, download, add new files and copy their links: never replace or delete.
 require_once __DIR__ . '/work-settings-lib.php';
 $isAdmin = $s['role'] === 'admin';
 $isUploader = !$isAdmin && in_array((string)$s['user_id'], array_map('strval', (array)(sf_ff($pdo)['website_media_uploaders'] ?? [])), true);
 if ($action === 'media_me') wOut(200, ['access' => $isAdmin ? 'admin' : ($isUploader ? 'add' : 'none')]);
-if (!$isAdmin && !($isUploader && in_array($action, ['media_list', 'media_blob', 'media_commit'], true))) wOut(403, ['error' => 'Admins only']);
+if (!$isAdmin && !($isUploader && in_array($action, ['media_list', 'media_file', 'media_blob', 'media_commit'], true))) wOut(403, ['error' => 'Admins only']);
 $REPO = defined('WEBSITE_GITHUB_REPO') ? WEBSITE_GITHUB_REPO : '';
 $TOKEN = defined('WEBSITE_GITHUB_TOKEN') ? WEBSITE_GITHUB_TOKEN : '';
 $BRANCH = defined('WEBSITE_GITHUB_BRANCH') && WEBSITE_GITHUB_BRANCH ? WEBSITE_GITHUB_BRANCH : 'main';
@@ -169,7 +169,7 @@ function safePath($p, $ROOT) {
 }
 $ghPath = fn($p) => implode('/', array_map('rawurlencode', explode('/', $p)));
 
-if (in_array($action, ['status', 'list', 'get', 'put', 'upload', 'featured', 'set_published', 'set_project_fields', 'set_projects_batch', 'project_img', 'media_list', 'media_blob', 'media_commit'], true) && (!$REPO || !$TOKEN)) {
+if (in_array($action, ['status', 'list', 'get', 'put', 'upload', 'featured', 'set_published', 'set_project_fields', 'set_projects_batch', 'project_img', 'media_list', 'media_file', 'media_blob', 'media_commit'], true) && (!$REPO || !$TOKEN)) {
     wOut(200, ['connected' => false, 'error' => 'GitHub is not connected yet — add WEBSITE_GITHUB_REPO and WEBSITE_GITHUB_TOKEN to config.php.']);
 }
 
@@ -433,12 +433,32 @@ if ($action === 'media_access') {
     try { $pdo->prepare("INSERT INTO activity_logs (id, action, category, details, status, performed_by) VALUES (UUID(), 'website_media_access', 'website', ?, 'success', ?)")->execute([implode(',', $ids), $s['email'] ?? 'admin']); } catch (Throwable $e) {}
     wOut(200, ['ok' => true, 'uploaders' => $ids]);
 }
+/* Download one media file (GET, path = its path in the repo). Read only: streamed from the repo, so it works before the site has finished publishing. */
+if ($action === 'media_file') {
+    [$items] = $mediaTree(); $it = null; $want = (string)($_GET['path'] ?? '');
+    foreach ($items as $x) if ($x['path'] === $want) { $it = $x; break; }
+    if (!$it) wOut(404, ['error' => 'That file is not in the media center']);
+    @set_time_limit(300); $code = 0;
+    $ch = curl_init('https://api.github.com/repos/' . $REPO . '/git/blobs/' . $it['sha']);
+    curl_setopt_array($ch, [CURLOPT_TIMEOUT => 280, CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $TOKEN, 'Accept: application/vnd.github.raw+json', 'X-GitHub-Api-Version: 2022-11-28', 'User-Agent: SocialFlow-Website-Tab'],
+        CURLOPT_WRITEFUNCTION => function ($c, $part) use (&$code, $it) {
+            if (!$code) {
+                $code = curl_getinfo($c, CURLINFO_HTTP_CODE);
+                if ($code === 200) { header('Content-Type: application/octet-stream'); header('X-Content-Type-Options: nosniff'); header('Content-Disposition: attachment; filename="' . preg_replace('/[^A-Za-z0-9._ -]/', '_', $it['name']) . '"'); if ($it['size']) header('Content-Length: ' . $it['size']); }
+            }
+            if ($code === 200) echo $part;
+            return strlen($part);
+        }]);
+    curl_exec($ch); curl_close($ch);
+    if ($code !== 200) wOut(502, ['error' => "Could not download (GitHub HTTP $code)"]);
+    exit;
+}
 /* One file → a Git blob (nothing changes on the site yet). Body: {"base64": "..."} */
 if ($action === 'media_blob') {
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') wOut(405, ['error' => 'POST only']);
-    @set_time_limit(300);
+    @set_time_limit(300); @ini_set('memory_limit', '512M');   // a 25 MB file is ~35 MB of text, held a few times while it is passed on
     $in = json_decode((string)file_get_contents('php://input'), true) ?: [];
-    $b64 = preg_replace('#^data:[^;]*;base64,#', '', (string)($in['base64'] ?? ''));
+    $b64 = preg_replace('#^data:[^;]*;base64,#', '', (string)($in['base64'] ?? '')); unset($in);
     if ($b64 === '' || !preg_match('#^[A-Za-z0-9+/=\s]+$#', $b64)) wOut(400, ['error' => 'Empty or broken file']);
     if (strlen($b64) > 36 * 1024 * 1024) wOut(400, ['error' => 'File too large (max 25 MB). Compress the video or picture first.']);
     [$c, $r] = gh('POST', "/repos/$REPO/git/blobs", $TOKEN, ['content' => preg_replace('/\s+/', '', $b64), 'encoding' => 'base64']);

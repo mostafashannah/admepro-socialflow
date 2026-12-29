@@ -13,7 +13,8 @@ $pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb
 require_once __DIR__ . '/work-settings-lib.php'; $LC = sf_leads_cfg($pdo); define('TRIES_LIMIT', $LC['tries']);   // Settings → Sales & Leads
 $adm = $pdo->query("SELECT id FROM clients WHERE LOWER(TRIM(name)) = 'admepro'")->fetchAll(PDO::FETCH_COLUMN);
 $leads = $pdo->query("SELECT id, name, phone, notes, tags, assigned_to, client_id, client_name, status FROM leads
-                      WHERE status IN ('new','contacted','follow_up') AND (converted IS NULL OR converted = 0)")->fetchAll(PDO::FETCH_ASSOC);
+                      WHERE status IN ('new','contacted','follow_up') AND (converted IS NULL OR converted = 0)
+                        AND created_at >= '" . (defined('LEADS_RULES_FROM') ? LEADS_RULES_FROM : '2026-12-20') . "'")->fetchAll(PDO::FETCH_ASSOC);   // new leads only — old data is left alone
 $directors = $pdo->query("SELECT name, email, whatsapp_number FROM team_members WHERE role = 'account_director' AND (status IS NULL OR status <> 'inactive')")->fetchAll(PDO::FETCH_ASSOC);
 $qIn  = $pdo->prepare("SELECT MAX(created_at) FROM customer_messages WHERE direction = 'in' AND customer_id IN (?, ?, ?)");
 $qAct = $pdo->prepare("SELECT DISTINCT DATE(created_at) FROM lead_activities WHERE lead_id = ? AND created_at > ?

@@ -118,3 +118,54 @@ function waSendTeamTemplate($to, $body) {
     if ($status < 200 || $status >= 300) error_log('[wa-lib] team template failed: HTTP ' . $status . ' ' . $res);
     return [$status >= 200 && $status < 300, $status, $res];
 }
+
+/**
+ * New-lead alert. Used ONLY when a new lead arrives (reply-bot-lib.php, website-lead.php), for the numbers in a client's Lead Notifications
+ * and for the account manager it is assigned to. Those numbers are often a client's own phone, not a team member's.
+ *   24-hour window open   → the normal message, exactly as before (free)
+ *   window closed         → the approved template "new_lead_alert" (paid by Meta), which can be delivered at any time
+ *   template not approved / refused → the normal message, exactly as before
+ * Settings → Notifications → Delivery rules still decide: "off" and "email" never send a template.
+ * Create the template once with: php wa-lead-template.php create      Turn it off with define('WA_LEAD_TEMPLATE', '') in config.php.
+ * $f = ['client','name','phone','source','details']; $body = the normal message.
+ */
+const WA_LEAD_TEMPLATE_BODY = "New lead for *{{1}}*\n\nName: {{2}}\nPhone: {{3}}\nSource: {{4}}\nDetails: {{5}}\n\nPlease contact them as soon as possible. Full details are in SocialFlow.";
+function waLeadTemplateName(): string { return defined('WA_LEAD_TEMPLATE') ? (string)WA_LEAD_TEMPLATE : 'new_lead_alert'; }
+function waIntlNumber($to): string {   // same rules as sendWhatsAppReply()
+    $d = preg_replace('/\D/', '', (string)$to);
+    if (strpos($d, '00') === 0) return substr($d, 2);
+    return preg_match('/^0\d{10}$/', $d) ? '20' . substr($d, 1) : $d;
+}
+/** Did this number write to OUR WhatsApp line in the last ~23 h? Team members by their Pro chat, anyone else by the admepro inbox. */
+function waLeadWindowOpen(PDO $pdo, string $digits): bool {
+    if (waWindowOpen($pdo, $digits)) return true;
+    try {
+        $st = $pdo->prepare("SELECT 1 FROM customer_messages WHERE channel = 'whatsapp' AND direction = 'in' AND LOWER(TRIM(client_name)) = 'admepro' AND customer_id LIKE ? AND created_at >= (NOW() - INTERVAL 23 HOUR) LIMIT 1");
+        $st->execute(['%' . substr($digits, -9)]);
+        return (bool)$st->fetchColumn();
+    } catch (Throwable $e) { return false; }
+}
+function waSendLeadTemplate(string $digits, array $f): array {
+    $clean = function ($v, int $max) { $v = trim(preg_replace('/\s+/u', ' ', strip_tags((string)$v))); return $v === '' ? '-' : (mb_strlen($v) > $max ? mb_substr($v, 0, $max - 1) . '…' : $v); };
+    $params = [$clean($f['client'] ?? '', 80), $clean($f['name'] ?? '', 80), $clean($f['phone'] ?? '', 30), $clean($f['source'] ?? '', 80), $clean($f['details'] ?? '', 450)];
+    $ch = curl_init('https://graph.facebook.com/v19.0/' . WA_PHONE_ID . '/messages');
+    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . WA_ACCESS_TOKEN],
+        CURLOPT_POSTFIELDS => json_encode(['messaging_product' => 'whatsapp', 'to' => '+' . $digits, 'type' => 'template', 'template' => ['name' => waLeadTemplateName(), 'language' => ['code' => 'en_US'],
+            'components' => [['type' => 'body', 'parameters' => array_map(fn($p) => ['type' => 'text', 'text' => $p], $params)]]]])]);
+    $res = (string)curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+    return [$code >= 200 && $code < 300, $code, $res];
+}
+function waSendLeadAlert(PDO $pdo, $to, string $body, array $f) {
+    try {
+        require_once __DIR__ . '/notify-rules-lib.php';
+        $how = nr_channel('leads'); $digits = waIntlNumber($to);
+        if (waLeadTemplateName() !== '' && !in_array($how, ['off', 'email'], true) && defined('WA_PHONE_ID') && WA_PHONE_ID && defined('WA_ACCESS_TOKEN') && WA_ACCESS_TOKEN
+            && strlen($digits) >= 8 && !waLeadWindowOpen($pdo, $digits)) {
+            [$ok, $code, $res] = waSendLeadTemplate($digits, $f);
+            try { $pdo->prepare("INSERT INTO whatsapp_send_log (to_number, body_preview, status, http_status, error_message) VALUES (?, ?, ?, ?, ?)")
+                ->execute(['+' . $digits, mb_substr('[lead template] ' . $body, 0, 300), $ok ? 'sent' : 'failed', $code, $ok ? null : mb_substr($res, 0, 500)]); } catch (Throwable $e) {}
+            if ($ok) { if ($how === 'both') nr_send_email((string)$to, $body); return true; }
+        }
+    } catch (Throwable $e) { error_log('[wa-lib] lead alert: ' . $e->getMessage()); }
+    return sendWhatsAppReply($to, $body);
+}

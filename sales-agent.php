@@ -40,7 +40,7 @@ if (PHP_SAPI === 'cli') {
         $domain = $site ? preg_replace('/^www\./', '', strtolower((string)parse_url(preg_match('#^https?://#', $site) ? $site : "https://$site", PHP_URL_HOST))) : null;
         $contacts = array_values(array_filter((array)($p['contacts'] ?? []), 'is_array'));
         foreach ($contacts as &$c) { $c['email'] = gEmail($c['email'] ?? '') ?: ''; $c['verified'] = false; $c['origin'] = 'web'; } unset($c);
-        if (!empty($p['company_email']) && gEmail($p['company_email'])) $contacts[] = ['name' => '', 'role' => 'General inbox', 'email' => gEmail($p['company_email']), 'phone' => (string)($p['company_phone'] ?? ''), 'source' => $site, 'origin' => 'web', 'verified' => false];
+        if (gEmail($p['company_email'] ?? '') || gPhone($p['company_phone'] ?? '')) $contacts[] = ['name' => '', 'role' => gEmail($p['company_email'] ?? '') ? 'General inbox' : 'Main phone', 'email' => gEmail($p['company_email'] ?? '') ?: '', 'phone' => (string)($p['company_phone'] ?? ''), 'source' => $site, 'origin' => 'web', 'verified' => false];
         // Hunter.io: verified work emails for senior people at this domain
         if ($domain && defined('HUNTER_API_KEY') && HUNTER_API_KEY) {
             $ch = curl_init('https://api.hunter.io/v2/domain-search?' . http_build_query(['domain' => $domain, 'limit' => 5, 'type' => 'personal', 'api_key' => HUNTER_API_KEY]));

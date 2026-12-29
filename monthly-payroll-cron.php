@@ -122,7 +122,8 @@ function firstThreeMonthsAbsenceDeduction($pdo, $memberId, $startDate, $termDate
     $lq = $pdo->prepare("SELECT COUNT(*) FROM attendance_records WHERE team_member_id = ? AND late_deducted = 1 AND work_date >= ? AND work_date < ? AND work_date <= ?");
     $lq->execute([$memberId, $startDate, $end3, $termDate]);
     $lateHours = intval($lq->fetchColumn()) * $hrsPer / max(1, intval($rules['lateTriggerCount'] ?? 1));
-    return round(count($days) * $rate + ($lateHours / 8) * $rate, 2);
+    // Late hours are now charged when they happen (attendance-rules-lib.php → sf_salary_deductions), not here.
+    return round(count($days) * $rate, 2);
 }
 
 function proratedMonthlySalary($currentSalary, $events, $year, $month, $startDay, $endDay, $daysInMonth, $probationEndDate, $probationSalary, $ext = []) {
@@ -186,6 +187,10 @@ foreach ($members as $m) {
     $probationEndDate = null;
     if ($startDate && $probationMonths > 0 && $probationSalary > 0) {
         $probationEndDate = date('Y-m-d', strtotime($startDate . " +{$probationMonths} months"));
+        // "End Probation" career event: probation ends on that date instead (full salary from then on).
+        $epq = $pdo->prepare("SELECT MIN(effective_date) FROM team_member_events WHERE team_member_id = ? AND event_type = 'end_probation' AND effective_date IS NOT NULL AND effective_date <> ''");
+        $epq->execute([$m['id']]); $ep = $epq->fetchColumn();
+        if ($ep && substr($ep, 0, 10) < $probationEndDate) $probationEndDate = substr($ep, 0, 10);
     }
 
     $baseSalary = proratedMonthlySalary($fullSalary, $events, $year, $month, $startDay, $endDay, $daysInMonth, $probationEndDate, $probationSalary, $ext);
@@ -196,19 +201,20 @@ foreach ($members as $m) {
     // accruing it in the first place, see attendance-import.php, but this
     // is the payroll-side backstop).
     $isFreelance = ($m['employment_type'] ?? '') === 'freelance' || !empty($m['attendance_policy_exempt']);
-    $used = $isFreelance ? 0 : floatval($m['vacation_days_used'] ?? 0);
-    $total = floatval($m['vacation_days_total'] ?? 30);
-    $overage = $isFreelance ? 0 : max(0, $used - $total);
+    require_once __DIR__ . '/attendance-rules-lib.php';
+    $overage = $isFreelance ? 0 : ar_vac_over($pdo, $m, $lastMonth . '-01');   // vacation runs by calendar year: December uses the closed year
     // Owners/admins are not on the vacation-deduction policy.
     if (strtolower((string)($m['role'] ?? '')) === 'admin') $overage = 0;
     // Only charge overage not already charged in earlier (approved/pending) payroll rows —
     // vacation_days_used is a running total, so without this the same days repeat every month.
     if ($overage > 0) {
-        $prev = $pdo->prepare("SELECT COALESCE(SUM(vacation_overage_days),0) FROM payroll_runs WHERE team_member_id = ? AND status IN ('approved','pending') AND salary_month < ?");
-        $prev->execute([$m['id'], $lastMonth]);
+        $prev = $pdo->prepare("SELECT COALESCE(SUM(vacation_overage_days),0) FROM payroll_runs WHERE team_member_id = ? AND status IN ('approved','pending') AND salary_month < ? AND salary_month >= ?");
+        $prev->execute([$m['id'], $lastMonth, substr($lastMonth, 0, 4) . '-01']);
         $overage = max(0, $overage - floatval($prev->fetchColumn()));
     }
     $deduction = round($overage * ($fullSalary / $dayRate), 2);
+    // Attendance-rule charges that came out of salary this month (credit ran out / probation).
+    if (!$isFreelance) { require_once __DIR__ . '/attendance-rules-lib.php'; $deduction = round($deduction + ar_salary_deductions_for_month($pdo, $m['id'], $lastMonth), 2); }
     $net = max(0, $baseSalary - $deduction);
 
     $insert->execute([$m['id'], $m['name'], $lastMonth, $baseSalary, $overage, $deduction, $net]);

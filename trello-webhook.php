@@ -26,9 +26,9 @@
  * No signature verification here (Trello supports an HMAC header, but it
  * needs the exact raw callback URL registered — order-of-operations makes
  * that awkward to thread through from trello-webhook-register.php right
- * now). The blast radius of a forged call is bounded: at most it can
- * create/move one post, into a stage that's already reachable through the
- * normal pipeline, on a board this integration is already connected to.
+ * now). A forged call can at most create/move/comment on one post of a
+ * connected board. Deleting is different: before a post is removed, Trello
+ * itself is asked whether the card is really gone or archived.
  */
 
 require_once __DIR__ . '/config.php';
@@ -59,11 +59,11 @@ $pdo = new PDO(
 // field, not a real column, so this has to scan active Trello integrations
 // rather than an indexed lookup. Fine at agency scale (a handful of
 // connected boards, not thousands).
-$integs = $pdo->query("SELECT id, client_id, client_name, config FROM integrations WHERE app_key = 'trello' AND status = 'active'")->fetchAll(PDO::FETCH_ASSOC);
+$integs = $pdo->query("SELECT id, client_id, client_name, config, credentials FROM integrations WHERE app_key = 'trello' AND status = 'active'")->fetchAll(PDO::FETCH_ASSOC);
 $integ = null;
 foreach ($integs as $row) {
     $cfg = json_decode($row['config'] ?? '{}', true) ?: [];
-    if (($cfg['board_id'] ?? null) === $boardId) { $integ = ['id' => $row['id'], 'client_id' => $row['client_id'], 'client_name' => $row['client_name'], 'config' => $cfg]; break; }
+    if (($cfg['board_id'] ?? null) === $boardId) { $integ = ['id' => $row['id'], 'client_id' => $row['client_id'], 'client_name' => $row['client_name'], 'config' => $cfg, 'creds' => json_decode($row['credentials'] ?? '{}', true) ?: []]; break; }
 }
 if (!$integ) { echo json_encode(["ok" => true]); exit; }
 
@@ -81,6 +81,12 @@ if ($actionType === 'deleteCard' || $archived) {
     $postStmt->execute([':cid' => $cardId]);
     $post = $postStmt->fetch(PDO::FETCH_ASSOC);
     if ($post) {
+        // Anyone can call this address, so never delete on its word alone.
+        [$tc, $card] = trello_request('GET', '/cards/' . rawurlencode((string)$cardId), (string)($integ['creds']['api_key'] ?? ''), (string)($integ['creds']['token'] ?? ''), ['fields' => 'closed']);
+        if (!($tc === 404 || ($tc === 200 && ($card['closed'] ?? false) === true))) {
+            error_log("[trello-webhook] delete not confirmed by Trello (HTTP $tc) for card $cardId, task kept");
+            echo json_encode(["ok" => true, "skipped" => "not confirmed by Trello"]); exit;
+        }
         $pdo->prepare("DELETE FROM comments WHERE post_id = :pid")->execute([':pid' => $post['id']]);
         $pdo->prepare("DELETE FROM posts WHERE id = :id")->execute([':id' => $post['id']]);
         echo json_encode(["ok" => true, "action" => "deleted", "post_id" => $post['id']]);

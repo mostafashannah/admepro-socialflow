@@ -55,7 +55,8 @@ $overdueLeads = $overdueStmt->fetchAll(PDO::FETCH_ASSOC);
 $activityStmt = $pdo->prepare("SELECT 1 FROM lead_activities WHERE lead_id = :lid AND created_at > :since LIMIT 1");
 
 $amRow = $pdo->prepare("SELECT id, name, email FROM team_members WHERE id = :id AND status = 'active' LIMIT 1");
-$missedCountStmt = $pdo->prepare("SELECT COUNT(*) FROM leads WHERE assigned_to = :email AND rotation_missed = 1 AND created_at >= (NOW() - INTERVAL 30 DAY)");
+// Counted from the reassignment notes: rotation_missed goes back to 0 when the lead moves on, so counting that column never reached the threshold.
+$missedCountStmt = $pdo->prepare("SELECT COUNT(DISTINCT lead_id) FROM lead_activities WHERE author_name = 'Lead Rotation' AND LEFT(content, CHAR_LENGTH(:p)) = :p2 AND created_at >= (NOW() - INTERVAL 30 DAY)");
 $closeRateStmt = $pdo->prepare("SELECT COUNT(*) AS total, SUM(status = 'closed_won') AS won FROM leads WHERE assigned_to = :email");
 
 $reassigned = 0;
@@ -67,8 +68,9 @@ foreach ($overdueLeads as $lead) {
     $pdo->prepare("UPDATE leads SET rotation_missed = 1 WHERE id = :id")->execute([':id' => $lead['id']]);
 
     $currentEmail = $lead['assigned_to'];
-    $missedCountStmt->execute([':email' => $currentEmail]);
-    $isChronicMisser = (int)$missedCountStmt->fetchColumn() >= $missedThreshold;
+    $missPrefix = "Reassigned from {$currentEmail} to ";
+    $missedCountStmt->execute([':p' => $missPrefix, ':p2' => $missPrefix]);
+    $isChronicMisser = (int)$missedCountStmt->fetchColumn() + 1 >= $missedThreshold;   // + this lead
 
     $nextAM = null;
     if ($isChronicMisser) {
@@ -132,7 +134,9 @@ foreach ($overdueLeads as $lead) {
         $newAmStmt->execute([':id' => $nextAM['id']]);
         $newPhone = $newAmStmt->fetchColumn();
         if ($newPhone) {
-            sendWhatsAppReply($newPhone, "New lead assigned to you: \"{$lead['name']}\" ({$lead['phone']}). It's your turn in rotation — take a look when you can.");
+            require_once __DIR__ . '/wa-lib.php';   // outside WhatsApp's 24-hour window it goes as the approved lead template
+            waSendLeadAlert($pdo, $newPhone, "New lead assigned to you: \"{$lead['name']}\" ({$lead['phone']}). It's your turn in rotation — take a look when you can.",
+                ['client' => 'admepro (assigned to you)', 'name' => (string)$lead['name'], 'phone' => (string)$lead['phone'], 'source' => (string)($lead['source'] ?? ''), 'details' => 'Moved to you: no action was taken in ' . $timeoutHours . ' hours.']);
         }
     }
 

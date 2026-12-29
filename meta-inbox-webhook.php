@@ -148,6 +148,16 @@ function fetchPostCaption(string $channel, ?string $accessToken, string $mediaOr
     return $data[$field] ?? null;
 }
 
+/** False when Meta delivers the same message / comment again (it retries on a slow answer): it must not be saved or answered twice. */
+function inboxFirstTime($id): bool {
+    if (!is_string($id) || $id === '') return true;
+    $dir = sys_get_temp_dir() . '/sf-inbox-seen'; if (!is_dir($dir)) @mkdir($dir, 0700, true);
+    if (random_int(1, 200) === 1) foreach (glob($dir . '/*') ?: [] as $f) if (@filemtime($f) < time() - 3 * 86400) @unlink($f);
+    $h = @fopen($dir . '/' . sha1($id), 'x');   // 'x' = create, fails when it is already there
+    if ($h) { fclose($h); return true; }
+    return !is_file($dir . '/' . sha1($id));   // folder not writable: never lose a message
+}
+
 function storeMessage(PDO $pdo, $clientId, $clientName, $channel, $customerId, $customerName, $text, $externalId = null, $attachmentUrl = null) {
     $stmt = $pdo->prepare("INSERT INTO customer_messages (client_id, client_name, channel, customer_id, customer_name, direction, message_text, sent_by, thread_status, external_id, attachment_url) VALUES (:cid, :cname, :ch, :custid, :custname, 'in', :txt, 'customer', 'needs_human', :eid, :att)");
     $stmt->execute([':cid'=>$clientId, ':cname'=>$clientName, ':ch'=>$channel, ':custid'=>$customerId, ':custname'=>$customerName, ':txt'=>$text, ':eid'=>$externalId, ':att'=>$attachmentUrl]);
@@ -213,7 +223,7 @@ try {
             // An image-only DM (no caption text) used to be silently dropped
             // entirely since this only checked $text — now stored (with a
             // placeholder caption) so the image itself isn't lost.
-            if (($text || $imageUrl) && $senderId) {
+            if (($text || $imageUrl) && $senderId && inboxFirstTime($msgData['mid'] ?? null)) {
                 $storedText = $text ?: '[Image]';
                 $senderName = fetchSenderName($channel, $client['access_token'], $senderId);
                 backfillCustomerName($pdo, $client['client_id'], $channel, $senderId, $senderName);
@@ -242,7 +252,7 @@ try {
                 // 'instagram' here mis-tagged real Facebook Messenger events, storing them
                 // under the wrong channel and sending replies with the wrong integration's
                 // credentials (Instagram's token/page_id instead of Facebook's).
-                if (($text || $imageUrl) && $senderId) {
+                if (($text || $imageUrl) && $senderId && inboxFirstTime($msgData['mid'] ?? null)) {
                     $storedText = $text ?: '[Image]';
                     $senderName = fetchSenderName($channel, $client['access_token'], $senderId);
                     backfillCustomerName($pdo, $client['client_id'], $channel, $senderId, $senderName);
@@ -264,7 +274,7 @@ try {
                 $text      = $v['message'] ?? null;
                 // Skip comments authored by the Page itself — otherwise the bot's own
                 // public replies (posted as the Page) would re-trigger another reply.
-                if ($commentId && $fromId && $fromId !== $pageId && $text !== null && $text !== '') {
+                if ($commentId && $fromId && $fromId !== $pageId && $text !== null && $text !== '' && inboxFirstTime($commentId)) {
                     $fromName = $v['from']['name'] ?? null;
                     $postId = $v['post_id'] ?? null;
                     $caption = fetchPostCaption('fb_comment', $client['access_token'], $postId);
@@ -283,7 +293,7 @@ try {
                 $commentId = $v['id'] ?? null;
                 $fromId    = $v['from']['id'] ?? null;
                 $text      = $v['text'] ?? null;
-                if ($commentId && $fromId && $fromId !== $pageId && $text !== null && $text !== '') {
+                if ($commentId && $fromId && $fromId !== $pageId && $text !== null && $text !== '' && inboxFirstTime($commentId)) {
                     $fromName = $v['from']['username'] ?? null;
                     $mediaId = $v['media']['id'] ?? null;
                     $caption = fetchPostCaption('ig_comment', $client['access_token'], $mediaId);

@@ -19,6 +19,7 @@ if($_SERVER['REQUEST_METHOD']!=='POST'){http_response_code(405);echo json_encode
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/auth-lib.php';
 if (!authResolve()) { http_response_code(401); header('Content-Type: application/json'); echo json_encode(['error' => 'Not signed in']); exit; } // needs a login session (or the app key until stage 3)
+if ((authResolve()['session']['user_type'] ?? '') === 'guest') { http_response_code(403); echo json_encode(['error' => 'Not allowed for this link']); exit; } // public link pages never use this paid service
 require_once __DIR__ . '/ai-outage-notify.php';
 $OPENAI_KEY = defined('OPENAI_API_KEY') ? OPENAI_API_KEY : '';
 if(!$OPENAI_KEY){ http_response_code(500); echo json_encode(["error"=>"OPENAI_API_KEY is not configured"]); exit; }

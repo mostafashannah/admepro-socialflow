@@ -14,6 +14,12 @@ function sf_work_hours(PDO $pdo): array {
     return ['office_start' => $m($w['office_start'] ?? '', 10 * 60), 'office_end' => $m($w['office_end'] ?? '', 19 * 60),
             'day_start' => $m($w['day_start'] ?? '', 11 * 60), 'day_end' => $m($w['day_end'] ?? '', 23 * 60)];
 }
+/** Timeline settings (the button on the timeline page). Same keys and defaults as SF_TL_DEFAULT in app.jsx; only what the server jobs need. */
+function sf_timeline_rules(PDO $pdo): array {
+    $c = (array)(sf_ff($pdo)['timeline_rules'] ?? []);
+    $i = fn($k, $d, $lo, $hi) => isset($c[$k]) && is_numeric($c[$k]) ? max($lo, min($hi, (int)$c[$k])) : $d;
+    return ['auto_timer' => ($c['auto_timer'] ?? true) !== false, 'remind_lead' => $i('remind_lead', 60, 5, 1440), 'remind_am' => $i('remind_am', 120, 5, 1440), 'review_days' => $i('review_days', 1, 1, 10)];
+}
 function sf_leads_cfg(PDO $pdo): array {
     $c = (array)(sf_ff($pdo)['leads_cfg'] ?? []);
     $i = fn($k, $d, $lo, $hi) => isset($c[$k]) && is_numeric($c[$k]) ? max($lo, min($hi, (int)$c[$k])) : $d;

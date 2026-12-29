@@ -49,9 +49,11 @@ STORE="$(read_const STORAGE_ROOT)"
 if [ -n "$STORE" ] && [ -d "$STORE" ]; then
   mkdir -p "$DEST/files"; chmod 700 "$DEST/files"
   if command -v rsync >/dev/null; then
-    rsync -a "$STORE/" "$DEST/files/"
+    # -H: identical files share one copy on disk (see storage.php), keep it that way in the mirror.
+    # .dedup is only the index of those shared files; without this line each one was backed up twice.
+    rsync -aH --exclude='/.dedup' --exclude='*.part????????' "$STORE/" "$DEST/files/"
   else
-    cp -a -u "$STORE/." "$DEST/files/"
+    cp -a -u "$STORE/." "$DEST/files/"; rm -rf "$DEST/files/.dedup"
   fi
 fi
 

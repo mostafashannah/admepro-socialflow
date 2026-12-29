@@ -34,13 +34,16 @@ if ($all) {
         $out['admepro_website_leads_30d'] = (int)$q->fetchColumn();
     } catch (Throwable $e) { $out['admepro_error'] = $e->getMessage(); }
 }
+// Timer times are saved in UTC, as "2026-12-21T09:00:00.000Z" (app) or "2026-12-21 09:00:00" (auto-timer). Read both as UTC and show Cairo time.
+$tsUtc = function ($v) { $v = trim((string)$v); if ($v === '') return 0; return (int)strtotime(rtrim(str_replace('T', ' ', $v), 'Z') . ' UTC'); };
+$cairo = function ($v, $f) use ($tsUtc) { $t = $tsUtc($v); return $t ? (new DateTime('@' . $t))->setTimezone(new DateTimeZone('Africa/Cairo'))->format($f) : ''; };
 $hours = [];
 $add = function ($email, $name, $period, $h) use (&$hours) { $k = strtolower((string)$email); if ($k === '') return; $hours[$k] = $hours[$k] ?? ['name' => $name ?: $k, 'today' => 0, 'week' => 0]; if ($name) $hours[$k]['name'] = $name; $hours[$k][$period] += $h; };
 try {
     $q = $pdo->query("SELECT user_email, user_name, date, total_seconds, status, started_at FROM time_entries WHERE date >= DATE_FORMAT(CURDATE() - INTERVAL 6 DAY, '%Y-%m-%d')");
     foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
         $sec = (float)$r['total_seconds'];
-        if ($r['status'] === 'active' && $r['started_at']) { $st = strtotime($r['started_at']); if ($st) $sec += max(0, time() - $st); }
+        if ($r['status'] === 'active' && $r['started_at']) { $st = $tsUtc($r['started_at']); if ($st) $sec += max(0, time() - $st); }
         $h = $sec / 3600; $add($r['user_email'], $r['user_name'], 'week', $h); if ($r['date'] === date('Y-m-d')) $add($r['user_email'], $r['user_name'], 'today', $h);
     }
 } catch (Throwable $e) {}
@@ -55,14 +58,14 @@ try {
     $ent = [];
     foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
         if (!$all && strtolower((string)$r['user_email']) !== $me) continue;
-        $sec = (float)$r['total_seconds']; if ($r['status'] === 'active' && $r['started_at']) { $t = strtotime($r['started_at']); if ($t) $sec += max(0, time() - $t); }
-        $ent[] = ['who' => $r['user_name'] ?: $r['user_email'], 'task' => $r['post_title'], 'date' => $r['date'], 'started' => $r['started_at'] ? substr($r['started_at'], 11, 5) : '', 'paused' => $r['paused_at'] ? substr($r['paused_at'], 11, 5) : '', 'status' => $r['status'], 'minutes' => round($sec / 60)];
+        $sec = (float)$r['total_seconds']; if ($r['status'] === 'active' && $r['started_at']) { $t = $tsUtc($r['started_at']); if ($t) $sec += max(0, time() - $t); }
+        $ent[] = ['who' => $r['user_name'] ?: $r['user_email'], 'task' => $r['post_title'], 'date' => $r['date'], 'started' => $cairo($r['started_at'], 'H:i'), 'paused' => $cairo($r['paused_at'], 'H:i'), 'status' => $r['status'], 'minutes' => round($sec / 60)];
     }
     $out['timer_entries'] = array_slice($ent, 0, 400);
     // Exact sessions (start → pause) once the timer_sessions log exists.
     try {
         $ss = $pdo->query("SELECT user_email, user_name, post_title, entry_date, started_at, ended_at, seconds FROM timer_sessions WHERE recorded_at >= NOW() - INTERVAL 7 DAY ORDER BY started_at")->fetchAll(PDO::FETCH_ASSOC);
-        $out['timer_sessions'] = array_values(array_slice(array_filter(array_map(fn($x) => ['who' => $x['user_name'] ?: $x['user_email'], 'email' => strtolower((string)$x['user_email']), 'task' => $x['post_title'], 'day' => $x['entry_date'], 'from' => $x['started_at'], 'to' => $x['ended_at'], 'minutes' => round($x['seconds'] / 60)], $ss), fn($x) => $all || $x['email'] === $me), 0, 500));
+        $out['timer_sessions'] = array_values(array_slice(array_filter(array_map(fn($x) => ['who' => $x['user_name'] ?: $x['user_email'], 'email' => strtolower((string)$x['user_email']), 'task' => $x['post_title'], 'day' => $x['entry_date'], 'from' => $cairo($x['started_at'], 'Y-m-d H:i'), 'to' => $cairo($x['ended_at'], 'Y-m-d H:i'), 'minutes' => round($x['seconds'] / 60)], $ss), fn($x) => $all || $x['email'] === $me), 0, 500));
     } catch (Throwable $e) { $out['timer_sessions_missing'] = true; }
 } catch (Throwable $e) { $out['timer_entries_error'] = $e->getMessage(); }
 foreach ($hours as $k => $v) { if (!$all && $k !== $me) continue; $out['hours'][] = ['name' => $v['name'], 'hours_today' => round($v['today'], 1), 'hours_last_7_days' => round($v['week'], 1)]; }

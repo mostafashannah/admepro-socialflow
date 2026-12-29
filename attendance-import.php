@@ -26,6 +26,7 @@
 // ================================================================
 require_once 'config.php';
 require_once __DIR__ . '/auth-lib.php';
+require_once __DIR__ . '/attendance-rules-lib.php';
 header("Content-Type: application/json");
 header("Access-Control-Allow-Origin: *");
 header("Access-Control-Allow-Methods: POST, OPTIONS");
@@ -47,6 +48,7 @@ if (!authTeamOk(false)) {
     echo json_encode(['error' => 'Invalid or missing API key']);
     exit;
 }
+sfRequireTeamPerm('hr.upload_attendance'); // same people who see the Attendance tab
 
 $pdo = new PDO(
     'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4',
@@ -371,6 +373,12 @@ function memberIsFreelance(PDO $pdo, string $teamMemberId): bool {
     return isset($cache[$teamMemberId]);
 }
 
+function fixedByAppeal(PDO $pdo, string $recordId): bool {
+    static $ids = null;
+    if ($ids === null) { try { $ids = array_flip($pdo->query("SELECT record_id FROM sf_attendance_appeals WHERE status = 'approved'")->fetchAll(PDO::FETCH_COLUMN)); } catch (Throwable $e) { $ids = []; } }
+    return isset($ids[$recordId]);
+}
+
 function upsertAttendanceRow(PDO $pdo, $upsert, ?string $teamMemberId, string $name, string $ymd, string $status, ?string $cin, ?string $cout, ?string $note) {
     if ($teamMemberId) {
         if (memberIsFreelance($pdo, $teamMemberId)) return;
@@ -383,6 +391,7 @@ function upsertAttendanceRow(PDO $pdo, $upsert, ?string $teamMemberId, string $n
         $existing = $pdo->prepare("SELECT id FROM attendance_records WHERE team_member_id = :tid AND work_date = :wdate LIMIT 1");
         $existing->execute([':tid' => $teamMemberId, ':wdate' => $ymd]);
         if ($existingId = $existing->fetchColumn()) {
+            if (fixedByAppeal($pdo, (string)$existingId)) return;   // the admin approved a correction: a new sheet must not undo it
             $pdo->prepare("UPDATE attendance_records SET member_name = :name, status = :status, check_in = :cin, check_out = :cout, note = :note WHERE id = :id")
                 ->execute([':name' => $name, ':status' => $status, ':cin' => $cin, ':cout' => $cout, ':note' => $note, ':id' => $existingId]);
             return;
@@ -392,6 +401,7 @@ function upsertAttendanceRow(PDO $pdo, $upsert, ?string $teamMemberId, string $n
 }
 
 $imported = 0; $unmatched = []; $skipped = 0; $daysOffSkipped = 0;
+$fileMin = null; $fileMax = null;   // first / last day that is really in this file
 
 // ── Format detection ──
 $isRawDeviceFormat = isset($colIdx['name']) && isset($colIdx['date']) && !isset($colIdx['status'])
@@ -417,6 +427,8 @@ if ($isRawDeviceFormat) {
         $ts = is_numeric($dateRaw) ? \PhpOffice\PhpSpreadsheet\Shared\Date::excelToTimestamp((float)$dateRaw) : strtotime($dateRaw);
         if (!$ts) { $skipped++; continue; }
         $ymd = date('Y-m-d', $ts);
+        if ($fileMin === null || $ymd < $fileMin) $fileMin = $ymd;
+        if ($fileMax === null || $ymd > $fileMax) $fileMax = $ymd;
         if (!isset($byEmployee[$name])) $byEmployee[$name] = ['dates' => [], 'min' => $ymd, 'max' => $ymd, 'empNo' => $empNoCol !== null ? trim((string)($row[$empNoCol] ?? '')) : ''];
         $byEmployee[$name]['dates'][$ymd] = [
             $cinCol !== null ? trim((string)($row[$cinCol] ?? '')) : null,
@@ -474,6 +486,8 @@ if ($isRawDeviceFormat) {
             ? \PhpOffice\PhpSpreadsheet\Shared\Date::excelToTimestamp((float)$dateRaw) : strtotime($dateRaw);
         if (!$ts) { $skipped++; continue; }
         $workDate = date('Y-m-d', $ts);
+        if ($fileMin === null || $workDate < $fileMin) $fileMin = $workDate;
+        if ($fileMax === null || $workDate > $fileMax) $fileMax = $workDate;
 
         // A weekend/holiday should never count as a day off, even if the
         // sheet explicitly marked it 'absent' by mistake — skip the row
@@ -520,13 +534,15 @@ function logLeaveCreditEvent($pdo, $teamMemberId, $creditType, $amount, $reason,
 // deduction, ever gets created for that date. The UI's own gap display
 // independently fills these in for VIEWING, but that's client-side only
 // and was never persisted or deducted. This pass closes that: for every
-// active member, walk the full company-wide imported date range and
+// active member, walk the date range of the uploaded file and
 // record a real 'absent' row for anything still missing — unless it's
 // not actually a working day for them, or an approved leave/WFH request
 // already covers it — so every upload keeps the whole team's record
 // complete, not just whoever's rows happened to be in this specific file.
 try {
-    $rangeRow = $pdo->query("SELECT MIN(work_date) AS mn, MAX(work_date) AS mx FROM attendance_records")->fetch(PDO::FETCH_ASSOC);
+    // Only the days covered by THIS file. The whole table also holds the daily SocialFlow check-ins, so last month's sheet used to
+    // mark everyone who is not on SocialFlow check-in as absent for this month too (2 vacation days each).
+    $rangeRow = ['mn' => $fileMin, 'mx' => $fileMax !== null ? min($fileMax, date('Y-m-d')) : null];
     if ($rangeRow && $rangeRow['mn'] && $rangeRow['mx']) {
         // Freelance is exempt from the device/time-machine entirely — no
         // absent/late tracking and no vacation/leave deductions apply to
@@ -582,7 +598,8 @@ try {
     // 2 times you're late in a month" exactly draining the 4-hr/month
     // Personal Leave pool) — lateEnabled only exists to let an admin turn
     // this OFF entirely, not to opt into it.
-    if (($rules['lateEnabled'] ?? true)) {
+    // Late arrivals are charged at SocialFlow check-in (attendance-rules-lib.php); the import no longer charges them.
+    if (false && ($rules['lateEnabled'] ?? true)) {
         $threshold = $rules['lateThresholdTime'] ?? '09:15';
         $triggerCount = max(1, intval($rules['lateTriggerCount'] ?? 1));
         $deductHours = floatval($rules['lateDeductHours'] ?? 2);
@@ -612,60 +629,39 @@ try {
              ORDER BY team_member_id, work_date"
         );
         $lateStmt->execute([':thresh' => $threshold]);
-        // Bucketed by (member, calendar month the lateness ACTUALLY
-        // happened in) — not by whichever month this import/reconciliation
-        // pass happens to run in. Personal Leave hours are a non-shiftable
-        // monthly pool (see monthly-leave-reset-cron.php): a late check-in
-        // from a month that's already ended and reset has no live pool of
-        // its own left to draw from, so charging it against a LATER
-        // month's fresh allowance was wrong — a genuinely unrelated month
-        // getting drained by attendance data that only just got processed.
-        // Only the current calendar month draws from the live Personal
-        // Leave pool; a past month's late arrivals go straight to vacation
-        // days, same as what happens once a month's own pool runs out.
+        // Tiered late policy (per late check-in, in date order):
+        //   after the start time up to +1h  → 1 h of Personal Leave if available, otherwise 2 h of vacation
+        //   later than that (and beyond)    → 2 h of Personal Leave if available, otherwise 4 h of vacation
+        // Personal Leave is the live pool of the CURRENT month only; a late arrival from an earlier month
+        // (already reset) goes straight to vacation.
         $currentMonthKey = date('Y-m');
-        $byMemberMonth = [];
-        foreach ($lateStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        [$th, $tm] = array_map('intval', explode(':', substr($threshold, 0, 5)) + [0, 0]);
+        $tier2From = sprintf('%02d:%02d', $th + 1, $tm);   // e.g. 11:00 start → 12:00
+        $rowsAll = $lateStmt->fetchAll(PDO::FETCH_ASSOC);
+        $ci = $pdo->prepare("SELECT check_in FROM attendance_records WHERE id = ?");
+        $mark = $pdo->prepare("UPDATE attendance_records SET late_deducted = 1 WHERE id = ?");
+        $mRow = $pdo->prepare("SELECT personal_leave_hours_total, personal_leave_hours_used FROM team_members WHERE id = ?");
+        foreach ($rowsAll as $row) {
+            $ci->execute([$row['id']]); $checkIn = substr((string)$ci->fetchColumn(), 0, 5);
+            $tier2 = $checkIn > $tier2From;
+            $plNeed = $tier2 ? 2 : 1; $vacHours = $tier2 ? 4 : 2;
             $monthKey = substr((string)$row['work_date'], 0, 7);
-            $byMemberMonth[$row['team_member_id']][$monthKey][] = $row['id'];
-        }
-        foreach ($byMemberMonth as $tid => $byMonth) {
-            foreach ($byMonth as $monthKey => $ids) {
-                $groups = intdiv(count($ids), $triggerCount);
-                if ($groups <= 0) continue;
-                $toMark = array_slice($ids, 0, $groups * $triggerCount);
-                $placeholders = implode(',', array_fill(0, count($toMark), '?'));
-                $pdo->prepare("UPDATE attendance_records SET late_deducted = 1 WHERE id IN ($placeholders)")->execute($toMark);
-
-                $totalHours = $groups * $deductHours;
-                $isCurrentMonth = $monthKey === $currentMonthKey;
-                $fromPersonalLeave = 0;
-                $remainingHours = $totalHours;
-                if ($isCurrentMonth) {
-                    // Comes out of THIS month's live Personal Leave hours
-                    // FIRST — only the remainder, once that pool is
-                    // exhausted, spills over into an actual vacation day.
-                    $memberRow = $pdo->prepare("SELECT personal_leave_hours_total, personal_leave_hours_used FROM team_members WHERE id = ?");
-                    $memberRow->execute([$tid]);
-                    $m = $memberRow->fetch(PDO::FETCH_ASSOC) ?: [];
-                    $plTotal = floatval($m['personal_leave_hours_total'] ?? 4);
-                    $plUsed = floatval($m['personal_leave_hours_used'] ?? 0);
-                    $plAvailable = max(0, $plTotal - $plUsed);
-                    $fromPersonalLeave = min($plAvailable, $totalHours);
-                    $remainingHours = $totalHours - $fromPersonalLeave;
-                }
-
-                if ($fromPersonalLeave > 0) {
-                    $pdo->prepare("UPDATE team_members SET personal_leave_hours_used = COALESCE(personal_leave_hours_used,0) + ? WHERE id = ?")->execute([$fromPersonalLeave, $tid]);
-                    logLeaveCreditEvent($pdo, $tid, 'personal_leave_hours', $fromPersonalLeave, 'late_arrival', $monthKey.'-01');
-                }
-                if ($remainingHours > 0) {
-                    $deductDays = $remainingHours / 8;
-                    $pdo->prepare("UPDATE team_members SET vacation_days_used = COALESCE(vacation_days_used,0) + ? WHERE id = ?")->execute([$deductDays, $tid]);
-                    logLeaveCreditEvent($pdo, $tid, 'vacation_days', $deductDays, $isCurrentMonth ? 'late_arrival_spillover' : 'late_arrival_past_month', $monthKey.'-01');
-                }
-                $rulesDeducted['late'] += $groups;
+            $tid = $row['team_member_id'];
+            $mark->execute([$row['id']]);
+            $plAvailable = 0;
+            if ($monthKey === $currentMonthKey) {
+                $mRow->execute([$tid]); $m = $mRow->fetch(PDO::FETCH_ASSOC) ?: [];
+                $plAvailable = max(0, floatval($m['personal_leave_hours_total'] ?? 4) - floatval($m['personal_leave_hours_used'] ?? 0));
             }
+            if ($plAvailable >= $plNeed) {
+                $pdo->prepare("UPDATE team_members SET personal_leave_hours_used = COALESCE(personal_leave_hours_used,0) + ? WHERE id = ?")->execute([$plNeed, $tid]);
+                logLeaveCreditEvent($pdo, $tid, 'personal_leave_hours', $plNeed, 'late_arrival', $row['work_date']);
+            } else {
+                $deductDays = $vacHours / 8;
+                $pdo->prepare("UPDATE team_members SET vacation_days_used = COALESCE(vacation_days_used,0) + ? WHERE id = ?")->execute([$deductDays, $tid]);
+                logLeaveCreditEvent($pdo, $tid, 'vacation_days', $deductDays, $monthKey === $currentMonthKey ? 'late_arrival_spillover' : 'late_arrival_past_month', $row['work_date']);
+            }
+            $rulesDeducted['late'] += 1;
         }
     }
 
@@ -694,7 +690,7 @@ try {
             $checkStmt->execute([$row['team_member_id'], $row['work_date'], $row['work_date']]);
             $covered = $checkStmt->fetchColumn() > 0;
             if (!$covered) {
-                $pdo->prepare("UPDATE team_members SET vacation_days_used = COALESCE(vacation_days_used,0) + ? WHERE id = ?")->execute([$deductDays, $row['team_member_id']]);
+                ar_vac_add($pdo, (string)$row['team_member_id'], $deductDays, substr((string)$row['work_date'], 0, 10));   // December's sheet uploaded in January counts in the old year
                 logLeaveCreditEvent($pdo, $row['team_member_id'], 'vacation_days', $deductDays, 'unapproved_absence', $row['work_date']);
                 $rulesDeducted['absent']++;
             }

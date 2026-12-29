@@ -29,6 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 // Accepts a real login session (X-SF-Session, see auth.php) or — for now —
 // the legacy shared key. $AUTH says which; stage 1 grants both the same access.
 require_once __DIR__ . '/auth-lib.php';
+require_once __DIR__ . '/inline-photo-lib.php';
 $AUTH = authResolve();
 // Not signed in: only the look of the app (colours/logo/name) may be read, with anything secret removed.
 $ANON = !$AUTH && $_SERVER['REQUEST_METHOD'] === 'GET' && in_array($_GET['table'] ?? '', ['app_settings', 'branding_assets'], true);
@@ -63,7 +64,7 @@ $ALLOWED_TABLES = [
     'job_openings','job_applications','deleted_email_applications','job_application_activity',
     'outstanding_liabilities','outstanding_payments','team_member_events',
     'pro_chat_sessions','contact_report_activity','mai_report_sessions',
-    'leave_credit_events','payroll_runs','client_approval_links','daily_report_settings','mai_report_settings','recurring_tasks','task_logs',
+    'leave_credit_events','payroll_runs','client_approval_links','daily_report_settings','mai_report_settings','recurring_tasks','task_logs','prayer_logs',
 ];
 
 $table = $_GET['table'] ?? '';
@@ -226,20 +227,41 @@ try {
 
         if ($CLIENT) {
             $cw = rpClientWhere($pdo, $CLIENT, $table, $bindings);
-            if ($cw === null) { echo json_encode([]); exit; }   // nothing in this table belongs to a client
+            if ($cw === null || $table === 'client_memory') { echo json_encode([]); exit; }   // nothing in this table belongs to a client; client memory is the team's internal notes
             $where = $where ? ($where . " AND ($cw)") : "WHERE $cw";
         }
         if ($TEAM && !rpTeamTableAllowed($pdo, $TEAM, $table) && $table !== 'payroll_runs') { echo json_encode([]); exit; }
         $sql = "SELECT * FROM " . ident($table) . " $where $order LIMIT $limit";
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute($bindings);
-        $rawRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if ($table === 'pro_chat_sessions' && $order !== '') {
+            // Long chats are too big for MySQL to sort ("Out of sort memory"): sort only the ids, then read those chats and keep that order.
+            $stmt = $pdo->prepare("SELECT id FROM " . ident($table) . " $where $order LIMIT $limit");
+            $stmt->execute($bindings);
+            $ids = $stmt->fetchAll(PDO::FETCH_COLUMN); $rawRows = [];
+            if ($ids) {
+                $stmt = $pdo->prepare("SELECT * FROM " . ident($table) . " WHERE id IN (" . implode(',', array_fill(0, count($ids), '?')) . ")");
+                $stmt->execute($ids);
+                $at = array_flip($ids);
+                $rawRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                usort($rawRows, fn($a, $b) => $at[$a['id']] <=> $at[$b['id']]);
+            }
+        } else {
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($bindings);
+            $rawRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        }
         if ($GUEST) $rawRows = guestFilterRows($pdo, $GUEST, $table, $rawRows, $_GET);
         if ($ANON) $rawRows = array_map('guestSafeSettingsRow', $rawRows);
         if ($TEAM) $rawRows = rpTeamFilterRows($pdo, $TEAM, $table, $rawRows);
         if ($CLIENT) $rawRows = rpClientFilterRows($rawRows, $table);
         $rows = array_map(fn($r) => castRow($r, $table), $rawRows);
-        echo json_encode($rows);
+        $json = json_encode($rows);
+        // The app reloads every minute: when nothing changed since the copy it already has, answer "same" instead of sending it all again.
+        // The copy is compared AFTER the role checks above, so it only ever matches what this person is allowed to see now.
+        if ($json !== false) {
+            $hash = md5($json); header('X-SF-Hash: ' . $hash);
+            if (hash_equals($hash, (string)($_SERVER['HTTP_X_SF_HAVE'] ?? ''))) { echo '{"same":true}'; exit; }
+        }
+        echo $json;
         exit;
     }
 
@@ -256,6 +278,7 @@ try {
             if ($TEAM) $record = rpTeamCheckWrite($pdo, $TEAM, $table, 'POST', null, $record);
             if ($CLIENT) $record = rpClientCheckWrite($pdo, $CLIENT, $table, 'POST', null, $record);
             if (!$record) continue;
+            $record = sfPhotoField($table, $record);
             if (empty($record['id'])) $record['id'] = generateUuid();
             $cols = array_keys($record);
             $colSql = implode(',', array_map('ident', $cols));
@@ -332,6 +355,17 @@ try {
             } catch (Throwable $e) {}
         }
         if (!$body) { echo json_encode([]); exit; }
+        // Who postpones a task (points: only that person loses points). Not a send-back, hold or resume: those change the stage or end a leader review.
+        $moved = null;
+        if ($table === 'posts' && $TEAM && !empty($body['due_date'])) {
+            try {
+                $q = $pdo->prepare("SELECT title, client_name, stage, due_date, is_routine, is_plan_parent, leader_review_status FROM posts WHERE id = ?"); $q->execute([$id]); $o = $q->fetch(PDO::FETCH_ASSOC) ?: [];
+                $new = substr((string)$body['due_date'], 0, 10); $was = substr((string)($o['due_date'] ?? ''), 0, 10); $today = (new DateTime('now', new DateTimeZone('Africa/Cairo')))->format('Y-m-d');
+                $endsReview = ($o['leader_review_status'] ?? '') === 'pending' && array_key_exists('leader_review_status', $body) && $body['leader_review_status'] !== 'pending';
+                if ($was !== '' && $new > $was && $new > $today && empty($o['is_routine']) && empty($o['is_plan_parent']) && ($body['stage'] ?? $o['stage']) === $o['stage'] && !$endsReview) $moved = $o;
+            } catch (Throwable $e) {}
+        }
+        $body = sfPhotoField($table, $body);
         $sets = [];
         $bind = [':id' => $id];
         foreach ($body as $k => $v) {
@@ -341,6 +375,8 @@ try {
         $sql = "UPDATE " . ident($table) . " SET " . implode(',', $sets) . " WHERE id = :id";
         $stmt = $pdo->prepare($sql);
         $stmt->execute($bind);
+        if ($moved) { try { $pdo->prepare("INSERT INTO work_feedback (created_at, kind, post_id, post_title, client_name, stage, by_email, by_role) VALUES (?, 'move', ?, ?, ?, ?, ?, ?)")
+            ->execute([gmdate('Y-m-d H:i:s'), $id, $moved['title'], $moved['client_name'], (string)$moved['stage'], (string)$TEAM['email'], (string)$TEAM['role']]); } catch (Throwable $e) {} }
         // A new password signs that person out of every device (the admin who reset it stays signed in).
         if (!empty($body['password_hash']) && in_array($table, ['team_members', 'client_users'], true)) {
             [$myTok] = authCredentials();

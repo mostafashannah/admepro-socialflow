@@ -27,6 +27,12 @@ ini_set('memory_limit', '512M');
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/auth-lib.php';
 if (!authResolve()) { http_response_code(401); header('Content-Type: application/json'); echo json_encode(['error' => 'Not signed in']); exit; } // needs a login session (or the app key until stage 3)
+// Candidates' emails: the recruitment team only (same permission as the Recruitment page), never a client login or a public careers-page pass.
+$__a = authResolve();
+if ($__a['kind'] === 'session') {
+    require_once __DIR__ . '/role-policy.php';
+    if (($__a['session']['user_type'] ?? '') !== 'team' || !rpHas(authPdo(), $__a['session'], 'hr.manage_recruitment')) { http_response_code(403); echo json_encode(['error' => "You don't have permission to see the recruitment mailbox"]); exit; }
+}
 $autoload = __DIR__ . '/vendor/autoload.php';
 if (file_exists($autoload)) require_once $autoload;
 

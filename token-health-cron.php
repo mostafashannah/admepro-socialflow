@@ -1,7 +1,7 @@
 <?php
 if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVER['SCRIPT_FILENAME']) === __FILE__) { http_response_code(404); exit; } // server-only script
 // ================================================================
-// Daily check of every connected Facebook / Instagram account's access token.
+// Daily check of every connected Facebook / Instagram / LinkedIn / TikTok account's access token.
 //   - Instagram Login tokens (60 days): refreshed automatically once they are >24h old,
 //     so they never expire while the account keeps being used.
 //   - Facebook Page tokens: checked with Meta's debug_token (valid? expires when?).
@@ -29,7 +29,7 @@ function th_get($url) {
     return json_decode((string)$r, true) ?: [];
 }
 
-$rows = $pdo->query("SELECT id, app_key, client_id, client_name, credentials FROM integrations WHERE status = 'active' AND app_key IN ('facebook','instagram')")->fetchAll(PDO::FETCH_ASSOC);
+$rows = $pdo->query("SELECT id, app_key, client_id, client_name, credentials FROM integrations WHERE status = 'active' AND app_key IN ('facebook','instagram','linkedin','tiktok')")->fetchAll(PDO::FETCH_ASSOC);
 $report = []; $problems = [];
 $save = $haveTable ? $pdo->prepare("INSERT INTO token_health (integration_id, checked_at, state, expires_at, note) VALUES (?, NOW(), ?, ?, ?)
   ON DUPLICATE KEY UPDATE checked_at = NOW(), state = VALUES(state), expires_at = VALUES(expires_at), note = VALUES(note)") : null;
@@ -38,6 +38,7 @@ foreach ($rows as $r) {
     $creds = json_decode($r['credentials'] ?? '{}', true) ?: [];
     $tok = trim((string)($creds['access_token'] ?? ''));
     $label = ($r['client_name'] ?: 'unnamed') . ' ' . ucfirst($r['app_key']);
+    if ($tok === 'zernio') continue;   // connected through Zernio: no token of its own
     if ($tok === '') { $state = 'no_token'; $exp = null; $note = 'No access token saved'; }
     elseif ($r['app_key'] === 'instagram') {
         // Refresh (works on a still-valid token that is at least 24h old); a failure means expired/revoked.
@@ -56,6 +57,19 @@ foreach ($rows as $r) {
             if (!empty($probe['id'])) { $state = 'ok'; $exp = null; $note = 'Valid (refresh not due yet)'; }
             else { $state = 'dead'; $exp = null; $note = mb_substr($msg, 0, 200); }
         }
+    } elseif ($r['app_key'] === 'linkedin') {
+        // LinkedIn tokens end after about 60 days and cannot be renewed automatically.
+        $ch = curl_init('https://api.linkedin.com/v2/userinfo'); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $tok]]);
+        curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+        $exp = !empty($creds['expires_at']) ? (string)$creds['expires_at'] : null; $e = $exp ? strtotime($exp) : 0;
+        if ($code === 401 || ($e && $e < time())) { $state = 'dead'; $note = 'LinkedIn connection expired'; }
+        elseif ($e && $e < time() + 7 * 86400) { $state = 'expiring'; $note = 'Expires ' . date('j M', $e); }
+        elseif ($code === 0 || $code >= 500) { $state = 'unknown'; $note = 'no answer from LinkedIn'; }
+        else { $state = 'ok'; $note = $e ? 'Expires ' . date('j M', $e) : 'Valid (end date unknown until the next reconnect)'; }
+    } elseif ($r['app_key'] === 'tiktok') {
+        // tiktok-refresh-cron.php renews these every day; an old end date means the renewal stopped working.
+        $exp = !empty($creds['expires_at']) ? (string)$creds['expires_at'] : null; $e = $exp ? strtotime($exp) : 0;
+        if ($e && $e < time() - 3600) { $state = 'dead'; $note = 'TikTok connection could not be renewed'; } else { $state = 'ok'; $note = 'Renewed automatically'; }
     } else {
         $appTok = META_APP_ID . '|' . META_APP_SECRET;
         $res = th_get('https://graph.facebook.com/debug_token?' . http_build_query(['input_token' => $tok, 'access_token' => $appTok]));

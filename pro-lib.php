@@ -543,7 +543,7 @@ function runTeamWorkingHours(PDO $pdo, array $input): array {
     $amRoles = ['account_manager', 'account_director', 'account_executive'];
     $out = [];
     foreach ($members as $m) {
-        $days = array_filter($secs[$m['email']] ?? [], fn($v) => $v >= 60);
+        $days = array_filter($secs[$m['email']] ?? [], fn($v, $d) => $v >= 1800 && $d < gmdate('Y-m-d'), ARRAY_FILTER_USE_BOTH);   // same rule as the app: finished days with at least 30 minutes
         $total = array_sum($days) / 3600; $n = count($days);
         $row = ['name' => $m['name'], 'role' => $m['role'], 'tracked_days' => $n, 'total_hours' => round($total, 1), 'avg_hours_per_tracked_day' => $n ? round($total / $n, 1) : null,
                 'days_under_7h' => count(array_filter($days, fn($v) => $v < 7 * 3600)), 'judged_by_hours' => !in_array($m['role'], $amRoles, true)];
@@ -554,7 +554,7 @@ function runTeamWorkingHours(PDO $pdo, array $input): array {
     $judged = array_values(array_filter($out, fn($r) => $r['judged_by_hours'] && $r['tracked_days']));
     return ['ok' => true, 'period' => $label, 'from' => $from, 'to' => $to, 'workdays_in_period' => $workdays, 'target_hours_per_day' => 7, 'team' => $out,
             'team_avg_hours_per_tracked_day' => $judged ? round(array_sum(array_column($judged, 'avg_hours_per_tracked_day')) / count($judged), 1) : null,
-            'note' => 'Hours come from the app\'s task timers. A day with no timer at all is not counted as worked (it may be leave, a day off, or the timer was not used).'];
+            'note' => 'Hours come from the app\'s task timers. Today and days with less than 30 minutes of timer are not counted (the day is not over, leave, a day off, or the timer was not used).'];
 }
 
 // Finance tools — admin/accountant only. Reads/writes the same `expenses`
@@ -1407,16 +1407,17 @@ function runHrTool(PDO $pdo, string $name, array $input, ?string $senderId, ?str
     if (!$senderId) return ['error' => 'Could not identify your team member record — ask your admin to add your WhatsApp number to your profile.'];
 
     if ($name === 'get_my_hr_info') {
-        $stmt = $pdo->prepare("SELECT tm.department, tm.salary, tm.vacation_days_total, tm.vacation_days_used, tm.wfh_days_total, tm.wfh_days_used, mgr.name AS manager_name FROM team_members tm LEFT JOIN team_members mgr ON mgr.id = tm.manager_id WHERE tm.id = :id");
+        $stmt = $pdo->prepare("SELECT tm.id, tm.start_date, tm.created_at, tm.department, tm.salary, tm.vacation_days_total, tm.vacation_days_used, tm.wfh_days_total, tm.wfh_days_used, mgr.name AS manager_name FROM team_members tm LEFT JOIN team_members mgr ON mgr.id = tm.manager_id WHERE tm.id = :id");
         $stmt->execute([':id' => $senderId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$row) return ['error' => 'Profile not found.'];
+        require_once __DIR__ . '/attendance-rules-lib.php'; $vacTotal = ar_vac_total($pdo, $row, date('Y-m-d'));   // this year's share for someone who joined this year
         return [
             'department' => $row['department'],
             'manager' => $row['manager_name'],
             'salary' => $row['salary'],
-            'vacation_days_remaining' => (float)$row['vacation_days_total'] - (float)$row['vacation_days_used'],
-            'vacation_days_total' => (float)$row['vacation_days_total'],
+            'vacation_days_remaining' => round($vacTotal - (float)$row['vacation_days_used'], 2),
+            'vacation_days_total' => $vacTotal,
             'wfh_days_remaining' => (float)$row['wfh_days_total'] - (float)$row['wfh_days_used'],
             'wfh_days_total' => (float)$row['wfh_days_total'],
         ];
@@ -1522,14 +1523,8 @@ function runHrTool(PDO $pdo, string $name, array $input, ?string $senderId, ?str
         if (!$req) return ['error' => 'No pending request with that id is waiting on your approval.'];
 
         $newStatus = $decision === 'approve' ? 'approved' : 'rejected';
-        $upd = $pdo->prepare("UPDATE leave_requests SET status = :s, decision_note = :note, decided_at = NOW() WHERE id = :id");
-        $upd->execute([':s' => $newStatus, ':note' => $input['note'] ?? null, ':id' => $req['id']]);
-
-        if ($newStatus === 'approved') {
-            $col = $req['type'] === 'vacation' ? 'vacation_days_used' : 'wfh_days_used';
-            $pdo->prepare("UPDATE team_members SET {$col} = {$col} + :days WHERE id = :id")
-                ->execute([':days' => $req['days'], ':id' => $req['team_member_id']]);
-        }
+        require_once __DIR__ . '/attendance-rules-lib.php';   // same accounting and records as the website
+        if (!ar_decide_request($pdo, $req, $newStatus === 'approved', $input['note'] ?? null)) return ['error' => 'This request was already decided.'];
 
         $requester = $pdo->prepare("SELECT email, whatsapp_number FROM team_members WHERE id = :id");
         $requester->execute([':id' => $req['team_member_id']]);
@@ -1537,7 +1532,7 @@ function runHrTool(PDO $pdo, string $name, array $input, ?string $senderId, ?str
         $phone = $requesterRow['whatsapp_number'] ?? null;
         if ($phone && waPrefAllows($pdo, $requesterRow['email'] ?? null, 'wa_leave_requests')) {
             $verb = $newStatus === 'approved' ? 'approved ✅' : 'rejected ❌';
-            $label = $req['type'] === 'vacation' ? 'vacation' : 'WFH';
+            $label = $req['type'] === 'vacation' ? 'vacation' : ($req['type'] === 'personal_leave' ? 'personal leave' : 'WFH');
             $noteLine = !empty($input['note']) ? "\nNote from {$senderName}: {$input['note']}" : '';
             sendWhatsAppReply($phone, "Your {$label} request for {$req['start_date']} has been {$verb} by {$senderName}.{$noteLine}");
         }
@@ -1955,6 +1950,7 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
         }
         $title = trim((string)($input['title'] ?? ''));
         if ($title === '') return ['error' => 'A task title is required.'];
+        if (trim((string)($input['description'] ?? '')) === '') return ['error' => 'A brief is required. Ask what needs to be done and pass the answer as description. Do not make one up.'];
         // Assignee: match an active team member by (partial) name or exact email.
         $who = trim((string)($input['assigned_to'] ?? ''));
         $assignee = null;
@@ -2021,8 +2017,8 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
             return $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
         if ($isAM) {
-            $stmt = $pdo->prepare("SELECT name, industry, status FROM clients WHERE account_manager_id = :id ORDER BY name ASC LIMIT 100");
-            $stmt->execute([':id' => $senderId]);
+            $stmt = $pdo->prepare("SELECT name, industry, status FROM clients WHERE account_manager_id = :id OR account_manager_id LIKE :idl ORDER BY name ASC LIMIT 100");   // one id, or a JSON list of ids
+            $stmt->execute([':id' => $senderId, ':idl' => '%"' . $senderId . '"%']);
             return $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
         return ['error' => 'You do not have permission to list agency clients. Ask about your own assigned tasks instead.'];
@@ -2069,8 +2065,8 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
             if (!empty($input['assigned_to'])) { $sql .= " AND assigned_to LIKE :a"; $params[':a'] = '%' . $input['assigned_to'] . '%'; }
         } elseif ($isAM) {
             // account_manager_id is a JSON array — use JSON_CONTAINS
-            $sql .= " AND client_id IN (SELECT id FROM clients WHERE JSON_CONTAINS(account_manager_id, JSON_QUOTE(:mid)))";
-            $params[':mid'] = $senderId;
+            $sql .= " AND client_id IN (SELECT id FROM clients WHERE account_manager_id = :mid OR account_manager_id LIKE :midl)";
+            $params[':mid'] = $senderId; $params[':midl'] = '%"' . $senderId . '"%';
         } else {
             // Non-admin: show only tasks assigned to this person (match by email)
             if ($senderEmail) {
@@ -2109,14 +2105,16 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
         $ownedStage = proOwnedStage((string)$member['role']);
 
         $sql = "SELECT id, title, stage, post_type, priority, client_name,
-                       due_date, due_time, scheduled_date, scheduled_time, estimated_minutes, is_routine
+                       due_date, due_time, scheduled_date, scheduled_time, estimated_minutes, is_routine, coworker_since
                 FROM posts
                 WHERE (assigned_to = :e1 OR content_assigned_to = :e2 OR design_assigned_to = :e3
                        OR JSON_CONTAINS(COALESCE(assigned_to_extra, '[]'), JSON_QUOTE(:e4)))
                   AND stage NOT IN ('published', 'approved', 'rejected', 'cancelled', 'scheduled', 'on_hold')
                   AND (leader_review_status IS NULL OR leader_review_status <> 'pending')";
         $params = [':e1' => $email, ':e2' => $email, ':e3' => $email, ':e4' => $email];
-        if ($ownedStage) { $sql .= " AND stage = :st"; $params[':st'] = $ownedStage; }
+        if ($ownedStage) { $sql .= " AND (is_routine = 1 OR stage = :st)"; $params[':st'] = $ownedStage; }
+        // Account managers: only the Brief (and their routines) is on their timeline, same as the app.
+        elseif (in_array($member['role'], ['account_manager', 'account_director', 'account_executive'], true)) $sql .= " AND (is_routine = 1 OR stage = 'planning')";
         $sql .= " AND (due_date = :d OR due_date IS NULL OR due_date = '')";
         $params[':d'] = $date;
         $sql .= " ORDER BY (due_date IS NULL OR due_date = '') ASC, due_time ASC, priority = 'urgent' DESC, priority = 'high' DESC LIMIT 30";
@@ -2131,7 +2129,8 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
         $fmt = fn($m) => sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
         $blocks = [];
         foreach ($tasks as &$t) {
-            $dur = (int)($t['estimated_minutes'] ?? 0) > 0 ? (int)$t['estimated_minutes'] : 60;
+            $fix = (int)((json_decode((string)($t['coworker_since'] ?? ''), true) ?: [])['_fix'] ?? 0); unset($t['coworker_since']);   // length of a sent-back round
+            $dur = $fix > 0 ? $fix : ((int)($t['estimated_minutes'] ?? 0) > 0 ? (int)$t['estimated_minutes'] : 60);
             $t['duration_minutes'] = $dur;
             if (!empty($t['due_time']) && preg_match('/^(\d{1,2}):(\d{2})/', $t['due_time'], $mm)) {
                 $end = min($WE, max($WS + $dur, (int)$mm[1] * 60 + (int)$mm[2]));
@@ -2577,8 +2576,8 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                           if ($isAdmin) {
                               $names = $pdo->query("SELECT name FROM clients ORDER BY name ASC")->fetchAll(PDO::FETCH_COLUMN);
                           } else {
-                              $stmt = $pdo->prepare("SELECT name FROM clients WHERE account_manager_id = :aid ORDER BY name ASC");
-                              $stmt->execute([':aid' => $senderId]);
+                              $stmt = $pdo->prepare("SELECT name FROM clients WHERE account_manager_id = :aid OR account_manager_id LIKE :aidl ORDER BY name ASC");
+                              $stmt->execute([':aid' => $senderId, ':aidl' => '%"' . $senderId . '"%']);
                               $names = $stmt->fetchAll(PDO::FETCH_COLUMN);
                           }
                           return $names ? implode(', ', $names) : '(none loaded)';
@@ -2634,7 +2633,7 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                 $system .= "\n\nPUBLISHING (exact dates, last/next 3 weeks — authoritative):\n" . (implode("\n", $lines) ?: 'none') . "\nIf a platform failed, say which and why. Republish only when asked (tool republish_failed).";
             } catch (Throwable $e) {}
         }
-        if ($isTeam) $system .= "\n\nHOW WORKING HOURS ARE COUNTED (fact, use it): hours come from the TASK TIMER, not attendance. Each task has a timer (time_entries). The server starts a person's timer BY ITSELF when the task's timeline slot begins (slot = due time minus the task's estimated minutes, working hours 11:00–23:00) and pauses it when the slot ends or the task moves on (auto-timer-cron). People can also start/pause it by hand, and log time manually (time_logs). So low hours usually mean: the task has no due time or estimate (then it is NOT auto-timed), the person paused it, or worked outside their slot — not necessarily idle. Attendance (check-in/out) is separate and is not counted as working hours.";
+        if ($isTeam) $system .= "\n\nHOW WORKING HOURS ARE COUNTED (fact, use it): hours come from the TASK TIMER, not attendance. Each task has a timer (time_entries). The server starts a person's timer BY ITSELF when the task's timeline slot begins (slot = due time minus the task's estimated minutes, working hours 11:00–23:00) and pauses it when the slot ends or the task moves on (auto-timer-cron). For people who use SocialFlow check-in, automatic timers start only after they check in that day (as soon as they do). People can also start/pause it by hand, and log time manually (time_logs). So low hours usually mean: the task has no due time or estimate (then it is NOT auto-timed), the person paused it, or worked outside their slot — not necessarily idle. Attendance (check-in/out) is separate and is not counted as working hours.";
         // Team roster with Active / Not active (same rule as in-app Pro): payroll and workload count ACTIVE members only.
         if ($isTeam) {
             try {
@@ -2669,12 +2668,12 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
         if ($isAdmin || $isAD) {
             $tools = array_merge(proTools(), hrTools(), financeTools(), recruitmentTools(), reportTools(), [['name' => 'republish_failed', 'description' => 'Republish a post to the platform(s) where it FAILED (only when the user asks). Re-queues it for the auto-publisher, which sends only to platforms not yet live.', 'input_schema' => ['type' => 'object', 'properties' => ['post_title' => ['type' => 'string'], 'platform' => ['type' => 'string', 'description' => 'optional: one platform, e.g. instagram']], 'required' => ['post_title']]]], [[
                 'name' => 'create_task',
-                'description' => 'Create a new task in SocialFlow and assign it to a team member (admin / account director). Use when the admin asks to add/create/assign a task. Needs at least a title; resolve dates like "tomorrow" or "Sunday" to YYYY-MM-DD yourself (today is ' . date('Y-m-d l') . '). If the assignee is unclear, ask before calling. After it succeeds, confirm back in one short line: title, who, client, due.',
+                'description' => 'Create a new task in SocialFlow and assign it to a team member (admin / account director). Use when the admin asks to add/create/assign a task. Needs a title and a brief; resolve dates like "tomorrow" or "Sunday" to YYYY-MM-DD yourself (today is ' . date('Y-m-d l') . '). If the assignee is unclear, ask before calling. After it succeeds, confirm back in one short line: title, who, client, due.',
                 'input_schema' => [
                     'type' => 'object',
                     'properties' => [
                         'title'             => ['type' => 'string', 'description' => 'Short task title'],
-                        'description'       => ['type' => 'string', 'description' => 'Details / brief, optional'],
+                        'description'       => ['type' => 'string', 'description' => 'The brief: what needs to be done, in the sender\'s words. Required: if they did not say, ask them first, never invent it.'],
                         'assigned_to'       => ['type' => 'string', 'description' => 'Team member name (partial ok) or email'],
                         'client_name'       => ['type' => 'string', 'description' => 'Client the task is for, optional'],
                         'due_date'          => ['type' => 'string', 'description' => 'YYYY-MM-DD, defaults to today'],
@@ -2683,7 +2682,7 @@ function askPro(PDO $pdo, $senderName, $senderRole, $contextBlock, $userText, $s
                         'estimated_minutes' => ['type' => 'integer', 'description' => 'Expected effort in minutes, default 60'],
                         'stage'             => ['type' => 'string', 'description' => 'Optional pipeline stage override (planning, content_creation, design, internal_review...). Normally leave empty — it is picked from the assignee\'s role.'],
                     ],
-                    'required' => ['title'],
+                    'required' => ['title', 'description'],
                 ],
             ], [
                 'name' => 'generate_media',

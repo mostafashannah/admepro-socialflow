@@ -43,6 +43,7 @@ if ($isHttp) {
         echo json_encode(['error' => 'Invalid or missing API key']);
         exit;
     }
+    sfRequireTeamPerm('hr.manage_recruitment'); // same people who see the Recruitment page
 }
 
 $pdo = new PDO(

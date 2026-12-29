@@ -1,0 +1,13 @@
+{
+  "resource": "https://socialflow.admepro.com/mcp.php",
+  "authorization_servers": [
+    "https://socialflow.admepro.com"
+  ],
+  "scopes_supported": [
+    "socialflow"
+  ],
+  "bearer_methods_supported": [
+    "header"
+  ],
+  "resource_name": "SocialFlow"
+}

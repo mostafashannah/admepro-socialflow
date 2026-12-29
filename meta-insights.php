@@ -11,6 +11,7 @@ require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/auth-lib.php';
 if (!authResolve()) { http_response_code(401); header('Content-Type: application/json'); echo json_encode(['error' => 'Not signed in']); exit; } // needs a login session (or the app key until stage 3)
 require_once __DIR__ . '/meta-lib.php';
+require_once __DIR__ . '/integration-mask-lib.php';
 header("Content-Type: application/json");
 header("Access-Control-Allow-Origin: *");
 header("Access-Control-Allow-Methods: POST, OPTIONS");
@@ -22,7 +23,7 @@ if ($_SERVER["REQUEST_METHOD"] !== "POST")    { http_response_code(405); echo js
 $data         = json_decode(file_get_contents("php://input"), true);
 $platform     = strtolower(trim($data["platform"]      ?? ""));
 $page_id      = trim($data["page_id"]       ?? "");
-$access_token = trim($data["access_token"]  ?? "");
+$access_token = sfRealToken(authPdo(), trim($data["access_token"]  ?? ""), authResolve()); // a client portal only holds a stand-in for the token
 $ad_account_id= trim($data["ad_account_id"] ?? ""); // without "act_" prefix
 
 if (!$page_id || !$access_token) {

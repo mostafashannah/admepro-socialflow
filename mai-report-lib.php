@@ -116,8 +116,8 @@ function maiChecklistFor($reportType) {
 // knows the accounts — recent client_memory facts + any still-open action
 // items from a contact report ("you agreed you'd do X today").
 function maiBuildClientContext(PDO $pdo, $accountManagerId) {
-    $clients = $pdo->prepare("SELECT id, name FROM clients WHERE account_manager_id = :id AND status = 'active'");
-    $clients->execute([':id' => $accountManagerId]);
+    $clients = $pdo->prepare("SELECT id, name FROM clients WHERE (account_manager_id = :id OR account_manager_id LIKE :idl) AND status = 'active'");   // one id, or a JSON list of ids
+    $clients->execute([':id' => $accountManagerId, ':idl' => '%"' . $accountManagerId . '"%']);
     $rows = $clients->fetchAll(PDO::FETCH_ASSOC);
     if (!$rows) return ['names' => [], 'context' => 'This account manager has no active clients assigned.'];
 

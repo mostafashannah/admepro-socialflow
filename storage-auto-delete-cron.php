@@ -38,29 +38,14 @@ function humanBytes($bytes) {
     return round($bytes, 1) . ' ' . $units[$i];
 }
 
-function collectReferencedPaths(PDO $pdo) {
-    $referenced = [];
-    $tables = $pdo->query("SHOW TABLES")->fetchAll(PDO::FETCH_COLUMN);
-    $urlPrefixPattern = '#/storage/public/socialflow-media/([^"\'\\\\\s\)\]]+)#i';
-    foreach ($tables as $table) {
-        $stmt = $pdo->query("SELECT * FROM `" . str_replace('`', '', $table) . "`");
-        while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-            $blob = implode(' ', array_filter($row, 'is_string'));
-            if (strpos($blob, 'socialflow-media') === false) continue;
-            if (preg_match_all($urlPrefixPattern, $blob, $m)) {
-                foreach ($m[1] as $path) { $referenced[urldecode(rtrim($path, '.,;:!?'))] = true; }
-            }
-        }
-    }
-    return $referenced;
-}
+require_once __DIR__ . '/storage-refs-lib.php';   // collectReferencedPaths()
 
 function walkFiles($dir, $baseLen) {
     $out = [];
     $items = @scandir($dir);
     if ($items === false) return $out;
     foreach ($items as $item) {
-        if ($item === '.' || $item === '..') continue;
+        if ($item === '.' || $item === '..' || $item[0] === '.') continue; // dot entries (e.g. the .dedup index) are not user files
         $full = $dir . '/' . $item;
         if (is_dir($full)) { $out = array_merge($out, walkFiles($full, $baseLen)); }
         else { $out[] = ['path' => substr($full, $baseLen), 'size' => filesize($full), 'mtime' => filemtime($full), 'full' => $full]; }

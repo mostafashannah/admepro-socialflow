@@ -15,7 +15,7 @@ if ($act === 'suggest' || $act === 'send') {
     $sent = 0;
     if ($act === 'send') {
         require_once __DIR__ . '/pro-lib.php';
-        $msg = $rep['suggestions'] ?: ("تقرير صحة السيستم:\n" . $rep['summary']);
+        $msg = $rep['suggestions'] ?: ("System health report:\n" . $rep['summary']);
         foreach ($pdo->query("SELECT whatsapp_number FROM team_members WHERE role = 'admin' AND status <> 'inactive' AND whatsapp_number IS NOT NULL AND whatsapp_number <> ''")->fetchAll(PDO::FETCH_COLUMN) as $n) { try { sendWhatsAppReply($n, $msg); $sent++; } catch (Throwable $e) {} }
     }
     echo json_encode(['issues' => $rep['issues'], 'suggestions' => $rep['suggestions'], 'sent' => $sent], JSON_UNESCAPED_UNICODE); exit;

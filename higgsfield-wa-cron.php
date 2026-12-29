@@ -12,7 +12,8 @@ foreach ($jobs as $j) {
     $s = hf_status($j['status_url']);
     $old = time() - strtotime($j['created_at']) > 30 * 60;
     if ($s['status'] === 'completed' && $s['url']) {
-        $pdo->prepare("UPDATE hf_jobs SET status = 'done', result_url = ?, finished_at = NOW() WHERE id = ?")->execute([$s['url'], $j['id']]);
+        $up = $pdo->prepare("UPDATE hf_jobs SET status = 'done', result_url = ?, finished_at = NOW() WHERE id = ? AND status = 'pending'"); $up->execute([$s['url'], $j['id']]);
+        if (!$up->rowCount()) continue;   // the run of the minute before already sent it
         $saved = '';
         if ($j['task_title'] !== '') {
             $t = $pdo->prepare("SELECT id, title FROM posts WHERE title LIKE ? ORDER BY (stage IN ('published','cancelled')), created_at DESC LIMIT 1");
@@ -26,7 +27,8 @@ foreach ($jobs as $j) {
         if ($j['phone']) sendWhatsAppReply($j['phone'], "*$name:* your $what is ready\n{$s['url']}$saved");
     } elseif ($s['status'] === 'failed' || ($s['status'] === 'completed' && !$s['url']) || $old) {
         $err = $old && $s['status'] !== 'failed' ? 'took longer than 30 minutes' : ($s['error'] ?: 'no media in the reply');
-        $pdo->prepare("UPDATE hf_jobs SET status = 'failed', error = ?, finished_at = NOW() WHERE id = ?")->execute([$err, $j['id']]);
+        $up = $pdo->prepare("UPDATE hf_jobs SET status = 'failed', error = ?, finished_at = NOW() WHERE id = ? AND status = 'pending'"); $up->execute([$err, $j['id']]);
+        if (!$up->rowCount()) continue;
         if ($j['phone']) sendWhatsAppReply($j['phone'], "*$name:* couldn't make the $what — $err.");
     }
 }
