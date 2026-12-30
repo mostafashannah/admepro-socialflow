@@ -43828,7 +43828,10 @@ function CategoryDetail({categoryKey,ledger,onBack,onOpenTransaction,onEdit}) {
   const inCat = ledger.filter(l=>l.type==="out"&&l.category===categoryKey&&dateInFinanceRange(l.date,{range,customStart,customEnd,selectedMonth})).sort(sortTxnsRecent);
   const subs = ads?[...new Set(inCat.map(l=>l.subCat).filter(Boolean))]:sfSubsOn?(EXPENSE_SUBS[categoryKey]||[]):[], noSub = ads?"Not chosen yet":"Not sorted";
   const catTxns = subF==="all"?inCat:inCat.filter(l=>(l.subCat||"")===subF);
-  const subRows = [...subs,""].map(k=>{ const x=inCat.filter(l=>(l.subCat||"")===k); return {k,n:x.length,total:x.reduce((a,l)=>a+l.countableAmount,0),months:new Set(x.map(l=>String(l.date).slice(0,7))).size}; }).filter(x=>x.n).sort((a,b)=>(a.k==="")-(b.k==="")||b.total-a.total);
+  // Saved as Outstanding: the part the company still owes (the totals count only what was paid).
+  const owed = list => list.reduce((a,l)=>a+(l.isUnsettledOutstanding&&sfIsEgp(l.currency)?(l.outstandingRemaining||0):0),0);
+  const owedLine = (paid,o) => Math.round(o)>0&&<p style={{fontSize:11.5,fontWeight:600,color:"#8A5A00",marginTop:2}}>+ {Math.round(o).toLocaleString()} not paid yet = {Math.round(paid+o).toLocaleString()}</p>;
+  const subRows = [...subs,""].map(k=>{ const x=inCat.filter(l=>(l.subCat||"")===k); return {k,n:x.length,owed:owed(x),total:x.reduce((a,l)=>a+l.countableAmount,0),months:new Set(x.map(l=>String(l.date).slice(0,7))).size}; }).filter(x=>x.n).sort((a,b)=>(a.k==="")-(b.k==="")||b.total-a.total);
   const catTotal = catTxns.reduce((a,l)=>a+l.countableAmount,0);
 
   const monthKey = (d) => { const dt=new Date(d); return `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,"0")}`; };
@@ -43855,7 +43858,7 @@ function CategoryDetail({categoryKey,ledger,onBack,onOpenTransaction,onEdit}) {
             <h2 style={{fontFamily:"'Montserrat',sans-serif",fontSize:20,fontWeight:800}}>{catInfo.l}</h2>
             <p style={{fontSize:12,color:"var(--text3)"}}>{catTxns.length} transaction{catTxns.length!==1?"s":""}</p>
           </div>
-          <p style={{fontSize:22,fontWeight:800,color:"#ef4444"}}>EGP {Math.round(catTotal).toLocaleString()}</p>
+          <div style={{textAlign:"right"}}><p style={{fontSize:22,fontWeight:800,color:"#ef4444"}}>EGP {Math.round(catTotal).toLocaleString()}</p>{owedLine(catTotal,owed(catTxns))}</div>
         </div>
       </div>
 
@@ -43863,10 +43866,11 @@ function CategoryDetail({categoryKey,ledger,onBack,onOpenTransaction,onEdit}) {
         <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:isMobile?16:20}}>
           <h3 style={{fontWeight:700,fontSize:14,marginBottom:12}}>{ads?"Who the ads were for":"Sub-categories"}</h3>
           <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(170px,1fr))",gap:10}}>
-            {[{k:"all",n:inCat.length,total:inCat.reduce((a,l)=>a+l.countableAmount,0),months:new Set(inCat.map(l=>String(l.date).slice(0,7))).size},...subRows].map(x=>{ const on=subF===x.k; return (
-              <button key={x.k||"none"} onClick={()=>{setSubF(x.k);setPick([]);}} aria-pressed={on} style={{textAlign:"left",padding:"11px 13px",borderRadius:12,border:`1px solid ${on?"var(--accent)":"var(--border)"}`,background:on?"var(--accentbg)":"var(--surface2)",minWidth:0}}>
+            {[{k:"all",n:inCat.length,owed:owed(inCat),total:inCat.reduce((a,l)=>a+l.countableAmount,0),months:new Set(inCat.map(l=>String(l.date).slice(0,7))).size},...subRows].map(x=>{ const on=subF===x.k; return (
+              <button key={x.k||"none"} onClick={()=>{setSubF(x.k);setPick([]);}} aria-pressed={on} style={{textAlign:"left",display:"flex",flexDirection:"column",justifyContent:"flex-start",padding:"11px 13px",borderRadius:12,border:`1px solid ${on?"var(--accent)":"var(--border)"}`,background:on?"var(--accentbg)":"var(--surface2)",minWidth:0}}>
                 <p style={{fontSize:12.5,fontWeight:700}}>{x.k==="all"?"All":x.k||noSub}</p>
                 <p style={{fontSize:16,fontWeight:800,marginTop:3}}>EGP {Math.round(x.total).toLocaleString()}</p>
+                {owedLine(x.total,x.owed)}
                 <p style={{fontSize:11.5,color:"var(--text2)",marginTop:2}}>{x.n} line{x.n===1?"":"s"} · {Math.round(x.total/Math.max(1,x.months)).toLocaleString()} a month</p>
               </button>); })}
           </div>
