@@ -24,7 +24,7 @@ foreach ($rows as $r) {
     if (!$apply) continue;
     $pdo->prepare("UPDATE attendance_records SET status = 'present' WHERE id = ?")->execute([$r['id']]);
     if ($refund > 0) {
-        $pdo->prepare("UPDATE team_members SET vacation_days_used = GREATEST(0, COALESCE(vacation_days_used,0) - ?) WHERE id = ?")->execute([$refund, $r['team_member_id']]);
+        $pdo->prepare("UPDATE team_members SET vacation_days_used = IF(vacation_days_used < 0, vacation_days_used - ?, GREATEST(0, COALESCE(vacation_days_used,0) - ?)) WHERE id = ?")->execute([$refund, $refund, $r['team_member_id']]);
         $pdo->prepare("INSERT INTO leave_credit_events (id, team_member_id, credit_type, amount, month_key, work_date, reason) VALUES (UUID(), ?, 'vacation_days', ?, ?, ?, 'absence_corrected')")
             ->execute([$r['team_member_id'], -$refund, substr($r['work_date'], 0, 7), $r['work_date']]);
     }

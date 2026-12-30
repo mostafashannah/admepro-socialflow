@@ -80,7 +80,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     $left = max(0, (float)($member['wfh_days_total'] ?? 2) - (float)($member['wfh_days_used'] ?? 0));
                     $overflow = max(0, $credit - $left); $credit -= $overflow;
                 }
-                $newUsed = max(0, (float)($member[$col] ?? 0) + $credit - count($stale) * 2);
+                $was = (float)($member[$col] ?? 0); $newUsed = $was + $credit - count($stale) * 2; if ($was >= 0) $newUsed = max(0, $newUsed);   // below 0 = credit (days moved from last year): kept
                 $pdo->prepare("UPDATE team_members SET $col = ? WHERE id = ?")->execute([$newUsed, $member['id']]);
                 if ($credit > 0) sf_credit($pdo, $member['id'], $req['type'] === 'vacation' ? 'vacation_days' : 'wfh_days', $credit, $month, $req['start_date'], 'leave_request_approved');
                 if ($overflow > 0) {

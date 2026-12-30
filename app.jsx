@@ -23962,6 +23962,7 @@ function UsersPage({currentUser, team, invitations, accessRequests, clientUsers,
         </div>
       )}
 
+      {tab==="leave"&&currentUser?.role==="admin"&&<div style={{marginBottom:16}}><UnusedVacation/></div>}
       {tab==="leave"&&(
         <LeaveRequestsTab requests={leaveRequests||[]} canDecide={canApproveLeave} onDecide={onDecideLeaveRequest} isAdmin={currentUser?.role==="admin"} onRecord={onAttendanceRecord}/>
       )}
@@ -24189,8 +24190,10 @@ function sfVacationYear(member) {
 // Where the "used" vacation number comes from this year: vacations taken + deductions - extra time. What the records don't explain (typed by hand,
 // or from before they were kept) is shown as its own line, so the lines always add up to the number.
 const VAC_DEDUCT = {late_arrival:"Late arrival", late_arrival_spillover:"Late arrival", late_arrival_past_month:"Late arrival", left_early:"Left early", absent_left_early:"Absence", unapproved_absence:"Absence", stale_absence_refund:"Absence", absence_corrected:"Absence", wfh_over_quota:"WFH over the limit", wfh_checkin_rejected:"WFH not approved", appeal_refund:"Returned after an appeal"};
+// New "used" number after a change. Below 0 = credit (extra time, days moved from last year): it is kept; without credit it never goes under 0.
+const sfKeepCredit = (used, change) => { const u=Number(used||0), n=+(u+change).toFixed(2); return u<0 ? n : Math.max(0, n); };
 function sfVacationParts(events, used, year, from="") {
-  const p = {taken:0, deduct:0, extra:0, prize:0, by:{}};
+  const p = {taken:0, deduct:0, extra:0, prize:0, carry:0, by:{}};
   // An approved appeal gives a charge back: take both out of the list, so only what was really deducted is named.
   const list = (events||[]).filter(e=>!from||String(e.work_date||e.created_at||"").slice(0,10)>=from).map(e=>({...e, amount:Number(e.amount)||0})).sort((a,b)=>String(a.created_at||"").localeCompare(String(b.created_at||"")));
   list.filter(e=>e.reason==="appeal_refund"&&e.credit_type==="vacation_days"&&e.amount<0).forEach(f=>list.forEach(e=>{
@@ -24202,9 +24205,10 @@ function sfVacationParts(events, used, year, from="") {
     if(e.reason==="leave_request_approved") p.taken += a;
     else if(e.reason==="extra_time"||e.reason==="appeal_extra") p.extra -= a;
     else if(e.reason==="points_vacation") p.prize -= a;
+    else if(e.reason==="vacation_carry") p.carry -= a;   // unused days moved from last year
     else if(e.reason!=="points_prize") { p.deduct += a; const k = VAC_DEDUCT[e.reason]||"Other"; p.by[k] = (p.by[k]||0)+a; }   // points_prize: older prizes raised the total, not this number
   });
-  p.other = Number(used||0) - (p.taken+p.deduct-p.extra-p.prize);
+  p.other = Number(used||0) - (p.taken+p.deduct-p.extra-p.prize-p.carry);
   if(Math.abs(p.other)<0.06) p.other = 0;   // rounding of the 2 saved decimals
   return p;
 }
@@ -24226,6 +24230,7 @@ function VacationCounters({member}) {
       {p&&box("Vacations taken",sg(p.taken),"approved vacations")}
       {p&&box("Deductions",sg(p.deduct),by||"late, early leave, absence",p.deduct>=0.005?"#ef4444":null)}
       {p&&box("Extra time",sg(-p.extra),"added back",p.extra>=0.005?"#10b981":null)}
+      {p&&has(p.carry)&&box(`From ${y-1}`,sg(-p.carry),"unused days moved here","#10b981")}
       {p&&has(p.prize)&&box("Points prizes",sg(-p.prize),"added back","#10b981")}
       {p&&has(p.other)&&box("Other",sg(p.other),"changed by hand, no record of why")}
       {box("Total used",`${+used.toFixed(2)} / ${total}`,`${left<0?`${n(left)} over`:`${left} remaining`}`,left<0?"#ef4444":null,true)}
@@ -26922,6 +26927,37 @@ function RequestMonths({items, render}) {
       </button>
       {open&&<div style={{padding:"0 12px 12px",display:"flex",flexDirection:"column",gap:8}}>{rows.map(render)}</div>}
     </div>; })}</div>;
+}
+// Admin: what happens to the vacation days people did not use last year. Move to the new year, pay, or lose; all or part (vacation-leftover.php).
+function UnusedVacation() {
+  const now=new Date(), Y=now.getFullYear(), [open,setOpen]=useState(false), [d,setD]=useState(null), [err,setErr]=useState(""), [f,setF]=useState({}), [busy,setBusy]=useState(""), [msg,setMsg]=useState({});
+  const year = now.getMonth()===11 ? Y : Y-1;   // December: a look at this year; from January: last year, to decide
+  const call=async(q,body)=>{ const r=await fetch(window.location.origin+"/vacation-leftover.php"+q, body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:undefined), j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||"HTTP "+r.status); return j; };
+  const load=()=>{ setErr(""); call("?year="+year).then(setD).catch(e=>setErr(e.message)); };
+  useEffect(load,[]);
+  if(!d && !err) return null;
+  const list=d?.people||[], wait=list.filter(p=>!p.decided).length, egp=v=>`EGP ${Math.round(v).toLocaleString()}`, n2=v=>+Number(v||0).toFixed(2), days=v=>`${n2(v)} day${n2(v)===1?"":"s"}`;
+  const val=p=>f[p.id]||{carry:p.decided?String(p.carry):"0",pay:p.decided?String(p.pay):"0"}, set=(p,k,v)=>{ setF(x=>({...x,[p.id]:{...val(p),[k]:v}})); setMsg(m=>({...m,[p.id]:null})); };
+  const save=async(p,undo)=>{ const v=val(p), c=n2(v.carry), a=n2(v.pay);
+    if(!window.confirm(undo?`Take back the decision for ${p.name}? Moved days leave ${year+1}, and the money leaves payroll.`:`${p.name}, ${days(p.left)} unused in ${year}:\n\n• ${days(c)} move to ${year+1}\n• ${days(a)} paid${a>0?`: ${egp(a*p.day_pay)} added to payroll`:""}\n• ${days(Math.max(0,p.left-c-a))} lost\n\nSave this?`)) return;
+    setBusy(p.id); try { const r=await call("",{year,member_id:p.id,...(undo?{action:"undo"}:{carry:c,pay:a})}); setD(x=>({...x,people:x.people.map(q=>q.id===p.id?r.person:q)})); setF(x=>{ const y={...x}; delete y[p.id]; return y; }); setMsg(m=>({...m,[p.id]:{t:undo?"Taken back":"Saved"}})); pointsBridge.patchMember?.(p.id,{vacation_days_used:r.vacation_days_used}); try{ pointsBridge.refreshFinance?.(); }catch(_){} }
+    catch(e){ setMsg(m=>({...m,[p.id]:{e:1,t:e.message}})); } finally { setBusy(""); } };
+  const inp={width:74,padding:"7px 8px",borderRadius:8,border:"1px solid var(--border2)",background:"var(--surface)",color:"var(--text)",fontSize:13};
+  return <><div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:"14px 18px",display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+      <div style={{flex:"1 1 240px",minWidth:0}}><p style={{fontWeight:700,fontSize:14}}>Unused vacation {year}</p><p style={{fontSize:12.5,color:"var(--text2)",marginTop:2}}>{err||(d.closed?(list.length?`${list.length} ${list.length===1?"person has":"people have"} unused days${wait?` · ${wait} not decided (lost until you decide)`:" · all decided"}`:"Nobody has unused days."):`${list.length} ${list.length===1?"person has":"people have"} unused days so far. You can decide from 1 January ${year+1}.`)}</p></div>
+      {err?<Btn size="sm" variant="secondary" onClick={load}>Try again</Btn>:list.length>0&&<Btn size="sm" onClick={()=>setOpen(true)}>{d.closed?"Decide":"See the list"}</Btn>}</div>
+    {open&&<Modal open title={`Unused vacation ${year}`} onClose={()=>!busy&&setOpen(false)} width={760}><div style={{display:"flex",flexDirection:"column",gap:10}}>
+      <p style={{fontSize:13,color:"var(--text2)",lineHeight:1.5}}>{d.closed?`For each person, write how many days move to ${year+1} and how many are paid. The rest is lost. Half days are fine.`:`A preview: the numbers can still change until 31 December. From 1 January you can move days to ${year+1}, pay them, or both.`}</p>
+      {list.map(p=>{ const v=val(p), c=n2(v.carry), a=n2(v.pay), lost=n2(p.left-c-a), bad=c<0||a<0||lost<0, dirty=!p.decided||c!==n2(p.carry)||a!==n2(p.pay), m=msg[p.id];
+        return <div key={p.id} style={{border:"1px solid var(--border)",borderRadius:12,padding:"12px 14px",display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
+          <div style={{flex:"1 1 170px",minWidth:0}}><p style={{fontWeight:700,fontSize:13.5}}>{p.name}</p><p style={{fontSize:12,color:"var(--text2)"}}><b>{days(p.left)}</b> unused ({n2(p.used)} of {n2(p.total)} used)</p></div>
+          {d.closed&&<><label style={{fontSize:11.5,color:"var(--text2)"}}>Move to {year+1}<br/><input type="number" min={0} max={p.left} step="0.5" value={v.carry} onChange={e=>set(p,"carry",e.target.value)} style={inp}/></label>
+            <label style={{fontSize:11.5,color:"var(--text2)"}}>Pay<br/><input type="number" min={0} max={p.left} step="0.5" value={v.pay} disabled={!p.salary||p.paid_out} title={!p.salary?"No salary saved":p.paid_out?"Already transferred":""} onChange={e=>set(p,"pay",e.target.value)} style={{...inp,opacity:!p.salary||p.paid_out?.5:1}}/></label>
+            <div style={{fontSize:12,minWidth:118,lineHeight:1.5}}>{bad?<span role="alert" style={{color:"#E11900"}}>More than {days(p.left)}</span>:<>{a>0&&<span><b>{egp(p.paid_out?p.amount:a*p.day_pay)}</b> to payroll<br/></span>}<span style={{color:"var(--text2)"}}>{days(lost)} lost</span></>}</div>
+            <div style={{display:"flex",gap:6,alignItems:"center"}}><Btn size="sm" disabled={bad||!dirty||!!busy} onClick={()=>save(p)}>{busy===p.id?<Spinner size={13}/>:"Save"}</Btn>{p.decided&&!p.paid_out&&<Btn size="sm" variant="secondary" disabled={!!busy} onClick={()=>save(p,true)}>Undo</Btn>}</div></>}
+          {(m||p.decided)&&<p role="status" style={{flexBasis:"100%",fontSize:12,color:m?.e?"#E11900":"var(--text2)"}}>{m?`${m.t}. `:""}{!m?.e&&p.decided?`Decided: ${days(p.carry)} moved, ${days(p.pay)} paid${p.pay>0?` (${egp(p.amount)})`:""}, ${days(p.lost)} lost.`:""}</p>}
+        </div>; })}
+    </div></Modal>}</>;
 }
 function LeaveTabs({requests, value, onChange, extra=[], appeals=0}) {
   return <div role="tablist" style={{display:"flex",gap:6,flexWrap:"wrap"}}>{[...LEAVE_TABS,...extra].map(([k,l])=>{ const n=k==="appeals"?appeals:requests.filter(r=>sfLeaveTab(r)===k&&r.status==="pending").length, on=value===k; return (
@@ -60695,7 +60731,7 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
       a.team_member_id===member.id && a.status==="absent" && a.absence_deducted && a.work_date===workDate
     );
     const refundDays = staleAbsences.length*2;
-    const newUsed = Math.max(0, Number(member.vacation_days_used||0) + 1 - refundDays);
+    const newUsed = sfKeepCredit(member.vacation_days_used, 1 - refundDays);
     await updateTeamMember(member.id, {vacation_days_used:newUsed});
     const monthKey = workDate.slice(0,7);
     ce("LeaveCreditEvent",[{team_member_id:member.id, member_name:member.name, credit_type:"vacation_days", amount:1, month_key:monthKey, work_date:workDate, reason:"leave_request_approved"}]).catch(()=>{});
@@ -60721,7 +60757,7 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
     );
     if(!staleAbsences.length) return;
     const refundDays = staleAbsences.length*2;
-    const newUsed = Math.max(0, Number(member.vacation_days_used||0) - refundDays);
+    const newUsed = sfKeepCredit(member.vacation_days_used, -refundDays);
     await updateTeamMember(member.id, {vacation_days_used:newUsed});
     await Promise.all(staleAbsences.map(a=>ue("AttendanceRecord", a.id, {absence_deducted:0})));
     setData(d=>({...d, attendanceRecords:(d.attendanceRecords||[]).map(a=>staleAbsences.some(s=>s.id===a.id)?{...a,absence_deducted:0}:a)}));
@@ -60776,7 +60812,7 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
           halfDayOverflow = Math.max(0, creditDays - wfhRemaining);
           creditDays = creditDays - halfDayOverflow;
         }
-        const newUsed = Math.max(0, (Number(member[col])||0) + creditDays - refundDays);
+        const newUsed = sfKeepCredit(member[col], creditDays - refundDays);
         await updateTeamMember(member.id, {[col]: newUsed});
         const creditType = req.type==="vacation" ? "vacation_days" : "wfh_days";
         const monthKey = (req.start_date||"").slice(0,7);
@@ -61904,6 +61940,7 @@ Write in the main language of the files. Return ONLY valid JSON, no markdown:
     logActivity("App Settings Updated","settings","Agency settings changed","success","",currentUser?.email||"admin");
     setToast("Settings saved successfully");
   };
+  pointsBridge.patchMember = (id,patch) => setData(d=>({...d, team:(d.team||[]).map(m=>m.id===id?{...m,...patch}:m)}));
   pointsBridge.patchPosts = fn => setData(d=>({...d, posts:(d.posts||[]).map(fn)}));   // routines cleared on a profile: the points follow at once
   // A server page saved one flag itself (Website → Media): keep it in our copy too, or the next settings save would write the old value back.
   pointsBridge.mergeFlags = flags => setAppSettings(s=>{ const raw=s?.feature_flags, ff=typeof raw==="string"?parseJ(raw,{}):(raw||{}); return {...s,feature_flags:{...ff,...flags}}; });
