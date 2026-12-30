@@ -1,11 +1,19 @@
 <?php
 // Read only: goes through every expense in one category (General Expenses unless you name another), suggests where each belongs, and shows what transport costs each month.
-// Run: php expense-review.php            (or: php expense-review.php other)
+// Run: php expense-review.php            (or: php expense-review.php other, or: php expense-review.php transport = every transport line)
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require_once __DIR__ . '/config.php'; require_once __DIR__ . '/auth-lib.php';
-$pdo = authPdo(); $cat = preg_replace('/[^a-z_]/', '', (string)($argv[1] ?? 'general'));
+$pdo = authPdo(); $list = ($argv[1] ?? '') === 'transport'; $cat = preg_replace('/[^a-z_]/', '', (string)($argv[1] ?? 'general'));
 // First match wins. "→" = another category; "+" = stays here, in this sub-category.
 const ER_RULES = [
+    ['+ Government, tax & legal', '/سجل|مستخرج|توكيل|ضرائب/iu'],
+    ['→ Rent & Utilities: phone & internet', '/شحن\s+(نت|باقة|موبايل|خط)|باقة|نت ارضي|(تليفون|خط) ارضي/iu'],
+    ['→ Rent & Utilities: rent, power, building', '/كهربا(?!ئي)|بواب/iu'],
+    ['+ Shoot expenses', '/(مصاريف|بريك) تصوير/iu'],
+    ['→ Office Supplies', '/استاند/iu'],
+    ['+ Cleaning & maintenance', '/انبوبة|سباكة/iu'],
+    ['+ Bank & transfer fees', '/مصاريف تحويل/iu'],
+    ['+ Buffet & drinks', '/بوفي[ةه]|(^|\s)بن(\s|$)|fetar/iu'],
     ['→ Partner Withdrawal', '/partner|withdrawal rb|مسحوبات|سحب شريك/iu'],
     ['+ Bank & transfer fees', '/insta ?pay.*fee|transfer fee|withdrawal fee|bank fee|commission fee|رسوم|عمولة تحويل/iu'],
     ['+ Shoot transport', '/(shoot|shooting|filming|تصوير).*(transport|trans|uber|car|انتقال|مواصلات)|(transport|uber|انتقال|مواصلات).*(shoot|filming|تصوير)/iu'],
@@ -28,16 +36,18 @@ $sort = function (string $d): string { foreach (ER_RULES as $r) if (preg_match($
 $key = fn(string $d): string => trim((string)preg_replace(['/\(?\binstall?ment\b\s*\(?\d*\)?/iu', '/\b(month|شهر)\s*\d+\b/iu', '/\b20\d\d\b/u', '/[\s—–\-:,.]+/u'], [' installment ', ' ', ' ', ' '], mb_strtolower($d)));
 $out = $pdo->query("SELECT category, description, amount, currency, date FROM expenses WHERE type = 'out' ORDER BY date")->fetchAll(PDO::FETCH_ASSOC);
 $n = fn($v) => number_format((float)$v); $pad = fn(string $s, int $w) => $s . str_repeat(' ', max(1, $w - mb_strlen($s)));
-$g = []; $tot = 0; $cnt = 0; $trans = []; $cats = [];
+$g = []; $tot = 0; $cnt = 0; $trans = []; $cats = []; $lines = [];
 foreach ($out as $e) {
     $d = trim((string)$e['description']); $cur = strtoupper((string)($e['currency'] ?: 'EGP')); $s = $d === '' ? '? No description' : $sort($d); $cats[$e['category']] = ($cats[$e['category']] ?? 0) + 1;
-    if ($cur === 'EGP' && in_array($s, ['+ Transport (entaklat)', '+ Shoot transport', '+ Delivery & pickup'], true)) { $m = substr((string)$e['date'], 0, 7); $trans[$m][$s] = ($trans[$m][$s] ?? 0) + (float)$e['amount']; $trans[$m]['n'] = ($trans[$m]['n'] ?? 0) + 1; }
+    if ($cur === 'EGP' && in_array($s, ['+ Transport (entaklat)', '+ Shoot transport', '+ Delivery & pickup'], true)) { $m = substr((string)$e['date'], 0, 7); $trans[$m][$s] = ($trans[$m][$s] ?? 0) + (float)$e['amount']; $trans[$m]['n'] = ($trans[$m]['n'] ?? 0) + 1; $lines[] = $pad((string)$e['date'], 12) . $pad($n($e['amount']), 9) . $pad((string)$e['category'], 17) . $pad(mb_substr($s, 2, 9), 11) . $d; }
     if ($e['category'] !== $cat) continue;
     $k = $d === '' ? '(empty)' : ($key($d) ?: $d); $r = &$g[$s][$k . ($cur === 'EGP' ? '' : " [$cur]")]; $r = $r ?? ['name' => $d, 'n' => 0, 'sum' => 0.0, 'm' => []]; $r['n']++; $r['sum'] += (float)$e['amount']; $r['m'][substr((string)$e['date'], 0, 7)] = 1; unset($r);
     $cnt++; if ($cur === 'EGP') $tot += (float)$e['amount'];
 }
+if ($list) { echo "EVERY TRANSPORT, SHOOT AND DELIVERY LINE (EGP)\n" . implode("\n", $lines) . "\n"; $g = []; } else {
 echo "EXPENSES IN \"$cat\": $cnt lines, EGP " . $n($tot) . "\nAll categories (lines): "; arsort($cats); echo implode(', ', array_map(fn($k, $v) => "$k $v", array_keys($cats), $cats)) . "\n";
 if (!$cnt) echo "Nothing is saved under \"$cat\". Try one of the names above, for example: php expense-review.php other\n";
+}
 uasort($g, fn($a, $b) => array_sum(array_column($b, 'sum')) <=> array_sum(array_column($a, 'sum')));
 foreach (['?' => 'NOT SURE', '→' => 'SUGGESTED: MOVE TO ANOTHER CATEGORY', '+' => 'SUGGESTED: STAYS HERE, AS A SUB-CATEGORY'] as $mark => $title) {
     $part = array_filter($g, fn($k) => mb_substr($k, 0, 1) === $mark, ARRAY_FILTER_USE_KEY); if (!$part) continue; echo "\n=== $title ===\n";
