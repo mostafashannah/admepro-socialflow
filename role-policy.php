@@ -114,6 +114,14 @@ function rpTeamFilterRows(PDO $pdo, array $s, $table, array $rows) {
     }
     if ($table === 'clients' && !rpHas($pdo, $s, 'clients.manage')) foreach ($rows as &$r) { unset($r['portal_password']); } unset($r);
     if ($table === 'client_users' && !rpHas($pdo, $s, 'clients.manage')) foreach ($rows as &$r) { unset($r['password'], $r['password_hash']); } unset($r);
+    // Commission terms, and which client a paid commission came from: finance and salary people only. The person sees the amount and the period.
+    if (!rpCanFinance($pdo, $s) && !rpCanSalary($pdo, $s)) {
+        if ($table === 'clients') foreach ($rows as &$r) { unset($r['account_manager_commissions']); } unset($r);
+        if (in_array($table, ['team_member_events', 'expenses'], true)) foreach ($rows as &$r) {
+            $k = $table === 'expenses' ? 'description' : 'title'; if (!preg_match('/^Commission\s+—/u', (string)($r[$k] ?? ''))) continue;
+            $r[$k] = 'Commission — ' . (preg_match('/\(([^()]*)\)(?:\s·\s\w+)?\s*$/u', (string)$r[$k], $x) ? $x[1] : 'paid'); if (array_key_exists('notes', $r)) $r['notes'] = null;
+        } unset($r);
+    }
     return $rows;
 }
 

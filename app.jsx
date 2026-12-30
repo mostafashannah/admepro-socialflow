@@ -41140,6 +41140,19 @@ function MySalaryCareer({member}){
     </div>
   );
 }
+// My Account: the person's own management commission. Totals only: the server never sends clients or percentages (my-commission.php).
+function MyCommissionCard() {
+  const [c,setC]=useState(null);
+  useEffect(()=>{ let on=true; fetch(window.location.origin+"/my-commission.php").then(r=>r.ok?r.json():null).then(d=>on&&setC(d?.commission||null)).catch(()=>{}); return ()=>{ on=false; }; },[]);
+  if(!c) return null; const egp=v=>`EGP ${Math.round(v).toLocaleString()}`;
+  const tile=(l,v,col,x)=><div key={l}><p style={{fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.05em"}}>{l}</p><p style={{fontSize:18,fontWeight:800,color:col}}>{v}{x}</p></div>;
+  return <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,overflow:"hidden"}}>
+    <div style={{padding:"14px 18px",borderBottom:"1px solid var(--border)"}}><h3 style={{fontWeight:700,fontSize:14}}>Management commission</h3><p style={{fontSize:12,color:"var(--text3)",marginTop:2}}>Your score changes how much is paid.</p></div>
+    <div style={{padding:"14px 18px",display:"flex",flexWrap:"wrap",gap:20}}>
+      {tile(`Total so far (${c.label})`,egp(c.so_far),"#10b981")}{tile(`Expected by end of ${c.label}`,egp(c.expected),"var(--text)")}
+      {tile("Score rate",`${c.rate}%`,perfColor(c.score),<span style={{fontSize:11,color:"var(--text3)",fontWeight:600}}> (score {c.score})</span>)}{tile("Actual expected payout",egp(c.payout),"#8b5cf6")}</div>
+  </div>;
+}
 function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange, wallpaper, notifPrefs, onSaveNotifPrefs, rolePermsMap, teamMember, attendanceRecords=[], leaveRequests=[], onSubmitLeaveRequest, appSettings, onSaveSettings}) {
   const [tab, setTab] = usePersistentState("sf_tab_account","profile");
   const [avatarPick, setAvatarPick] = useState(false);
@@ -41247,6 +41260,7 @@ function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange
 
       {/* ─── PROFILE TAB ─── */}
       {tab==="salary"&&teamMember&&<MySalaryCareer member={teamMember}/>}
+      {tab==="profile"&&teamMember&&<MyCommissionCard/>}
       {tab==="profile"&&(
         <div style={{display:"flex",flexDirection:"column",gap:20}} className="fade-in">
           {/* Photo Upload */}
