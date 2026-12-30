@@ -45243,7 +45243,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
   const kpis = [
     {label:"Money In",value:`EGP ${Math.round(totalIn).toLocaleString()}${otherIn?" "+otherIn:""}`,color:"#10b981"},
     {label:"Money Out",value:`EGP ${Math.round(totalOut).toLocaleString()}${otherOut?" "+otherOut:""}`,color:"#ef4444"},
-    {label:"Balance",value:`EGP ${Math.round(balance).toLocaleString()}`,color:balance>=0?"#3b82f6":"#ef4444"},
+    {label:"Balance",value:`EGP ${Math.round(balance).toLocaleString()}`,color:balance>0?"#10b981":balance<0?"#ef4444":"#3b82f6"},
     {label:"Transactions",value:ledger.length,color:"#8b5cf6"},
     {label:"Total Outstanding",value:`EGP ${Math.round(totalOutstanding).toLocaleString()}`,color:"#f59e0b"},
   ];
@@ -45255,7 +45255,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
     {label:"This Month Outstanding",value:`EGP ${Math.round(monthOutstanding).toLocaleString()}`,color:"#f59e0b"},
   ];
 
-  if(nbOn()){ const neg=v=>/-\d/.test(String(v)); [...kpis,...insights].forEach(k=>{ k.color=neg(k.value)?"#E11900":"#000"; }); }
+  if(nbOn()){ const neg=v=>/-\d/.test(String(v)); [...kpis,...insights].forEach(k=>{ k.color=neg(k.value)?"#E11900":k.label==="Balance"&&balance>0?"#05944F":"#000"; }); }
   if(showAdd) {
     return (
       <AddTransactionPage
