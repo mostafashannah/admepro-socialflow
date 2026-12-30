@@ -4850,9 +4850,18 @@ html{background:#0b1220!important} body,#root{background:transparent!important}
 .nile-time button{flex:1 0 auto;min-height:44px;padding:0 6px;border-radius:99px;font-size:13px;font-weight:600;color:#fff}
 .nile-time button:hover{background:rgba(255,255,255,.14)}
 .nile-time button.nile-play{flex:1 0 100%;background:#fff;color:#10131f}
+.nile-low{display:flex;flex-direction:column;gap:12px}
+.nile-seb{color:#fff;font-size:13px;user-select:none;-webkit-user-select:none}
+.nile-seb .seb-top{justify-content:space-between;align-items:center}.nile-seb .seb-top span,.nile-seb small{color:rgba(255,255,255,.72);font-size:12px}
+.nile-seb .seb-row{flex-wrap:nowrap;align-items:center;gap:10px;margin-top:8px}
+.nile-seb svg{width:58px;height:58px;flex:0 0 58px;cursor:default}
+.nile-seb .seb-name{flex:1 1 0;min-width:0;border-radius:12px;text-align:start}.nile-seb .seb-name span{display:block;font-size:19px;line-height:1.5;font-weight:700;text-align:left}.nile-seb .seb-name small{display:block;font-weight:500}
+.nile-seb .seb-add{flex:0 0 72px;min-height:52px;border-radius:16px;background:#fff;color:#10131f;font-size:18px;font-weight:800;touch-action:manipulation}.nile-seb .seb-add:hover{background:#e8ebf7}.nile-seb .seb-add:active{transform:scale(.94)}
+.nile-seb .seb-goal{gap:6px;margin-top:4px;font-variant-numeric:tabular-nums}.seb-goal i{flex:1;height:7px;border-radius:9px;background:rgba(255,255,255,.16);overflow:hidden}.seb-goal u{display:block;height:100%;border-radius:9px;background:#4ade80}
+.nile-seb .seb-goal button{flex:0 0 36px;min-height:36px;font-size:18px;background:rgba(255,255,255,.1)}
 .nile-time input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}.nile-time:has(input:focus-visible){outline:2px solid #fff}
 @media(min-width:1200px){.main-content.mc-scroll{padding-right:392px!important}
-.nile-panel{position:absolute;right:30px;top:80px;bottom:26px;width:326px;margin:0;justify-content:space-between;pointer-events:none}.nile-time{pointer-events:auto}.nile-clock{text-align:end}.nile-clock strong{font-size:96px}}
+.nile-panel{position:absolute;right:30px;top:80px;bottom:26px;width:326px;margin:0;gap:16px;justify-content:space-between;pointer-events:none}.nile-time{pointer-events:auto}.nile-clock{text-align:end}.nile-clock strong{font-size:96px}}
 `;
 const GStyle = ({wallpaper="dark", accentColor="#d90b2c", photoIsDark=true}) => {
   const nileKey = wallpaper==="nile"; const NB = nbOn(); const NBD = NB && wallpaper!=="light" && wallpaper!=="soft"; if(NB){ wallpaper="light"; accentColor="#000000";  }
@@ -13751,18 +13760,37 @@ function NileSky(){
   },[]);
   return <div className="nile-sky" ref={ref} aria-hidden="true"><div className="nile-stage">{NILE_P.map(p=><div key={p} className="nile-ph" style={{backgroundImage:`url(nile/${p}-1600.webp)`,opacity:0}}/>)}<div className="nile-cut"><i className="nile-halo"/><i className="nile-moon"/><i className="nile-sun"/></div><i className="nile-beam"/><div className="nile-boats">{NILE_B.map((o,i)=><div key={i} className="nile-boat" style={{top:o.y+"%","--a":o.a+"%","--b":o.b+"%","--f":o.f||1,animationDuration:o.t+"s",animationDelay:-o.t*o.s+"s"}}><span style={{width:`calc(var(--sw)*${o.w/100})`}}><div className="nile-mirror"><img src={`nile/${o.k}.webp`} alt=""/></div><i className="nile-wake"/><div className="nile-hull" style={{animationDelay:-i*1.7+"s"}}><img src={`nile/${o.k}.webp`} alt=""/><i className="nile-lamp" style={o.k==="motorboat"?{bottom:"48%"}:undefined}/></div></span></div>)}</div></div><div className="nile-veil"/></div>;
 }
+// Seb7a, same phrases and rounds as the Mac island. Saved in this browser, per person; today's count starts again at midnight (Cairo).
+const SEB7A=[["سبحان الله",33],["الحمد لله",33],["الله أكبر",34],["لا إله إلا الله",100],["أستغفر الله",100],["اللهم صلِّ على محمد",100]];
+function NileSeb7a({email}){
+  const key="sf_seb7a_"+String(email||"").toLowerCase();
+  const day=(back=0)=>{ const d=nileCairo(); d.setDate(d.getDate()-back); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
+  const read=()=>{ let x={}; try{ x=JSON.parse(localStorage.getItem(key))||{}; }catch(_){} const v={i:0,n:0,today:0,target:300,streak:0,last:"",...x}; if(!SEB7A[v.i]) v.i=0; if(v.day!==day()){ v.day=day(); v.today=0; v.n=0; v.i=0; } if(v.last!==day()&&v.last!==day(1)) v.streak=0; return v; };
+  const [v,setV]=useState(read);
+  useEffect(()=>{ const f=()=>setV(read()), t=setInterval(f,60000); window.addEventListener("storage",f); return ()=>{ clearInterval(t); window.removeEventListener("storage",f); }; },[key]);
+  const save=f=>{ const x=f(read()); try{ localStorage.setItem(key,JSON.stringify(x)); }catch(_){} setV(x); };
+  const buzz=ms=>{ try{ navigator.vibrate&&navigator.vibrate(ms); }catch(_){} };
+  const tap=()=>save(x=>{ x={...x,n:x.n+1,today:x.today+1}; if(x.today>=x.target&&x.last!==day()){ x.streak+=1; x.last=day(); } if(x.n>=SEB7A[x.i][1]){ x.n=0; x.i=(x.i+1)%SEB7A.length; buzz(60); } else buzz(8); return x; });
+  const goal=d=>save(x=>({...x,target:Math.max(33,Math.min(9999,x.target+d))}));
+  const [name,max]=SEB7A[v.i], C=2*Math.PI*26, done=v.today>=v.target;
+  return <div className="nile-time nile-seb"><div className="seb-top"><b>Seb7a</b><span>{done?"ما شاء الله · ":""}streak {v.streak} day{v.streak===1?"":"s"}</span></div>
+    <div className="seb-row"><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="26" fill="none" stroke="#fff" strokeOpacity=".16" strokeWidth="5"/><circle cx="30" cy="30" r="26" fill="none" stroke="#4ade80" strokeWidth="5" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C*(1-v.n/max)} opacity={v.n?1:0} transform="rotate(-90 30 30)"/><text x="30" y="36" textAnchor="middle" fill="#fff" fontSize="18" fontWeight="700">{v.n}</text></svg>
+      <button className="seb-name" title="Next phrase" aria-label={`${name}, ${max} times. Tap for the next phrase`} onClick={()=>save(x=>({...x,n:0,i:(x.i+1)%SEB7A.length}))}><span lang="ar" dir="rtl">{name}</span><small>{max} times</small></button>
+      <button className="seb-add" aria-label="Count one" onClick={tap}>+1</button></div>
+    <div className="seb-row seb-goal"><i><u style={{width:Math.min(100,v.today/v.target*100)+"%"}}/></i><span style={done?{color:"#4ade80"}:undefined}>{v.today} / {v.target}</span><button aria-label="Lower the daily target" onClick={()=>goal(-33)}>−</button><button aria-label="Raise the daily target" onClick={()=>goal(33)}>+</button></div></div>;
+}
 // The clock and the sun slider beside the dashboard (above it on phones).
-function NilePanel(){
+function NilePanel({email}){
   const [m,setM]=useState(nileNow), [play,setPlay]=useState(false), sun=useMemo(nileSun,[]), drag=useRef(false), svg=useRef(null);
   useEffect(()=>{ const f=x=>{ setM(Math.floor(x)); if(!sfNile.raf) setPlay(false); }; sfNile.subs.add(f); return ()=>{ sfNile.subs.delete(f); }; },[]);
   const pt=v=>[14+372*v/1440, 88-70*Math.sin(Math.PI*v/1440)], move=e=>{ const b=svg.current.getBoundingClientRect(); sfNile.set(Math.max(0,Math.min(1439,((e.clientX-b.left)/b.width*400-14)/372*1440))); }, [X,Y]=pt(m), hr=Math.floor(m/60);
   return <div className="nile-panel"><div className="nile-clock">{nileCairo().toLocaleDateString("en-US",{weekday:"long",day:"numeric",month:"long"})}<strong>{hr%12||12}:{String(m%60).padStart(2,"0")}</strong>{hr<12?"AM":"PM"}, Cairo</div>
-    <div className="nile-time"><svg ref={svg} viewBox="0 0 400 104" aria-hidden="true" onPointerDown={e=>{ drag.current=true; try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(_){} move(e); }} onPointerMove={e=>{ if(drag.current) move(e); }} onPointerUp={()=>{drag.current=false;}} onPointerCancel={()=>{drag.current=false;}}>
+    <div className="nile-low"><NileSeb7a key={email} email={email}/><div className="nile-time"><svg ref={svg} viewBox="0 0 400 104" aria-hidden="true" onPointerDown={e=>{ drag.current=true; try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(_){} move(e); }} onPointerMove={e=>{ if(drag.current) move(e); }} onPointerUp={()=>{drag.current=false;}} onPointerCancel={()=>{drag.current=false;}}>
         {Array.from({length:73},(_,i)=>{ const [a,b]=pt(i*20), g=i%9===0?5.5:3; return <line key={i} x1={a} x2={a} y1={b-g} y2={b+g} stroke="#fff" strokeWidth="1.7" opacity={i*20<=m?1:.4}/>; })}
         <circle cx={X} cy={Y} r="17" fill="#fff" opacity=".25"/><circle cx={X} cy={Y} r="10" fill={m>sun.up&&m<sun.dn?"#ffd48a":"#dfe6ff"}/></svg>
       <input type="range" min={0} max={1439} step={5} value={m} aria-label="See the sky at another hour" onChange={e=>sfNile.set(+e.target.value)}/>
       <div><button className="nile-play" onClick={()=>{ if(play){ setPlay(false); sfNile.go(null); return; } setPlay(true); sfNile.cur=sun.up-90; sfNile.go(sun.up-90+1440,24000,true); }}>{play?"Stop":"Play the day"}</button>
-        {[["Sunrise",sun.up+30],["Noon",720],["Sunset",sun.dn-13],["Night",1290],["Now",null]].map(([l,t])=><button key={l} onClick={()=>{ setPlay(false); sfNile.go(t); }}>{l}</button>)}</div></div></div>;
+        {[["Sunrise",sun.up+30],["Noon",720],["Sunset",sun.dn-13],["Night",1290],["Now",null]].map(([l,t])=><button key={l} onClick={()=>{ setPlay(false); sfNile.go(t); }}>{l}</button>)}</div></div></div></div>;
 }
 // Popup (bottom right, any page): a prayer not ticked yet while the next prayer is 15 minutes away or less.
 function PrayerReminder({email, logs=[]}){
@@ -64923,7 +64951,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
                 else if(type==="update_reply_bot_settings") await saveReplyBotSettings(payload.clientId, payload.clientName, payload.patch);
               }}
             />}
-          {nileOn&&<NilePanel/>}
+          {nileOn&&<NilePanel email={currentUser?.email}/>}
           {page==="dashboard"&&<DashboardPage data={data} currentUser={currentUser} setPage={setPage} appSettings={appSettings}
               onDecideLeaveRequest={decideLeaveRequest}
               onAddClient={()=>setShowFABClient(true)}
