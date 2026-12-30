@@ -4510,6 +4510,16 @@ const WALLPAPERS = [
     vars:()=>getWallpaperVars("light"),   // the dashboard itself is styled by NB_NILE_CSS
   },
   {
+    key:"nile-all",
+    label:"Day & Night, all pages",
+    desc:"The Nile and the moving sun behind every page, not only the dashboard.",
+    preview:["#1c2a4a","#0e1220","#ffd48a"],
+    img:"url(nile/night-1600.webp) 60% 50%/cover",
+    teamOnly:true,
+    bg: null,
+    vars:()=>getWallpaperVars("light"),
+  },
+  {
     key:"auto",
     label:"Auto (System)",
     desc:"Matches your device's light/dark setting",
@@ -4860,12 +4870,19 @@ html{background:#0b1220!important} body,#root{background:transparent!important}
 .nile-seb .seb-goal{gap:6px;margin-top:4px;font-variant-numeric:tabular-nums}.seb-goal i{flex:1;height:7px;border-radius:9px;background:rgba(255,255,255,.16);overflow:hidden}.seb-goal u{display:block;height:100%;border-radius:9px;background:#4ade80}
 .nile-seb .seb-goal button{flex:0 0 36px;min-height:36px;font-size:18px;background:rgba(255,255,255,.1)}
 .nile-time input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}.nile-time:has(input:focus-visible){outline:2px solid #fff}
-@media(min-width:1200px){.main-content.mc-scroll{padding-right:392px!important}
+/* Every page except the dashboard ("Day & Night, all pages"): darker panels and a veil, so tables and forms stay easy to read. */
+.sf-nile-in .app-shell{--surface:rgba(13,17,30,.86)}
+.sf-nile-in .app-shell [style*="color: var(--accent, "]{color:#fff!important;border-color:#fff!important}
+.sf-nile-in [style^="color: var(--accent"],.sf-nile-in [style*="; color: var(--accent"]{color:#fff!important}.sf-nile-in [style^="color: rgb(245, 158, 11)"],.sf-nile-in [style*="; color: rgb(245, 158, 11)"],.sf-nile-in [style^="color: rgb(138, 90, 0)"],.sf-nile-in [style*="; color: rgb(138, 90, 0)"]{color:#ffd48a!important}
+.sf-nile-in .app-shell [style*="color: rgb(29, 78, 216)"]{color:#9cc2ff!important}.sf-nile-in .app-shell [style*="background: rgba(236, 72, 153,"]{background:rgba(255,179,217,.18)!important}
+.sf-nile-in .app-shell [style*="display: grid"][style*="border: 1px solid rgb(238, 238, 238)"]{background:var(--surface);border-color:var(--border)!important}
+.sf-nile-in .nile-stage::after{content:"";position:absolute;inset:0;z-index:9;background:rgba(8,12,24,.42)}
+@media(min-width:1200px){html:not(.sf-nile-in) .main-content.mc-scroll{padding-right:392px!important}
 .nile-panel{position:absolute;right:30px;top:80px;bottom:26px;width:326px;margin:0;gap:16px;justify-content:space-between;pointer-events:none}.nile-time{pointer-events:auto}.nile-clock{text-align:end}.nile-clock strong{font-size:96px}}
 `;
 const GStyle = ({wallpaper="dark", accentColor="#d90b2c", photoIsDark=true}) => {
-  const nileKey = wallpaper==="nile"; const NB = nbOn(); const NBD = NB && wallpaper!=="light" && wallpaper!=="soft"; if(NB){ wallpaper="light"; accentColor="#000000";  }
-  const NILE = NBD && nileKey; try{ document.documentElement.classList.toggle("nb-dark", !!NBD); document.documentElement.classList.toggle("sf-nile", !!NILE); }catch(_){}
+  const nileIn = wallpaper==="nile-in", nileKey = wallpaper==="nile"||nileIn; const NB = nbOn(); const NBD = NB && wallpaper!=="light" && wallpaper!=="soft"; if(NB){ wallpaper="light"; accentColor="#000000";  }
+  const NILE = NBD && nileKey; try{ document.documentElement.classList.toggle("nb-dark", !!NBD); document.documentElement.classList.toggle("sf-nile", !!NILE); document.documentElement.classList.toggle("sf-nile-in", !!NILE&&nileIn); }catch(_){}
   const wp = getWallpaperVars(wallpaper, photoIsDark);
   const bg = getWallpaperBg(wallpaper, photoIsDark);
   const cssVars = Object.entries(wp).map(([k,v])=>`${k}:${v}`).join(";");
@@ -59991,8 +60008,8 @@ function App() {
     mq.addEventListener ? mq.addEventListener("change", onChange) : mq.addListener(onChange);
     return () => { mq.removeEventListener ? mq.removeEventListener("change", onChange) : mq.removeListener(onChange); };
   },[]);
-  const nileOn = wallpaper==="nile" && page==="dashboard" && nbOn() && !!currentUser && currentUser.role!=="client" && !currentUser.isClient;
-  const effectiveWallpaper = wallpaper==="auto" ? (systemPrefersDark?"dark":"light") : wallpaper==="nile" ? (nileOn?"nile":"light") : wallpaper;
+  const nileOn = (wallpaper==="nile-all" || wallpaper==="nile" && page==="dashboard") && nbOn() && !!currentUser && currentUser.role!=="client" && !currentUser.isClient;
+  const effectiveWallpaper = wallpaper==="auto" ? (systemPrefersDark?"dark":"light") : wallpaper==="nile"||wallpaper==="nile-all" ? (nileOn?(page==="dashboard"?"nile":"nile-in"):"light") : wallpaper;
   // Invoice conversion flow
   const [convertQuote, setConvertQuote] = useState(null);
   const [leadQuote, setLeadQuote] = useState(null);   // prefill for a quote started from the Leads center
@@ -64991,7 +65008,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
                 else if(type==="update_reply_bot_settings") await saveReplyBotSettings(payload.clientId, payload.clientName, payload.patch);
               }}
             />}
-          {nileOn&&<NilePanel email={currentUser?.email}/>}
+          {nileOn&&page==="dashboard"&&<NilePanel email={currentUser?.email}/>}
           {page==="dashboard"&&<DashboardPage data={data} currentUser={currentUser} setPage={setPage} appSettings={appSettings}
               onDecideLeaveRequest={decideLeaveRequest}
               onAddClient={()=>setShowFABClient(true)}
