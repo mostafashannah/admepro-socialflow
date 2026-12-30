@@ -25015,12 +25015,13 @@ function getCommissionCycleRange(cycle) {
 // commission figure matches what Finance itself would show.
 function clientPaymentRows(clientName, {invoices=[],payments=[],subscriptionPayments=[],expenses=[]}, start, end) {
   const inRange = (d) => { if(!d) return false; if(!start) return true; const dt=new Date(d); return dt>=start && dt<end; };
-  const invoiceClientMap = {};
-  invoices.forEach(inv=>{ if(inv.invoice_number) invoiceClientMap[inv.invoice_number]=inv.client_name; });
+  // Commission is on the money without VAT: the invoice's tax rate, or the VAT saved on the transaction, is taken out (same as commission-lib.php).
+  const invoiceClientMap = {}, taxOf = {}, c2 = x => Math.round(x*100)/100;
+  invoices.forEach(inv=>{ if(inv.invoice_number){ invoiceClientMap[inv.invoice_number]=inv.client_name; taxOf[inv.invoice_number]=Math.max(taxOf[inv.invoice_number]||0,Number(inv.tax_rate)||0); } });
   const rows = [];
-  payments.forEach(p=>{ if(inRange(p.payment_date) && sfIsEgp(sfPaymentCurrency(p,invoices)) && invoiceClientMap[p.invoice_number]===clientName) rows.push({date:p.payment_date, amount:Number(p.amount||0)}); });
+  payments.forEach(p=>{ if(inRange(p.payment_date) && sfIsEgp(sfPaymentCurrency(p,invoices)) && invoiceClientMap[p.invoice_number]===clientName) { const t=taxOf[p.invoice_number]||0, a=Number(p.amount||0); rows.push({date:p.payment_date, amount:t>0?c2(a*100/(100+t)):a}); } });
   subscriptionPayments.forEach(p=>{ if(inRange(p.payment_date) && sfIsEgp(p.currency) && p.client_name===clientName) rows.push({date:p.payment_date, amount:Number(p.amount||0)}); });
-  expenses.forEach(e=>{ if((e.type||"out")==="in" && e.category==="client_payment" && sfIsEgp(e.currency) && String(e.description||"").replace(/^\s*(client\s*payment|bank\s*transfer|cash\s*payment|wire\s*transfer)\s*[—\-:]\s*/i,"").trim().toLowerCase()===String(clientName||"").trim().toLowerCase() && inRange(e.date)) rows.push({date:e.date, amount:Number(e.amount||0)}); });
+  expenses.forEach(e=>{ if((e.type||"out")==="in" && e.category==="client_payment" && sfIsEgp(e.currency) && String(e.description||"").replace(/^\s*(client\s*payment|bank\s*transfer|cash\s*payment|wire\s*transfer)\s*[—\-:]\s*/i,"").trim().toLowerCase()===String(clientName||"").trim().toLowerCase() && inRange(e.date)) rows.push({date:e.date, amount:c2(Math.max(0,Number(e.amount||0)-(Number(e.vat_amount)||0)))}); });
   return rows;
 }
 const computeClientPaymentsInRange = (clientName, src, start, end) => clientPaymentRows(clientName, src, start, end).reduce((a,x)=>a+x.amount,0);
@@ -44049,7 +44050,7 @@ function AccountManagerModal({client, team, paidRows=[], onSave, onClose}) {
           const c = commissions[id]||{};
           return (
             <div key={id} style={{padding:12,background:"var(--surface2)",borderRadius:10,border:"1px solid var(--border2)",display:"flex",flexDirection:"column",gap:8}}>
-              <div><p style={{fontWeight:700,fontSize:13}}>{m?.name||"Unknown"}: management commission</p><p style={{fontSize:11.5,color:"var(--text2)",marginTop:2}}>For running the account. The score changes how much is paid.</p></div>
+              <div><p style={{fontWeight:700,fontSize:13}}>{m?.name||"Unknown"}: management commission</p><p style={{fontSize:11.5,color:"var(--text2)",marginTop:2}}>For running the account, on payments without VAT. The score changes how much is paid.</p></div>
               <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
                 <Field label="Percentage (%)">
                   <input type="number" value={c.percentage||""} onChange={e=>setCommission(id,{percentage:e.target.value})} placeholder="e.g. 10" style={inputSt}/>
@@ -44065,7 +44066,7 @@ function AccountManagerModal({client, team, paidRows=[], onSave, onClose}) {
           );
         })}
         <div style={{padding:12,background:"var(--surface2)",borderRadius:10,border:"1px solid var(--border2)",display:"flex",flexDirection:"column",gap:8}}>
-          <div><p style={{fontWeight:700,fontSize:13}}>Sales commission</p><p style={{fontSize:11.5,color:"var(--text2)",marginTop:2}}>For who brought this client. Paid monthly, never changed by the score.</p></div>
+          <div><p style={{fontWeight:700,fontSize:13}}>Sales commission</p><p style={{fontSize:11.5,color:"var(--text2)",marginTop:2}}>For who brought this client, on payments without VAT. Paid monthly, never changed by the score.</p></div>
           <Field label="Who made the sale"><select value={sale.member_id} onChange={e=>setSale({member_id:e.target.value})} style={inputSt}><option value="">Nobody (no sales commission)</option>{sellers.map(m=><option key={m.id} value={m.id}>{m.name}{ROLES[m.role]?` (${ROLES[m.role].label})`:""}</option>)}</select></Field>
           {sale.member_id&&<>
             <Field label="Paid on"><select value={sale.basis} onChange={e=>setSale({basis:e.target.value})} style={inputSt}>{SALES_BASIS.map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></Field>

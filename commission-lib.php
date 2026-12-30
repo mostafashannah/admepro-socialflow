@@ -3,7 +3,7 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVE
 // The commission calculation, used by the payout (commission-cron.php) and by a person's own totals (my-commission.php).
 require_once __DIR__ . '/am-late-lib.php';
 
-/** Every payment of this client in the period: [['date' => '2026-12-03', 'cur' => 'EGP', 'amount' => 1000.0], …]. */
+/** Commission is on the money without VAT. Every payment of this client in the period, VAT taken out (an invoice's tax rate, or the VAT saved on a transaction): [['date' => '2026-12-03', 'cur' => 'EGP', 'amount' => 1000.0], …]. */
 function client_payments_rows(PDO $pdo, string $clientName, DateTime $start, DateTime $end): array {
     $s = $start->format('Y-m-d H:i:s');
     $e = $end->format('Y-m-d H:i:s');
@@ -12,13 +12,13 @@ function client_payments_rows(PDO $pdo, string $clientName, DateTime $start, Dat
 
     // Invoice payments: by the invoice id, or by its number for old payments without one. Each payment is counted once even when two invoices share a number.
     $stmt = $pdo->prepare(
-        "SELECT p.id, MAX(p.payment_date) AS d, MAX(p.amount) AS amount, MAX(COALESCE(NULLIF(i.currency,''),'USD')) AS currency FROM payments p
+        "SELECT p.id, MAX(p.payment_date) AS d, MAX(p.amount) AS amount, MAX(COALESCE(NULLIF(i.currency,''),'USD')) AS currency, MAX(COALESCE(i.tax_rate,0)) AS tax FROM payments p
          JOIN invoices i ON CONVERT(i.id USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(p.invoice_id USING utf8mb4) COLLATE utf8mb4_unicode_ci
               OR ((p.invoice_id IS NULL OR p.invoice_id = '') AND CONVERT(i.invoice_number USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(p.invoice_number USING utf8mb4) COLLATE utf8mb4_unicode_ci)
          WHERE i.client_name = :name AND p.payment_date >= :s AND p.payment_date < :e GROUP BY p.id"
     );
     $stmt->execute([':name'=>$clientName, ':s'=>$s, ':e'=>$e]);
-    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) $add($r['currency'], $r['amount'], $r['d']);
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) $add($r['currency'], (float)$r['tax'] > 0 ? round((float)$r['amount'] * 100 / (100 + (float)$r['tax']), 2) : $r['amount'], $r['d']);
 
     // Subscription payments
     $stmt = $pdo->prepare(
@@ -32,11 +32,11 @@ function client_payments_rows(PDO $pdo, string $clientName, DateTime $start, Dat
     // ("Client payment — X", "Bank transfer — X"): cleaned the same way as the Finance page.
     $clean = fn($t) => mb_strtolower(trim((string)preg_replace('/^\s*(client\s*payment|bank\s*transfer|cash\s*payment|wire\s*transfer)\s*[—\-:]\s*/iu', '', (string)$t)));
     $stmt = $pdo->prepare(
-        "SELECT date AS d, description, amount, currency FROM expenses
+        "SELECT expenses.*, date AS d FROM expenses
          WHERE type = 'in' AND category = 'client_payment' AND date >= :s AND date < :e"
     );
     $stmt->execute([':s'=>$s, ':e'=>$e]);
-    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) if ($clean($r['description']) === mb_strtolower(trim($clientName))) $add($r['currency'], $r['amount'], $r['d']);
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) if ($clean($r['description']) === mb_strtolower(trim($clientName))) $add($r['currency'], max(0, (float)$r['amount'] - (float)($r['vat_amount'] ?? 0)), $r['d']);
 
     return $out;
 }
