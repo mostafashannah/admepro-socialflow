@@ -42991,6 +42991,16 @@ const EXPENSE_CATEGORIES = [
   {k:"partner_radwa", l:"Partner Withdrawal — Radwa", color:"#d946ef"},
   {k:"other", l:"Other", color:"#6b7280"},
 ];
+// Sub-categories (expenses.sub_category). The app shows them once the database has the column.
+const EXPENSE_SUBS = {general:["Transport","Shoot expenses","Delivery & pickup","Government & legal","Bank & transfer fees","Cleaning & maintenance"], office_supplies:["Buffet & drinks"]};
+let sfSubsOn = false;
+// The sub-category that fits a description, offered while typing. "" = none.
+const sfSubGuess = (cat,d) => { const t=String(d||""), hit=[["Shoot expenses",/(مصاريف|بريك|انتقالات) تصوير|shoot/i],["Government & legal",/سجل|توكيل|ضرائب|register|\btax/i],["Bank & transfer fees",/رسوم|تحويل|\bfees?\b/i],["Cleaning & maintenance",/نظافة|تنظيف|صيانة|سباك|clean|repair|mainten/i],["Transport",/انتقالات|مواصلات|transport|\buber\b|taxi/i],["Delivery & pickup",/توصيل|استلام|deliver|pickup|courier/i],["Buffet & drinks",/بوفي[ةه]|(^|\s)بن(\s|$)|قهوة|شاي|لبن|مياه|سكر|buffet|coffee|milk|water|\btea\b/i]].find(x=>x[1].test(t)); return hit&&(EXPENSE_SUBS[cat]||[]).includes(hit[0])?hit[0]:""; };
+function SubCatField({category,description,value,onChange}) {   // value null = not chosen yet: the guess is used
+  if(!sfSubsOn||!EXPENSE_SUBS[category]) return null;
+  return <Field label="Sub-category" hint={value===null&&sfSubGuess(category,description)?"Chosen from the description. You can change it":"Optional"}><select value={value===null?sfSubGuess(category,description):value} onChange={e=>onChange(e.target.value)} aria-label="Sub-category" style={inputSt}><option value="">None</option>{EXPENSE_SUBS[category].map(x=><option key={x} value={x}>{x}</option>)}</select></Field>;
+}
+const sfSubPayload = (type,category,description,sub) => !sfSubsOn ? {} : {sub_category: type==="out"&&EXPENSE_SUBS[category] ? ((sub===null?sfSubGuess(category,description):EXPENSE_SUBS[category].includes(sub)?sub:"")||null) : null};
 const EXPENSE_CAT_MAP = Object.fromEntries(EXPENSE_CATEGORIES.map(c=>[c.k,c]));
 const INCOME_CATEGORIES = [
   {k:"client_payment", l:"Client Payment", color:"#10b981"},
@@ -43028,6 +43038,7 @@ function AddExpenseModal({open,onClose,onAdd,onSave,initial,clientNames=[],team=
   const [saving,setSaving] = useState(false);
   const isClientMatch = (d) => clientNames.includes(d);
   const [clientMode,setClientMode] = useState(initial?.description&&!isClientMatch(initial.description) ? "manual" : "select");
+  const [sub,setSub] = useState(initial?(initial.sub_category||""):null);
   const [outstandingKind,setOutstandingKind] = useState(initial?.outstanding_kind||"team_member");
   const [outstandingMemberId,setOutstandingMemberId] = useState(initial?.outstanding_kind==="team_member"?(initial?.team_member_id||""):"");
   const [outstandingMonths,setOutstandingMonths] = useState(initial?.outstanding_months||3);
@@ -43041,7 +43052,7 @@ function AddExpenseModal({open,onClose,onAdd,onSave,initial,clientNames=[],team=
 
   React.useEffect(()=>{
     if(!open) return;
-    setType(initial?.type||"out"); setCategory(initial?.category||"other");
+    setType(initial?.type||"out"); setCategory(initial?.category||"other"); setSub(initial?(initial.sub_category||""):null);
     setDescription(initial?.description||""); setAmount(initial?.amount!=null?String(initial.amount):"");
     setCurrency(initial?.currency||"EGP"); setDate(initial?.date||new Date().toISOString().split("T")[0]);
     setMethod(initial?.method||""); setTeamMemberId(initial?.team_member_id||""); setSalaryMonth(initial?.salary_month||""); setOtherMemberName("");
@@ -43053,7 +43064,7 @@ function AddExpenseModal({open,onClose,onAdd,onSave,initial,clientNames=[],team=
     setOutstandingPrincipal(initial?.outstanding_principal_amount!=null?String(initial.outstanding_principal_amount):(initial?.amount!=null?String(initial.amount):""));
   },[open,initial]);
 
-  const reset = () => { setType("out"); setCategory("other"); setDescription(""); setAmount(""); setDate(new Date().toISOString().split("T")[0]); setMethod(""); setTeamMemberId(""); setOtherMemberName(""); setSalaryMonth(""); setClientMode("select"); };
+  const reset = () => { setType("out"); setCategory("other"); setSub(null); setDescription(""); setAmount(""); setDate(new Date().toISOString().split("T")[0]); setMethod(""); setTeamMemberId(""); setOtherMemberName(""); setSalaryMonth(""); setClientMode("select"); };
   const isInstallmentMode = isOutstanding&&outstandingKind==="installment";
   const submit = async () => {
     if(!description.trim()) return;
@@ -43061,7 +43072,7 @@ function AddExpenseModal({open,onClose,onAdd,onSave,initial,clientNames=[],team=
     if(isOutstanding&&outstandingKind==="team_member"&&!outstandingMemberId) return;
     if(isInstallmentMode&&(!outstandingPrincipal||Number(outstandingPrincipal)<=0)) return;
     setSaving(true);
-    const payload = {type,category,description:description.trim(),amount:isInstallmentMode?0:Number(amount),currency,date,method:method||null,team_member_id:isSalary&&teamMemberId!=="__other__"?(teamMemberId||null):null,salary_month:isSalary?(salaryMonth||null):null};
+    const payload = {type,category,...sfSubPayload(type,category,description,sub),description:description.trim(),amount:isInstallmentMode?0:Number(amount),currency,date,method:method||null,team_member_id:isSalary&&teamMemberId!=="__other__"?(teamMemberId||null):null,salary_month:isSalary?(salaryMonth||null):null};
     if(isOutstanding) {
       payload.outstanding_kind = outstandingKind;
       payload.outstanding_status = initial?.outstanding_status||"outstanding";
@@ -43101,10 +43112,11 @@ function AddExpenseModal({open,onClose,onAdd,onSave,initial,clientNames=[],team=
           </div>
         </Field>
         <Field label="Category" required>
-          <select value={category} onChange={e=>setCategory(e.target.value)} style={inputSt}>
+          <select value={category} onChange={e=>{setCategory(e.target.value);setSub(null);}} style={inputSt}>
             {cats.map(c=><option key={c.k} value={c.k}>{c.l}</option>)}
           </select>
         </Field>
+        <SubCatField category={category} description={description} value={sub} onChange={setSub}/>
         {isSalary&&(
           <Field label="For (Team Member)" hint="Optional — links this to their Payroll history">
             <select value={teamMemberId} onChange={e=>{setTeamMemberId(e.target.value); if(e.target.value!=="__other__") setOtherMemberName("");}} style={inputSt}>
@@ -43227,6 +43239,7 @@ function AddExpenseModal({open,onClose,onAdd,onSave,initial,clientNames=[],team=
 // earlier; converting that to a full page fixed it for good, so the same
 // pattern is used here rather than risk the same unexplained failure.)
 function AddTransactionPage({onBack,onAdd,clientNames=[],team=[]}) {
+  const [sub,setSub] = useState(null);
   const {isMobile} = useResponsive();
   const [type,setType] = useState("out");
   const [category,setCategory] = useState("other");
@@ -43254,7 +43267,7 @@ function AddTransactionPage({onBack,onAdd,clientNames=[],team=[]}) {
     if(!amount||Number(amount)<=0||!description.trim()) return;
     if(isOutstanding&&outstandingKind==="team_member"&&!outstandingMemberId) return;
     setSaving(true);
-    const payload = {type,category,description:description.trim(),amount:Number(amount),currency,date,method:method||null,team_member_id:isSalary&&teamMemberId!=="__other__"?(teamMemberId||null):null,salary_month:isSalary?(salaryMonth||null):null};
+    const payload = {type,category,...sfSubPayload(type,category,description,sub),description:description.trim(),amount:Number(amount),currency,date,method:method||null,team_member_id:isSalary&&teamMemberId!=="__other__"?(teamMemberId||null):null,salary_month:isSalary?(salaryMonth||null):null};
     if(isOutstanding) {
       payload.outstanding_kind = outstandingKind;
       payload.outstanding_status = "outstanding";
@@ -43292,10 +43305,11 @@ function AddTransactionPage({onBack,onAdd,clientNames=[],team=[]}) {
           </div>
         </Field>
         <Field label="Category" required>
-          <select value={category} onChange={e=>setCategory(e.target.value)} style={inputSt}>
+          <select value={category} onChange={e=>{setCategory(e.target.value);setSub(null);}} style={inputSt}>
             {cats.map(c=><option key={c.k} value={c.k}>{c.l}</option>)}
           </select>
         </Field>
+        <SubCatField category={category} description={description} value={sub} onChange={setSub}/>
         {isSalary&&(
           <Field label="For (Team Member)" hint="Optional — links this to their Payroll history">
             <select value={teamMemberId} onChange={e=>{setTeamMemberId(e.target.value); if(e.target.value!=="__other__") setOtherMemberName("");}} style={inputSt}>
@@ -43522,7 +43536,7 @@ function TransactionDetailPage({txn,currentUser,canManage,isAdmin,onBack,onEdit,
         </div>
 
         <div style={{marginTop:10}}>
-          {row("Category", txn.label)}
+          {row("Category", txn.label+(txn.subCat?` · ${txn.subCat}`:""))}
           {txn.sub && row("Description", txn.sub)}
           {row("Date", fmtTxnDateTime(txn))}
           {row("Source", txn.source)}
@@ -43802,7 +43816,10 @@ function CategoryDetail({categoryKey,ledger,onBack,onOpenTransaction}) {
   const catInfo = EXPENSE_CAT_MAP[categoryKey] || {l: categoryKey, color: "var(--accent)"};
   const monthOptions = buildFinanceMonthOptions(ledger.map(l=>l.date));
 
-  const catTxns = ledger.filter(l=>l.type==="out"&&l.category===categoryKey&&dateInFinanceRange(l.date,{range,customStart,customEnd,selectedMonth})).sort(sortTxnsRecent);
+  const [subF,setSubF] = useState("all"), subs = sfSubsOn?(EXPENSE_SUBS[categoryKey]||[]):[];
+  const inCat = ledger.filter(l=>l.type==="out"&&l.category===categoryKey&&dateInFinanceRange(l.date,{range,customStart,customEnd,selectedMonth})).sort(sortTxnsRecent);
+  const catTxns = subF==="all"?inCat:inCat.filter(l=>(l.subCat||"")===subF);
+  const subRows = [...subs,""].map(k=>{ const x=inCat.filter(l=>(l.subCat||"")===k); return {k,n:x.length,total:x.reduce((a,l)=>a+l.countableAmount,0),months:new Set(x.map(l=>String(l.date).slice(0,7))).size}; }).filter(x=>x.n).sort((a,b)=>(a.k==="")-(b.k==="")||b.total-a.total);
   const catTotal = catTxns.reduce((a,l)=>a+l.countableAmount,0);
 
   const monthKey = (d) => { const dt=new Date(d); return `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,"0")}`; };
@@ -43833,9 +43850,23 @@ function CategoryDetail({categoryKey,ledger,onBack,onOpenTransaction}) {
         </div>
       </div>
 
+      {subs.length>0&&subRows.length>0&&(
+        <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:isMobile?16:20}}>
+          <h3 style={{fontWeight:700,fontSize:14,marginBottom:12}}>Sub-categories</h3>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(170px,1fr))",gap:10}}>
+            {[{k:"all",n:inCat.length,total:inCat.reduce((a,l)=>a+l.countableAmount,0),months:new Set(inCat.map(l=>String(l.date).slice(0,7))).size},...subRows].map(x=>{ const on=subF===x.k; return (
+              <button key={x.k||"none"} onClick={()=>setSubF(x.k)} aria-pressed={on} style={{textAlign:"left",padding:"11px 13px",borderRadius:12,border:`1px solid ${on?"var(--accent)":"var(--border)"}`,background:on?"var(--accentbg)":"var(--surface2)",minWidth:0}}>
+                <p style={{fontSize:12.5,fontWeight:700}}>{x.k==="all"?"All":x.k||"Not sorted"}</p>
+                <p style={{fontSize:16,fontWeight:800,marginTop:3}}>EGP {Math.round(x.total).toLocaleString()}</p>
+                <p style={{fontSize:11.5,color:"var(--text2)",marginTop:2}}>{x.n} line{x.n===1?"":"s"} · {Math.round(x.total/Math.max(1,x.months)).toLocaleString()} a month</p>
+              </button>); })}
+          </div>
+        </div>
+      )}
+
       {months.length>0&&(
         <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:isMobile?16:20}}>
-          <h3 style={{fontWeight:700,fontSize:14,marginBottom:16}}>Spending by Month</h3>
+          <h3 style={{fontWeight:700,fontSize:14,marginBottom:16}}>Spending by Month{subF!=="all"?`: ${subF||"Not sorted"}`:""}</h3>
           <div style={{display:"flex",alignItems:"flex-end",gap:isMobile?4:10,height:140}}>
             {months.map(k=>(
               <div key={k} style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",gap:6,height:"100%",justifyContent:"flex-end"}}>
@@ -44866,7 +44897,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
       return {
         id:"exp_"+e.id, type:isOut?"out":"in", date:e.date, createdAt:e.created_at, amount:num(e.amount), currency:e.currency||"EGP",
         countableAmount: unsettled ? paidSoFar : num(e.amount),
-        label:catMap[e.category]?.l||e.category, sub:e.description, raw:e,
+        label:catMap[e.category]?.l||e.category, subCat:isOut?(e.sub_category||""):"", sub:e.description, raw:e,
         source: isOut?"Manual expense":"Manual income", channelSource: e.source||"app", category:e.category, createdBy:e.created_by,
         checkNo:e.check_no, ref:e.ref, attachments:parseJ(e.attachments,[]), method:e.method,
         // expenses has no real structured client field — client_payment
@@ -44893,7 +44924,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
   const txnSearchQ = txnSearch.trim().toLowerCase();
   const matchesTxnSearch = (l) => {
     if(!txnSearchQ) return true;
-    return [l.label,l.sub,l.ref,l.checkNo,l.clientName,l.method,l.amount!=null?String(l.amount):"",l.createdBy]
+    return [l.label,l.subCat,l.sub,l.ref,l.checkNo,l.clientName,l.method,l.amount!=null?String(l.amount):"",l.createdBy]
       .some(v=>v && String(v).toLowerCase().includes(txnSearchQ));
   };
 
@@ -44995,6 +45026,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
   })).filter(c=>c.total>0).sort((a,b)=>b.total-a.total);
   const maxCat = Math.max(...byCategory.map(c=>c.total),1);
 
+  sfSubsOn = expenses.some(e=>"sub_category" in e);
   // A partner's own capital contribution (e.g. "Admepro Acc. Finance", a
   // 250,000 EGP injection) is money IN but it's not revenue — it already
   // has its own dedicated Partners breakdown above. Counting it here too
@@ -45554,8 +45586,8 @@ No markdown, no explanation.`;
           <button onClick={()=>{
             const filteredLedger = ledger.filter(l=>(typeFilter==="all"||(typeFilter==="outstanding"?l.isUnsettledOutstanding:l.type===typeFilter))&&(categoryFilter==="all"||l.category===categoryFilter)&&(clientFilter==="all"||l.clientName===clientFilter)&&matchesTxnSearch(l));
             downloadCsv(`finance_${range}_${typeFilter}_${new Date().toISOString().split("T")[0]}.csv`,
-              filteredLedger.map(l=>({date:l.date,type:l.type==="in"?"In":"Out",category:l.label,description:l.sub||"",amount:l.amount,currency:l.currency,source:l.source,reference:l.ref||"",check_no:l.checkNo||""})),
-              ["date","type","category","description","amount","currency","source","reference","check_no"]
+              filteredLedger.map(l=>({date:l.date,type:l.type==="in"?"In":"Out",category:l.label,sub_category:l.subCat||"",description:l.sub||"",amount:l.amount,currency:l.currency,source:l.source,reference:l.ref||"",check_no:l.checkNo||""})),
+              ["date","type","category","sub_category","description","amount","currency","source","reference","check_no"]
             );
           }} disabled={ledger.length===0} style={{display:"flex",alignItems:"center",gap:6,padding:"6px 14px",borderRadius:99,fontSize:12,fontWeight:700,background:"var(--surface2)",color:"var(--text2)",border:"1px solid var(--border2)",opacity:ledger.length===0?0.5:1,flexShrink:0}}>
             <Ico d={Icons.download||Icons.arrowDown} size={13} stroke="var(--text2)"/> Export CSV
@@ -45582,7 +45614,7 @@ No markdown, no explanation.`;
                     <Ico d={l.type==="in"?Icons.arrowDown||Icons.chevD:Icons.arrowUp||Icons.chevR} size={14} stroke={l.isUnsettledOutstanding?"#f59e0b":l.type==="in"?"#10b981":"#ef4444"}/>
                   </div>
                   <div style={{flex:1,minWidth:0}}>
-                    <p style={{fontSize:13,fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{l.label}{l.isUnsettledOutstanding&&<span style={{marginLeft:6,fontSize:9,fontWeight:800,color:"#f59e0b",textTransform:"uppercase",letterSpacing:"0.04em"}}>Outstanding</span>}</p>
+                    <p style={{fontSize:13,fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{l.label}{l.subCat&&<span style={{fontWeight:500,color:"var(--text2)"}}> · {l.subCat}</span>}{l.isUnsettledOutstanding&&<span style={{marginLeft:6,fontSize:9,fontWeight:800,color:"#f59e0b",textTransform:"uppercase",letterSpacing:"0.04em"}}>Outstanding</span>}</p>
                     {l.sub&&<p style={{fontSize:11,color:"var(--text3)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",marginTop:1}}>{l.sub}{l.method?` · ${l.method}`:""}{l.channelSource==="whatsapp"?" · WhatsApp":""}</p>}
                   </div>
                   <div style={{textAlign:"right",flexShrink:0}}>
