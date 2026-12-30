@@ -4500,6 +4500,16 @@ const ensureProjectFolder = (clientId, projectName, clientName) => {
 // ════════════════════════════════════════════════════════════════
 const WALLPAPERS = [
   {
+    key:"nile",
+    label:"Day & Night",
+    desc:"Your dashboard over the Nile: the sun moves with Cairo time. Other pages stay white.",
+    preview:["#e8806a","#1c2a4a","#ffd48a"],
+    img:"url(nile/dusk.webp) 60% 50%/cover",
+    teamOnly:true,
+    bg: null,
+    vars:()=>getWallpaperVars("light"),   // the dashboard itself is styled by NB_NILE_CSS
+  },
+  {
     key:"auto",
     label:"Auto (System)",
     desc:"Matches your device's light/dark setting",
@@ -4646,7 +4656,7 @@ const WALLPAPERS = [
 ];
 
 const getWallpaperVars = (key, isDark=true) => {
-  const wp = WALLPAPERS.find(w=>w.key===key) || WALLPAPERS[0];
+  const wp = WALLPAPERS.find(w=>w.key===key) || WALLPAPERS.find(w=>w.key==="dark");
   if(wp.photo) return wp.vars(isDark);
   return wp.vars();
 };
@@ -4791,9 +4801,49 @@ input,select,textarea{color:#fff}
 [style*="background: rgba(239, 68, 68,"],[style*="background-color: rgba(239, 68, 68,"],[style*="background: rgba(217, 11, 44,"],[style*="background-color: rgba(217, 11, 44,"],[style*="background: rgba(220, 38, 38,"],[style*="background-color: rgba(220, 38, 38,"],[style*="background: rgba(244, 63, 94,"],[style*="background-color: rgba(244, 63, 94,"],[style*="background: rgba(16, 185, 129,"],[style*="background-color: rgba(16, 185, 129,"],[style*="background: rgba(34, 197, 94,"],[style*="background-color: rgba(34, 197, 94,"],[style*="background: rgba(22, 163, 74,"],[style*="background-color: rgba(22, 163, 74,"],[style*="background: rgba(5, 150, 105,"],[style*="background-color: rgba(5, 150, 105,"],[style*="background: rgba(245, 158, 11,"],[style*="background-color: rgba(245, 158, 11,"],[style*="background: rgba(251, 191, 36,"],[style*="background-color: rgba(251, 191, 36,"],[style*="background: rgba(217, 119, 6,"],[style*="background-color: rgba(217, 119, 6,"],[style*="background: rgba(234, 179, 8,"],[style*="background-color: rgba(234, 179, 8,"],[style*="background: rgba(59, 130, 246,"],[style*="background-color: rgba(59, 130, 246,"],[style*="background: rgba(37, 99, 235,"],[style*="background-color: rgba(37, 99, 235,"],[style*="background: rgba(14, 165, 233,"],[style*="background-color: rgba(14, 165, 233,"],[style*="background: rgba(139, 92, 246,"],[style*="background-color: rgba(139, 92, 246,"],[style*="background: rgba(99, 102, 241,"],[style*="background-color: rgba(99, 102, 241,"],[style*="background: rgba(236, 72, 153,"],[style*="background-color: rgba(236, 72, 153,"],[style*="background: rgb(253, 232, 229)"],[style*="background-color: rgb(253, 232, 229)"],[style*="background: rgb(230, 242, 236)"],[style*="background-color: rgb(230, 242, 236)"],[style*="background: rgb(255, 243, 217)"],[style*="background-color: rgb(255, 243, 217)"],[style*="background: rgb(233, 240, 254)"],[style*="background-color: rgb(233, 240, 254)"]{background:#1F1F1F!important;background-color:#1F1F1F!important}
 [style*="solid rgba(239, 68, 68,"],[style*="solid rgba(217, 11, 44,"],[style*="solid rgba(220, 38, 38,"],[style*="solid rgba(244, 63, 94,"],[style*="solid rgba(16, 185, 129,"],[style*="solid rgba(34, 197, 94,"],[style*="solid rgba(22, 163, 74,"],[style*="solid rgba(5, 150, 105,"],[style*="solid rgba(245, 158, 11,"],[style*="solid rgba(251, 191, 36,"],[style*="solid rgba(217, 119, 6,"],[style*="solid rgba(234, 179, 8,"],[style*="solid rgba(59, 130, 246,"],[style*="solid rgba(37, 99, 235,"],[style*="solid rgba(14, 165, 233,"],[style*="solid rgba(139, 92, 246,"],[style*="solid rgba(99, 102, 241,"],[style*="solid rgba(236, 72, 153,"]{border-color:#2A2A2A!important}
 `;
+// "Day & Night" theme (dashboard only). Cards are see-through; menus and popups that open over them stay solid so they can be read.
+const NB_NILE_CSS = `
+html{background:#0b1220!important} body,#root{background:transparent!important}
+.app-shell{--surface:rgba(14,18,32,.66);--surface2:rgba(255,255,255,.1);--surface3:rgba(255,255,255,.16);--border:rgba(255,255,255,.15);--border2:rgba(255,255,255,.24);--text2:rgba(255,255,255,.88);--text3:rgba(255,255,255,.76);--bg:transparent}
+.app-shell .card,.app-shell .card-flat,.app-shell .stat-card,.app-shell .sf-card,.app-shell [style*="background: rgb(255, 255, 255)"],.app-shell [style*="background-color: rgb(255, 255, 255)"]{background:var(--surface)!important;border-color:var(--border)!important}
+.app-shell [style*="background: rgb(243, 243, 243)"],.app-shell [style*="background: rgb(246, 246, 246)"],.app-shell [style*="background: rgb(238, 238, 238)"],.app-shell [style*="background: rgb(234, 234, 234)"],.app-shell [style*="background: rgb(250, 250, 250)"],.app-shell [style*="background: rgb(226, 226, 226)"]{background:rgba(255,255,255,.13)!important}
+.app-shell [style*="color: rgb(84, 84, 84)"]{color:var(--text2)!important}.app-shell [style*="color: rgb(117, 117, 117)"]{color:var(--text3)!important}
+.app-shell .sidebar-nav-btn:not(.is-active):hover{background:rgba(255,255,255,.12)!important}
+.app-shell [style*="position: fixed"],.app-shell [style*="position: absolute"]{--surface:#141826;--surface2:#222838;--surface3:#2c3346;--bg:#141826}
+.app-shell [style*="position: fixed"][style*="background: rgb(255, 255, 255)"],.app-shell [style*="position: absolute"][style*="background: rgb(255, 255, 255)"]{background:#141826!important}
+.sf-nile .app-shell [style^="color: rgb(239, 68, 68)"],.sf-nile .app-shell [style*=" color: rgb(239, 68, 68)"],.sf-nile .app-shell [style^="color: rgb(225, 25, 0)"],.sf-nile .app-shell [style*=" color: rgb(225, 25, 0)"],.sf-nile .app-shell [style^="color: rgb(217, 11, 44)"],.sf-nile .app-shell [style*=" color: rgb(217, 11, 44)"],.sf-nile .app-shell [style^="color: rgb(220, 38, 38)"],.sf-nile .app-shell [style*=" color: rgb(220, 38, 38)"],.sf-nile .app-shell [style^="color: rgb(244, 63, 94)"],.sf-nile .app-shell [style*=" color: rgb(244, 63, 94)"]{color:#ff9a8c!important}
+.sf-nile .app-shell [style^="color: rgb(59, 130, 246)"],.sf-nile .app-shell [style*=" color: rgb(59, 130, 246)"],.sf-nile .app-shell [style^="color: rgb(39, 110, 241)"],.sf-nile .app-shell [style*=" color: rgb(39, 110, 241)"],.sf-nile .app-shell [style^="color: rgb(14, 165, 233)"],.sf-nile .app-shell [style*=" color: rgb(14, 165, 233)"],.sf-nile .app-shell [style^="color: rgb(37, 99, 235)"],.sf-nile .app-shell [style*=" color: rgb(37, 99, 235)"],.sf-nile .app-shell [style^="color: rgb(99, 102, 241)"],.sf-nile .app-shell [style*=" color: rgb(99, 102, 241)"],.sf-nile .app-shell [style^="color: rgb(139, 92, 246)"],.sf-nile .app-shell [style*=" color: rgb(139, 92, 246)"],.sf-nile .app-shell [style^="color: rgb(168, 85, 247)"],.sf-nile .app-shell [style*=" color: rgb(168, 85, 247)"]{color:#9cc2ff!important}
+.sf-nile .app-shell [style^="color: rgb(245, 158, 11)"],.sf-nile .app-shell [style*=" color: rgb(245, 158, 11)"],.sf-nile .app-shell [style^="color: rgb(138, 90, 0)"],.sf-nile .app-shell [style*=" color: rgb(138, 90, 0)"],.sf-nile .app-shell [style^="color: rgb(217, 119, 6)"],.sf-nile .app-shell [style*=" color: rgb(217, 119, 6)"],.sf-nile .app-shell [style^="color: rgb(251, 191, 36)"],.sf-nile .app-shell [style*=" color: rgb(251, 191, 36)"],.sf-nile .app-shell [style^="color: rgb(234, 179, 8)"],.sf-nile .app-shell [style*=" color: rgb(234, 179, 8)"]{color:#ffd48a!important}
+.sf-nile .app-shell [style^="color: rgb(16, 185, 129)"],.sf-nile .app-shell [style*=" color: rgb(16, 185, 129)"],.sf-nile .app-shell [style^="color: rgb(5, 148, 79)"],.sf-nile .app-shell [style*=" color: rgb(5, 148, 79)"],.sf-nile .app-shell [style^="color: rgb(34, 197, 94)"],.sf-nile .app-shell [style*=" color: rgb(34, 197, 94)"],.sf-nile .app-shell [style^="color: rgb(22, 163, 74)"],.sf-nile .app-shell [style*=" color: rgb(22, 163, 74)"],.sf-nile .app-shell [style^="color: rgb(5, 150, 105)"],.sf-nile .app-shell [style*=" color: rgb(5, 150, 105)"]{color:#6fe0a6!important}
+.sf-nile .app-shell [style^="color: rgb(236, 72, 153)"],.sf-nile .app-shell [style*=" color: rgb(236, 72, 153)"]{color:#ffb3d9!important}
+.sf-nile .app-shell [style^="color: var(--accent)"],.sf-nile .app-shell [style*=" color: var(--accent)"]{color:#fff!important}.sf-nile .app-shell [style*="solid var(--accent)"]{border-color:#fff!important}.sf-nile .app-shell [stroke="var(--accent)"]{stroke:#fff}
+.main-content .nb-keep,.main-content .nb-keep+p{color:#fff!important;text-shadow:0 1px 14px rgba(0,0,0,.5)}
+.nile-sky{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+.nile-sky>div,.nile-sky>div>*{position:absolute;inset:0}
+.nile-ph{background:0 0/100% 100% no-repeat}
+.nile-cut{z-index:3;-webkit-mask:url(nile/sky.webp) 0 0/100% 100% no-repeat;mask:url(nile/sky.webp) 0 0/100% 100% no-repeat}
+.nile-cut i,.nile-sky .nile-beam{position:absolute;inset:auto;left:0;top:0;border-radius:50%}
+.nile-sun{width:56px;height:56px;margin:-28px}.nile-halo{width:900px;height:900px;margin:-450px}
+.nile-moon{width:40px;height:40px;margin:-20px;background:radial-gradient(circle at 38% 36%,#fff,#dfe5f5 70%,#c3cce4);box-shadow:0 0 50px 12px rgba(205,218,255,.35)}
+.nile-sky .nile-beam{z-index:4;width:150px;margin-left:-75px;background:radial-gradient(closest-side,rgba(255,226,170,.8),rgba(255,200,120,.28) 45%,transparent)}
+.nile-sky .nile-veil{inset:0;background:linear-gradient(180deg,rgba(8,12,24,.4),rgba(8,12,24,.12) 45%,rgba(8,12,24,.4))}
+.nile-panel{display:flex;flex-direction:column;gap:130px;flex-shrink:0;margin-bottom:20px;color:#fff}
+.nile-clock{text-shadow:0 1px 16px rgba(0,0,0,.5);font-size:15px}
+.nile-clock strong{display:block;font-size:72px;line-height:1;letter-spacing:-.055em;font-weight:600;font-variant-numeric:tabular-nums}
+.nile-time{background:rgba(14,18,32,.62);border:1px solid rgba(255,255,255,.16);border-radius:18px;padding:10px 14px}
+.nile-time{max-width:420px}
+.nile-time svg{display:block;width:100%;touch-action:none;cursor:grab}
+.nile-time div{display:flex;flex-wrap:wrap;gap:2px}
+.nile-time button{flex:1 0 auto;min-height:44px;padding:0 6px;border-radius:99px;font-size:13px;font-weight:600;color:#fff}
+.nile-time button:hover{background:rgba(255,255,255,.14)}
+.nile-time button.nile-play{flex:1 0 100%;background:#fff;color:#10131f}
+.nile-time input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}.nile-time:has(input:focus-visible){outline:2px solid #fff}
+@media(min-width:1200px){.main-content.mc-scroll{padding-right:392px!important}
+.nile-panel{position:absolute;right:30px;top:80px;bottom:26px;width:326px;margin:0;justify-content:space-between;pointer-events:none}.nile-time{pointer-events:auto}.nile-clock{text-align:end}.nile-clock strong{font-size:96px}}
+`;
 const GStyle = ({wallpaper="dark", accentColor="#d90b2c", photoIsDark=true}) => {
-  const NB = nbOn(); const NBD = NB && wallpaper!=="light" && wallpaper!=="soft"; if(NB){ wallpaper="light"; accentColor="#000000";  }
-  try{ document.documentElement.classList.toggle("nb-dark", !!NBD); }catch(_){}
+  const nileKey = wallpaper==="nile"; const NB = nbOn(); const NBD = NB && wallpaper!=="light" && wallpaper!=="soft"; if(NB){ wallpaper="light"; accentColor="#000000";  }
+  const NILE = NBD && nileKey; try{ document.documentElement.classList.toggle("nb-dark", !!NBD); document.documentElement.classList.toggle("sf-nile", !!NILE); }catch(_){}
   const wp = getWallpaperVars(wallpaper, photoIsDark);
   const bg = getWallpaperBg(wallpaper, photoIsDark);
   const cssVars = Object.entries(wp).map(([k,v])=>`${k}:${v}`).join(";");
@@ -5115,7 +5165,7 @@ const GStyle = ({wallpaper="dark", accentColor="#d90b2c", photoIsDark=true}) => 
     .sidebar-nav-btn .sf-pin{opacity:0;transition:opacity .12s}
     .sidebar-nav-btn:hover .sf-pin,.sidebar-nav-btn .sf-pin.on{opacity:1}
   ${NB?NB_CSS:""}
-  ${NBD?NB_DARK_CSS:""}
+  ${NBD?NB_DARK_CSS:""}${NILE?NB_NILE_CSS:""}
 `}</style>
 );};
 
@@ -13641,6 +13691,57 @@ function sfPrayerTimes(date){
   const out={}; const adj={dhuhr:1/60};
   Object.keys(r).forEach(k=>{out[k]=fix(r[k]+off-lng/15+(adj[k]||0));});
   return out;
+}
+// "Day & Night" theme: the Nile behind the dashboard. Seven photos of one view are mixed minute by minute, and the sun and moon travel between them.
+const NILE_P=["dawn","morning","day","gold","dusk","blue","night"];
+const nileCairo=()=>new Date(new Date().toLocaleString("en-US",{timeZone:"Africa/Cairo"}));
+const nileNow=()=>{ const d=nileCairo(); return d.getHours()*60+d.getMinutes(); };
+const sfNile={cur:0,live:true,raf:0,back:0,subs:new Set(),
+  draw(){ this.subs.forEach(f=>f((((this.cur%1440)+1440)%1440))); },
+  stop(){ cancelAnimationFrame(this.raf); this.raf=0; },
+  set(m){ this.stop(); this.live=false; this.cur=m; this.draw(); this.later(); },
+  later(){ clearTimeout(this.back); this.back=setTimeout(()=>this.go(null),45000); },   // left alone, it goes back to the real time
+  go(to,ms=2600,even){ this.stop(); clearTimeout(this.back); const real=to===null, end=real?nileNow():to; if(!even) this.cur=((this.cur%1440)+1440)%1440; const from=this.cur, t0=performance.now();
+    const done=()=>{ this.raf=0; if(real||even){ this.live=true; this.cur=nileNow(); } else this.later(); this.draw(); };
+    this.live=false; let calm=false; try{ calm=window.matchMedia("(prefers-reduced-motion: reduce)").matches; }catch(_){} if(calm){ this.cur=end; done(); return; }
+    const step=t=>{ const k=Math.max(0,Math.min(1,(t-t0)/ms)), e=even?k:k<.5?2*k*k:1-2*(1-k)*(1-k); this.cur=from+(end-from)*e; if(k<1){ this.raf=requestAnimationFrame(step); this.draw(); } else done(); }; this.raf=requestAnimationFrame(step); }};
+const nileSun=()=>{ const t=sfPrayerTimes(nileCairo()); return {up:t.sunrise*60, dn:t.maghrib*60}; };
+function NileSky(){
+  const ref=useRef(null);
+  useEffect(()=>{
+    const el=ref.current, q=c=>el.querySelector(c), stage=q(".nile-stage"), ph=[...el.querySelectorAll(".nile-ph")], sun=q(".nile-sun"), halo=q(".nile-halo"), moon=q(".nile-moon"), beam=q(".nile-beam"), cl=(v,a,b)=>Math.max(a,Math.min(b,v)), S=Math.sin, PI=Math.PI;
+    const {up:UP,dn:DN}=nileSun(), K=[[0,6],[UP-70,6],[UP-25,0],[UP+5,0],[UP+75,1],[UP+200,2],[DN-175,2],[DN-60,3],[DN-13,4],[DN+10,4],[DN+47,5],[DN+105,6],[1441,6]];
+    let W=0,H=0,w=0,off=0,last=0;
+    const size=()=>{ w=window.innerWidth; const h=window.innerHeight; W=Math.max(w,h*16/9); H=W*9/16; off=w/W>.8?(w-W)/2:cl(w/2-.62*W,w-W,0); Object.assign(stage.style,{width:W+"px",height:H+"px",right:"auto",bottom:"auto",left:off+"px",top:(h-H)/2+"px"}); };
+    const place=(e,x,y,k=1)=>{ e.style.transform=`translate(${x*W}px,${y*H}px) scale(${k})`; };
+    const sx=u=>w>=1200?(w-380+310*u-off)/W:(w/2-off)/W+(u-.5)*.72*w/W;
+    const draw=m=>{ last=m;
+      const i=Math.max(0,K.findIndex((k,j)=>j<K.length-1&&m>=k[0]&&m<K[j+1][0])), a=K[i], b=K[i+1], t=(m-a[0])/(b[0]-a[0]);
+      ph.forEach((e,j)=>{ const top=j===b[1]&&a[1]!==b[1]; e.style.opacity=top?t:j===a[1]?1:0; e.style.zIndex=top?1:0; });
+      const u=(m-UP)/(DN-UP), v=S(PI*u), y=u>-.2&&u<1.2?.56-.24*Math.sign(v)*Math.pow(Math.abs(v),.8):2, low=cl(1-S(PI*cl(u,0,1))*1.5,0,1), x=sx(u), g=Math.round(236-110*low), bl=Math.round(205-150*low);
+      place(sun,x,y,1+.35*low); sun.style.background=`rgb(255,${Math.round(244-40*low)},${Math.round(222-110*low)})`; sun.style.boxShadow=`0 0 60px 22px rgba(255,${g},${bl},.65)`;
+      place(halo,x,Math.min(y,.62)); halo.style.background=`radial-gradient(closest-side,rgba(255,${g},${bl},.6),rgba(255,${g},${bl},.2) 38%,transparent)`; halo.style.opacity=y>1?0:cl(1-Math.max(0,-u,u-1)*9,0,1);
+      beam.style.height=H*.42+"px"; beam.style.transform=`translate(${x*W}px,${H*.6}px) scaleX(${1.5-low*.8})`; beam.style.opacity=u>0&&u<1?cl(Math.min(u,1-u)*14,0,1)*(.16+.6*low):0;
+      const n=((m-DN+1440)%1440)/(UP+1440-DN); place(moon,sx(n),n<=1?.55-.23*S(PI*n):2); moon.style.opacity=n<=1?cl(Math.min(n,1-n)*8-.5,0,1):0; };
+    const again=()=>{ size(); draw(last); };
+    sfNile.live=true; sfNile.cur=nileNow(); size(); sfNile.subs.add(draw); sfNile.draw(); window.addEventListener("resize",again);
+    const tick=setInterval(()=>{ if(sfNile.live&&!sfNile.raf){ sfNile.cur=nileNow(); sfNile.draw(); } },10000);
+    return ()=>{ clearInterval(tick); clearTimeout(sfNile.back); sfNile.stop(); sfNile.subs.delete(draw); window.removeEventListener("resize",again); };
+  },[]);
+  return <div className="nile-sky" ref={ref} aria-hidden="true"><div className="nile-stage">{NILE_P.map(p=><div key={p} className="nile-ph" style={{backgroundImage:`url(nile/${p}.webp)`,opacity:0}}/>)}<div className="nile-cut"><i className="nile-halo"/><i className="nile-moon"/><i className="nile-sun"/></div><i className="nile-beam"/></div><div className="nile-veil"/></div>;
+}
+// The clock and the sun slider beside the dashboard (above it on phones).
+function NilePanel(){
+  const [m,setM]=useState(nileNow), [play,setPlay]=useState(false), sun=useMemo(nileSun,[]), drag=useRef(false), svg=useRef(null);
+  useEffect(()=>{ const f=x=>{ setM(Math.floor(x)); if(!sfNile.raf) setPlay(false); }; sfNile.subs.add(f); return ()=>{ sfNile.subs.delete(f); }; },[]);
+  const pt=v=>[14+372*v/1440, 88-70*Math.sin(Math.PI*v/1440)], move=e=>{ const b=svg.current.getBoundingClientRect(); sfNile.set(Math.max(0,Math.min(1439,((e.clientX-b.left)/b.width*400-14)/372*1440))); }, [X,Y]=pt(m), hr=Math.floor(m/60);
+  return <div className="nile-panel"><div className="nile-clock">{nileCairo().toLocaleDateString("en-US",{weekday:"long",day:"numeric",month:"long"})}<strong>{hr%12||12}:{String(m%60).padStart(2,"0")}</strong>{hr<12?"AM":"PM"}, Cairo</div>
+    <div className="nile-time"><svg ref={svg} viewBox="0 0 400 104" aria-hidden="true" onPointerDown={e=>{ drag.current=true; try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(_){} move(e); }} onPointerMove={e=>{ if(drag.current) move(e); }} onPointerUp={()=>{drag.current=false;}} onPointerCancel={()=>{drag.current=false;}}>
+        {Array.from({length:73},(_,i)=>{ const [a,b]=pt(i*20), g=i%9===0?5.5:3; return <line key={i} x1={a} x2={a} y1={b-g} y2={b+g} stroke="#fff" strokeWidth="1.7" opacity={i*20<=m?1:.4}/>; })}
+        <circle cx={X} cy={Y} r="17" fill="#fff" opacity=".25"/><circle cx={X} cy={Y} r="10" fill={m>sun.up&&m<sun.dn?"#ffd48a":"#dfe6ff"}/></svg>
+      <input type="range" min={0} max={1439} step={5} value={m} aria-label="See the sky at another hour" onChange={e=>sfNile.set(+e.target.value)}/>
+      <div><button className="nile-play" onClick={()=>{ if(play){ setPlay(false); sfNile.go(null); return; } setPlay(true); sfNile.cur=sun.up-90; sfNile.go(sun.up-90+1440,24000,true); }}>{play?"Stop":"Play the day"}</button>
+        {[["Sunrise",sun.up+30],["Noon",720],["Sunset",sun.dn-13],["Night",1290],["Now",null]].map(([l,t])=><button key={l} onClick={()=>{ setPlay(false); sfNile.go(t); }}>{l}</button>)}</div></div></div>;
 }
 // Popup (bottom right, any page): a prayer not ticked yet while the next prayer is 15 minutes away or less.
 function PrayerReminder({email, logs=[]}){
@@ -28538,7 +28639,7 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
                 </button>
                 {!nbOn()&&<><div style={{padding:"8px 14px 4px",fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.06em"}}>Theme</div>
                 <div style={{display:"flex",gap:6,padding:"4px 14px 11px",flexWrap:"wrap"}}>
-                  {WALLPAPERS.map(w=>(
+                  {WALLPAPERS.filter(w=>!w.teamOnly).map(w=>(
                     <button key={w.key} onClick={()=>{if(onWallpaperChange)onWallpaperChange(w.key);}} title={w.label} style={{
                       width:26,height:26,borderRadius:99,cursor:"pointer",flexShrink:0,
                       border:`2px solid ${wallpaper===w.key?"var(--accent)":"var(--border)"}`,
@@ -29101,7 +29202,7 @@ function ClientPortal({client,posts,projects,subscriptions,onAction,onLogout,tas
             <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",padding:isMobile?16:24}}>
               <h3 style={{fontFamily:"'Montserrat',sans-serif",fontSize:16,fontWeight:800,marginBottom:16}}>Appearance</h3>
               <div style={{display:"grid",gridTemplateColumns:isMobile?"1fr":"repeat(2,1fr)",gap:12}}>
-                {WALLPAPERS.map(w=>(
+                {WALLPAPERS.filter(w=>!w.teamOnly).map(w=>(
                   <button key={w.key} onClick={()=>onWallpaperChange(w.key)} style={{
                     padding:16,borderRadius:"var(--r)",border:`2px solid ${wallpaper===w.key?"var(--accent)":"var(--border)"}`,
                     background:wallpaper===w.key?"var(--accentbg)":"var(--surface2)",
@@ -31624,7 +31725,7 @@ const calcQuote = (items,discVal,discType,taxRate) => {
 // ── PDF Generator (pure HTML→blob, no external libs) ──────────
 function buildLogoHTML(branding, wallpaper) {
   // Choose the right logo based on theme
-  const isDark = !["light","soft"].includes(wallpaper||"dark");
+  const isDark = !["light","soft","nile"].includes(wallpaper||"dark");
   const logo = isDark
     ? (branding?.dark_logo || branding?.primary_logo)
     : (branding?.light_logo || branding?.primary_logo);
@@ -36200,7 +36301,7 @@ const BrandingSettingsTab = React.forwardRef(function BrandingSettingsTab({brand
   React.useImperativeHandle(ref, () => ({ save: () => onSave(b) }), [b, onSave]);
 
   // Pick the right logo for the current theme
-  const isDark = !["light","soft"].includes(wallpaper||"dark");
+  const isDark = !["light","soft","nile"].includes(wallpaper||"dark");
   const activeLogoUrl = isDark ? (b.dark_logo||b.primary_logo) : (b.light_logo||b.primary_logo);
 
   return (
@@ -41433,7 +41534,7 @@ function AccountPage({currentUser, userProfile, onSaveProfile, onWallpaperChange
                     boxShadow:active?"0 4px 20px rgba(217,11,44,0.25)":"none",
                   }}>
                     {/* Preview swatch */}
-                    <div style={{height:80,background:`linear-gradient(135deg,${wp.preview[0]} 0%,${wp.preview[1]} 100%)`,position:"relative",display:"flex",alignItems:"flex-end",padding:8}}>
+                    <div style={{height:80,background:wp.img||`linear-gradient(135deg,${wp.preview[0]} 0%,${wp.preview[1]} 100%)`,position:"relative",display:"flex",alignItems:"flex-end",padding:8}}>
                       {/* Fake sidebar */}
                       <div style={{position:"absolute",left:0,top:0,bottom:0,width:28,background:`${wp.preview[1]}dd`,borderRight:`1px solid rgba(255,255,255,0.06)`}}>
                         {[0,1,2,3,4].map(i=><div key={i} style={{height:6,borderRadius:3,margin:"6px 4px",background:`rgba(255,255,255,${i===1?0.6:0.15})`}}/>)}
@@ -42172,7 +42273,7 @@ function UserMenu({currentUser, userProfile, dark, setDark, onNavigate, onLogout
 
   const photo = userProfile?.photo_url || null;
   const displayName = userProfile?.display_name || currentUser?.name || "User";
-  const isDarkMode = !["light","soft"].includes(wallpaper||"dark");
+  const isDarkMode = !["light","soft","nile"].includes(wallpaper||"dark");
 
   const handleToggleDark = () => {
     if(isDarkMode) {
@@ -59663,7 +59764,8 @@ function App() {
     mq.addEventListener ? mq.addEventListener("change", onChange) : mq.addListener(onChange);
     return () => { mq.removeEventListener ? mq.removeEventListener("change", onChange) : mq.removeListener(onChange); };
   },[]);
-  const effectiveWallpaper = wallpaper==="auto" ? (systemPrefersDark?"dark":"light") : wallpaper;
+  const nileOn = wallpaper==="nile" && page==="dashboard" && nbOn() && !!currentUser && currentUser.role!=="client" && !currentUser.isClient;
+  const effectiveWallpaper = wallpaper==="auto" ? (systemPrefersDark?"dark":"light") : wallpaper==="nile" ? (nileOn?"nile":"light") : wallpaper;
   // Invoice conversion flow
   const [convertQuote, setConvertQuote] = useState(null);
   const [leadQuote, setLeadQuote] = useState(null);   // prefill for a quote started from the Leads center
@@ -61477,7 +61579,7 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
   const handleWallpaperChange = (key) => {
     setWallpaper(key);
     // Also update the dark state for compatibility
-    setDark(key!=="light"&&key!=="soft");
+    setDark(key!=="light"&&key!=="soft"&&key!=="nile");
   };
 
   const saveQuote = async (payload, isEdit=false) => {
@@ -64420,6 +64522,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
         <button onClick={stopImpersonating} style={{background:"#fdfdfd",color:"#111827",border:"none",borderRadius:6,padding:"6px 14px",fontWeight:700,fontSize:12,cursor:"pointer",minHeight:32}}>Return to my account</button>
       </div>
     )}
+    {nileOn&&<NileSky/>}
     <div className="app-shell" style={{display:"flex",position:"relative",overflow:"hidden",...(impersonatorUser?{marginTop:48,height:"calc(var(--app-height, 100dvh) - 48px)"}:{})}}>
 
       {/* Sidebar — hidden on mobile (uses drawer instead) */}
@@ -64514,10 +64617,10 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
               {/* Right actions */}
               <div style={{display:"flex",alignItems:"center",gap:isMobile?8:4,flexShrink:0}}>
                 {/* Theme toggle */}
-                {!nbOn()&&<button onClick={()=>handleWallpaperChange(["light","soft"].includes(wallpaper)?"dark":"light")} aria-label="Toggle theme" style={isMobile
+                {!nbOn()&&<button onClick={()=>handleWallpaperChange(["light","soft","nile"].includes(wallpaper)?"dark":"light")} aria-label="Toggle theme" style={isMobile
                   ?{padding:0,borderRadius:"50%",width:38,height:38,background:"var(--surface2)",color:"var(--text2)",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}
                   :{padding:8,borderRadius:8,color:"var(--text3)",minHeight:44,minWidth:44,display:"flex",alignItems:"center",justifyContent:"center"}}>
-                    <Ico d={["light","soft"].includes(wallpaper)?Icons.moon:Icons.sun} size={isMobile?16:17}/>
+                    <Ico d={["light","soft","nile"].includes(wallpaper)?Icons.moon:Icons.sun} size={isMobile?16:17}/>
                   </button>}
 
                 {nbOn()&&!isMobile&&<>
@@ -64652,6 +64755,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
                 else if(type==="update_reply_bot_settings") await saveReplyBotSettings(payload.clientId, payload.clientName, payload.patch);
               }}
             />}
+          {nileOn&&<NilePanel/>}
           {page==="dashboard"&&<DashboardPage data={data} currentUser={currentUser} setPage={setPage} appSettings={appSettings}
               onDecideLeaveRequest={decideLeaveRequest}
               onAddClient={()=>setShowFABClient(true)}
