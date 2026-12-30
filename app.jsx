@@ -44327,10 +44327,11 @@ function PartnerDetail({start,partnerKey,partnerInKey,partnerName,ledger,onBack,
   const elapsedMonths = allMonthKeys.length ? (()=>{
     const sorted = allMonthKeys.sort();
     const [fy,fm] = sorted[0].split("-").map(Number);
-    const now = new Date();
-    return Math.max(1,(now.getFullYear()-fy)*12 + (now.getMonth()+1-fm) + 1);
+    const now = new Date(), y = sfYearOf(range); // a finished year or a picked month ends there, not today
+    const [ty,tm] = y&&Number(y)<now.getFullYear() ? [Number(y),12] : range==="specific_month"&&selectedMonth ? selectedMonth.split("-").map(Number) : [now.getFullYear(),now.getMonth()+1];
+    return Math.max(1,(ty-fy)*12 + (tm-fm) + 1);
   })() : 1;
-  const avgPerMonth = totalOut/elapsedMonths;
+  const avgPerMonth = Math.abs(netBalance)/elapsedMonths; // from the net: withdrawn minus put in
 
   return (
     <div style={{display:"flex",flexDirection:"column",gap:16}} className="fade-in">
@@ -44348,7 +44349,7 @@ function PartnerDetail({start,partnerKey,partnerInKey,partnerName,ledger,onBack,
         </div>
         <div style={{textAlign:"right"}}>
           <p style={{fontSize:22,fontWeight:800,color:netBalance>=0?"#10b981":"#ef4444"}}>Net {netBalance>=0?"+":"−"}EGP {Math.round(Math.abs(netBalance)).toLocaleString()}</p>
-          <p style={{fontSize:11,color:"var(--text3)",marginTop:2}}>EGP {Math.round(avgPerMonth).toLocaleString()} avg withdrawn / month</p>
+          <p style={{fontSize:11,color:"var(--text3)",marginTop:2}}>EGP {Math.round(avgPerMonth).toLocaleString()} avg net {netBalance>0?"put in":"withdrawn"} / month</p>
         </div>
       </div>
 
@@ -45131,7 +45132,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
     return {
       key:outKey, inKey, name, total, contributions, netBalance,
       count: withdrawalTxns.length, contributionCount: contributionTxns.length,
-      avgPerMonth: total/elapsedMonths,
+      avgPerMonth: Math.abs(netBalance)/elapsedMonths,
       lastDate: allTxns.reduce((max,l)=>(!max||new Date(l.date)>new Date(max))?l.date:max,null),
     };
   }).filter(p=>p.count>0||p.contributionCount>0).sort((a,b)=>b.total-a.total);
@@ -45442,7 +45443,7 @@ No markdown, no explanation.`;
                   <Avatar name={p.name} size={34}/>
                   <div style={{flex:1,minWidth:0}}>
                     <p style={{fontSize:13,fontWeight:700,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.name}</p>
-                    <p style={{fontSize:11,color:"var(--text3)"}}>{p.count} withdrawal{p.count!==1?"s":""} · EGP {Math.round(p.avgPerMonth).toLocaleString()} avg/mo · last {fmtDate(p.lastDate)}</p>
+                    <p style={{fontSize:11,color:"var(--text3)"}}>{p.count} withdrawal{p.count!==1?"s":""} · EGP {Math.round(p.avgPerMonth).toLocaleString()} avg net {p.netBalance>0?"put in":"withdrawn"}/mo · last {fmtDate(p.lastDate)}</p>
                   </div>
                   <div style={{textAlign:"right",flexShrink:0}}>
                     <p style={{fontSize:14,fontWeight:800,color:"#ef4444"}}>−EGP {Math.round(p.total).toLocaleString()}</p>
