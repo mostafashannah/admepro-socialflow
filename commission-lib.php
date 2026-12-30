@@ -148,3 +148,14 @@ function commission_my_totals(PDO $pdo, array $member, DateTime $now): ?array {
     $sc = calc_am_score($pdo, (string)$member['id'], (string)$member['email']); $rate = commission_multiplier($sc['score']);
     return ['label' => $label, 'so_far' => round($sum), 'expected' => round($exp), 'rate' => (int)round($rate * 100), 'score' => $sc['score'], 'payout' => round($exp * $rate)];
 }
+/** One person's sales commission this month and last month, totals only, or null when no client gives them one. In full: the score never changes it. */
+function commission_my_sales(PDO $pdo, array $member, DateTime $now): ?array {
+    $tz = $now->getTimezone(); $a = new DateTime($now->format('Y-m-01'), $tz); $b = (clone $a)->modify('+1 month'); $p = (clone $a)->modify('-1 month'); $sum = 0.0; $last = 0.0; $any = false;
+    foreach ($pdo->query("SELECT name, account_manager_commissions FROM clients WHERE account_manager_commissions LIKE '%_sales%'")->fetchAll(PDO::FETCH_ASSOC) as $c) {
+        $s = (json_decode((string)$c['account_manager_commissions'], true) ?: [])['_sales'] ?? null; $pct = is_array($s) ? (float)($s['percentage'] ?? 0) : 0;
+        if ($pct <= 0 || (string)($s['member_id'] ?? '') !== (string)$member['id']) continue; $any = true;
+        foreach (sales_rows($s, client_payments_rows($pdo, $c['name'], new DateTime('2000-01-01'), $b)) as $r) { if ($r['cur'] !== 'EGP') continue;
+            if ($r['date'] >= $a->format('Y-m-d')) $sum += $r['amount'] * $pct / 100; elseif ($r['date'] >= $p->format('Y-m-d')) $last += $r['amount'] * $pct / 100; }
+    }
+    return $any ? ['label' => $a->format('F Y'), 'so_far' => round($sum), 'paid_on' => $b->format('Y-m-d'), 'last_label' => $p->format('F Y'), 'last' => round($last)] : null;
+}
