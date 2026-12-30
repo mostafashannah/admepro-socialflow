@@ -43041,6 +43041,43 @@ function SubCatField({category,description,value,onChange}) {   // value null = 
   return <Field label="Sub-category" hint={value===null&&sfSubGuess(category,description)?"Chosen from the description. You can change it":"Optional"}><select value={value===null?sfSubGuess(category,description):value} onChange={e=>onChange(e.target.value)} aria-label="Sub-category" style={inputSt}><option value="">None</option>{EXPENSE_SUBS[category].map(x=><option key={x} value={x}>{x}</option>)}</select></Field>;
 }
 const sfSubPayload = (type,category,description,sub) => !sfSubsOn ? {} : {sub_category: type==="out"&&category==="ads" ? (sub||null) : type==="out"&&EXPENSE_SUBS[category] ? ((sub===null?sfSubGuess(category,description):EXPENSE_SUBS[category].includes(sub)?sub:"")||null) : null};
+// VAT on a transaction. expenses.amount is always the full money that moved; vat_amount is the VAT inside it. Shown once the database has the column.
+let sfVatOn = false;
+const SF_VAT = 14, sfNoVat = category => category==="salaries"||String(category||"").startsWith("partner_")||category==="debt_repayment";
+const sfVatStart = e => ({on:Number(e?.vat_amount)>0, rate:Number(e?.vat_rate)||SF_VAT});
+// The amount typed in the form is always without VAT: a saved line shows its amount minus the VAT when it is edited.
+const sfNoVatAmount = (v,e) => v==null?"":String(Math.round((Number(v)-(Number(e?.vat_amount)||0))*100)/100);
+const sfVatCalc = (amount,v,category) => { const a=Number(amount)||0, rate=Number(v.rate)||0, on=sfVatOn&&v.on&&rate>0&&!sfNoVat(category), c=x=>Math.round(x*100)/100, vat=on?c(a*rate/100):0; return {on,vat,total:on?c(a+vat):a,net:a}; };
+const sfVatPayload = (amount,v,category) => { if(!sfVatOn) return {}; const x=sfVatCalc(amount,v,category); return {vat_amount:x.on?x.vat:null, vat_rate:x.on?Number(v.rate):null}; };
+function VatField({amount,currency,category,value,onChange}) {
+  if(!sfVatOn||sfNoVat(category)) return null;
+  const v=value, x=sfVatCalc(amount,v,category), n=z=>z.toLocaleString("en-US",{maximumFractionDigits:2}), row=(l,z,b)=><div style={{display:"flex",justifyContent:"space-between",fontWeight:b?700:400}}><span>{l}</span><span>{currency} {n(z)}</span></div>;
+  return <div style={{border:"1px solid var(--border)",borderRadius:12,padding:12,display:"flex",flexDirection:"column",gap:10}}>
+    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10}}><span><b style={{fontSize:13}}>Paid with VAT</b><span style={{display:"block",fontSize:12,color:"var(--text2)"}}>Write the amount without VAT. It is added on top</span></span>
+      <button type="button" role="switch" aria-checked={v.on} aria-label="Paid with VAT" onClick={()=>onChange({...v,on:!v.on})} style={{width:46,height:28,borderRadius:99,border:"none",background:v.on?"#05944F":"var(--border2)",position:"relative",flexShrink:0}}><i style={{position:"absolute",top:3,left:v.on?21:3,width:22,height:22,borderRadius:"50%",background:"#fdfdfd",transition:"left .15s"}}/></button></div>
+    {v.on&&<><div style={{display:"flex",gap:8,flexWrap:"wrap"}}><label style={{display:"flex",alignItems:"center",gap:6,fontSize:12.5}}><input type="number" min="0" max="100" step="0.5" value={v.rate} onChange={e=>onChange({...v,rate:e.target.value})} aria-label="VAT rate" style={{...inputSt,width:72,padding:"8px 10px"}}/>%</label></div>
+      {x.total>0&&<div style={{fontSize:13,display:"flex",flexDirection:"column",gap:3}}>{row("Before VAT",x.net)}{row("VAT",x.vat)}{row("Total paid",x.total,true)}</div>}</>}
+  </div>;
+}
+// Every line with VAT: what was typed on transactions, and the VAT inside payments of invoices that have a tax rate.
+const sfVatRows = (expenses,payments,invoices) => [
+  ...(expenses||[]).filter(e=>Number(e.vat_amount)>0).map(e=>({id:"exp_"+e.id,dir:(e.type||"out")==="in"?"in":"out",date:String(e.date||"").slice(0,10),name:e.description||"",amount:Number(e.amount)||0,vat:Number(e.vat_amount),currency:e.currency||"EGP",source:"Transaction"})),
+  ...(payments||[]).map(p=>{ const inv=(invoices||[]).find(i=>i.id===p.invoice_id)||(invoices||[]).find(i=>i.invoice_number&&i.invoice_number===p.invoice_number), t=Number(inv?.tax_rate)||0; if(!(t>0)) return null; const a=Number(p.amount)||0; return {id:"pay_"+p.id,dir:"in",date:String(p.payment_date||"").slice(0,10),name:`${inv.client_name||""} · ${inv.invoice_number||"Invoice"}`,amount:a,vat:Math.round(a*t/(100+t)*100)/100,currency:p.currency||inv.currency||"EGP",source:"Invoice payment"}; }).filter(Boolean)].filter(x=>x.date&&x.vat>0);
+function VatView({rows,onOpen}) {
+  const egp=rows.filter(x=>sfIsEgp(x.currency)), other=rows.length-egp.length, months=[...new Set(egp.map(x=>x.date.slice(0,7)))].sort().reverse(), nowM=sfLocalDay().slice(0,7), [m,setM]=useState("all"), [dir,setDir]=useState("all");
+  const sum=(l,d)=>l.filter(x=>x.dir===d).reduce((a,x)=>a+x.vat,0), n=v=>`EGP ${Math.round(v).toLocaleString()}`, name=k=>new Date(k+"-01T00:00:00").toLocaleDateString("en-US",{month:"long",year:"numeric"});
+  const cur=m==="all"?egp:egp.filter(x=>x.date.slice(0,7)===m), list=cur.filter(x=>dir==="all"||x.dir===dir).sort((a,b)=>b.date.localeCompare(a.date)), vi=sum(cur,"in"), vo=sum(cur,"out"), net=vi-vo, card={background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)"};
+  const tile=(l,v,c,sub,k)=><button key={l} onClick={()=>k&&setDir(d=>d===k?"all":k)} aria-pressed={k?dir===k:undefined} style={{...card,padding:16,textAlign:"left",borderColor:k&&dir===k?"var(--accent)":"var(--border)",cursor:k?"pointer":"default"}}><p style={{fontSize:12.5,fontWeight:600,color:"var(--text2)"}}>{l}</p><p style={{fontSize:22,fontWeight:800,marginTop:4,color:c}}>{n(v)}</p><p style={{fontSize:12,color:"var(--text2)",marginTop:2}}>{sub}</p></button>;
+  return <div style={{display:"flex",flexDirection:"column",gap:16}}>
+    <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><select value={m} onChange={e=>setM(e.target.value)} aria-label="VAT month" style={{...inputSt,width:"auto",minWidth:180}}><option value="all">All time</option>{[...new Set([nowM,...months])].map(k=><option key={k} value={k}>{name(k)}</option>)}</select>
+      <button disabled={!list.length} onClick={()=>downloadCsv(`vat_${m}_${dir}.csv`,list.map(x=>({date:x.date,direction:x.dir==="in"?"VAT in":"VAT out",description:x.name,before_vat:(x.amount-x.vat).toFixed(2),vat:x.vat.toFixed(2),total:x.amount.toFixed(2),source:x.source})),["date","direction","description","before_vat","vat","total","source"])} style={{padding:"10px 14px",borderRadius:8,background:"var(--surface2)",border:"1px solid var(--border)",fontSize:13,fontWeight:600,opacity:list.length?1:.5}}>Export CSV</button></div>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12}}>{tile("VAT in",vi,"#05944F","Collected from clients","in")}{tile("VAT out",vo,"#E11900","Paid on expenses","out")}{tile(net>=0?"To pay (in − out)":"Credit (out − in)",Math.abs(net),"var(--text)",net>=0?"More collected than paid":"More paid than collected")}</div>
+    {m==="all"&&months.length>0&&<div style={{...card,overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}><thead><tr>{["Month","VAT in","VAT out","Difference"].map((h,i)=><th key={h} style={{textAlign:i?"right":"left",padding:"12px 16px",fontSize:12,color:"var(--text2)"}}>{h}</th>)}</tr></thead><tbody>{months.map(k=>{ const l=egp.filter(x=>x.date.slice(0,7)===k), a=sum(l,"in"), b=sum(l,"out"); return <tr key={k} onClick={()=>setM(k)} style={{borderTop:"1px solid var(--border)",cursor:"pointer"}}><td style={{padding:"11px 16px"}}><button style={{fontWeight:600,textAlign:"left"}}>{name(k)}</button></td><td style={{textAlign:"right",padding:"11px 16px"}}>{Math.round(a).toLocaleString()}</td><td style={{textAlign:"right",padding:"11px 16px"}}>{Math.round(b).toLocaleString()}</td><td style={{textAlign:"right",padding:"11px 16px",fontWeight:700}}>{Math.round(a-b).toLocaleString()}</td></tr>; })}</tbody></table></div>}
+    <div style={{...card,overflow:"hidden"}}><h3 style={{fontWeight:700,fontSize:14,padding:"14px 18px"}}>{dir==="in"?"VAT in":dir==="out"?"VAT out":"All VAT lines"} · {list.length}</h3>
+      {!list.length?<p style={{padding:"0 18px 18px",fontSize:13,color:"var(--text2)"}}>{sfVatOn?`No VAT ${m==="all"?"yet":"in this month"}. Turn on "Paid with VAT" when you add or edit a transaction.`:"The VAT switch appears after the database step is run on the server."}</p>:list.map(x=><button key={x.id} onClick={()=>onOpen(x.id)} style={{width:"100%",textAlign:"left",display:"flex",gap:12,alignItems:"center",padding:"11px 18px",borderTop:"1px solid var(--border)"}}><span style={{flex:1,minWidth:0}}><b style={{display:"block",fontSize:13,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{x.name}</b><span style={{fontSize:12,color:"var(--text2)"}}>{x.date} · {x.source} · total EGP {Math.round(x.amount).toLocaleString()}</span></span><b style={{fontSize:13,flexShrink:0,color:x.dir==="in"?"#05944F":"#E11900"}}>{x.dir==="in"?"In":"Out"} {n(x.vat)}</b></button>)}</div>
+    {other>0&&<p style={{fontSize:12,color:"var(--text2)"}}>{other} line{other===1?" is":"s are"} in another currency and not counted here.</p>}
+  </div>;
+}
 const EXPENSE_CAT_MAP = Object.fromEntries(EXPENSE_CATEGORIES.map(c=>[c.k,c]));
 const INCOME_CATEGORIES = [
   {k:"client_payment", l:"Client Payment", color:"#10b981"},
@@ -43068,7 +43105,7 @@ function AddExpenseModal({open,onClose,onAdd,onSave,initial,clientNames=[],team=
   const [type,setType] = useState(initial?.type||"out");
   const [category,setCategory] = useState(initial?.category||"other");
   const [description,setDescription] = useState(initial?.description||"");
-  const [amount,setAmount] = useState(initial?.amount!=null?String(initial.amount):"");
+  const [amount,setAmount] = useState(initial?.amount!=null?sfNoVatAmount(initial.amount,initial):"");
   const [currency,setCurrency] = useState(initial?.currency||"EGP");
   const [date,setDate] = useState(initial?.date||new Date().toISOString().split("T")[0]);
   const [method,setMethod] = useState(initial?.method||"");
@@ -43079,21 +43116,22 @@ function AddExpenseModal({open,onClose,onAdd,onSave,initial,clientNames=[],team=
   const isClientMatch = (d) => clientNames.includes(d);
   const [clientMode,setClientMode] = useState(initial?.description&&!isClientMatch(initial.description) ? "manual" : "select");
   const [sub,setSub] = useState(initial?(initial.sub_category||""):null);
+  const [vat,setVat] = useState(()=>sfVatStart(initial));
   const [outstandingKind,setOutstandingKind] = useState(initial?.outstanding_kind||"team_member");
   const [outstandingMemberId,setOutstandingMemberId] = useState(initial?.outstanding_kind==="team_member"?(initial?.team_member_id||""):"");
   const [outstandingMonths,setOutstandingMonths] = useState(initial?.outstanding_months||3);
   const [outstandingRate,setOutstandingRate] = useState(initial?.outstanding_monthly_interest_rate||FAWRY_INSTALLMENT_RATES[3]);
-  const [outstandingPrincipal,setOutstandingPrincipal] = useState(initial?.outstanding_principal_amount!=null?String(initial.outstanding_principal_amount):(initial?.amount!=null?String(initial.amount):""));
+  const [outstandingPrincipal,setOutstandingPrincipal] = useState(initial?.outstanding_principal_amount!=null?sfNoVatAmount(initial.outstanding_principal_amount,initial):(initial?.amount!=null?sfNoVatAmount(initial.amount,initial):""));
   const cats = type==="out" ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
   const isClientPayment = category==="client_payment";
   const isSalary = category==="salaries";
   const isOutstanding = method==="Outstanding";
-  const outstandingPlan = isOutstanding&&outstandingKind==="installment" ? computeInstallmentPlan(outstandingPrincipal, outstandingRate, outstandingMonths) : null;
+  const outstandingPlan = isOutstanding&&outstandingKind==="installment" ? computeInstallmentPlan(sfVatCalc(outstandingPrincipal,vat,category).total, outstandingRate, outstandingMonths) : null;
 
   React.useEffect(()=>{
     if(!open) return;
-    setType(initial?.type||"out"); setCategory(initial?.category||"other"); setSub(initial?(initial.sub_category||""):null);
-    setDescription(initial?.description||""); setAmount(initial?.amount!=null?String(initial.amount):"");
+    setType(initial?.type||"out"); setCategory(initial?.category||"other"); setSub(initial?(initial.sub_category||""):null); setVat(sfVatStart(initial));
+    setDescription(initial?.description||""); setAmount(initial?.amount!=null?sfNoVatAmount(initial.amount,initial):"");
     setCurrency(initial?.currency||"EGP"); setDate(initial?.date||new Date().toISOString().split("T")[0]);
     setMethod(initial?.method||""); setTeamMemberId(initial?.team_member_id||""); setSalaryMonth(initial?.salary_month||""); setOtherMemberName("");
     setClientMode(initial?.description&&!isClientMatch(initial.description) ? "manual" : "select");
@@ -43101,10 +43139,10 @@ function AddExpenseModal({open,onClose,onAdd,onSave,initial,clientNames=[],team=
     setOutstandingMemberId(initial?.outstanding_kind==="team_member"?(initial?.team_member_id||""):"");
     setOutstandingMonths(initial?.outstanding_months||3);
     setOutstandingRate(initial?.outstanding_monthly_interest_rate||FAWRY_INSTALLMENT_RATES[3]);
-    setOutstandingPrincipal(initial?.outstanding_principal_amount!=null?String(initial.outstanding_principal_amount):(initial?.amount!=null?String(initial.amount):""));
+    setOutstandingPrincipal(initial?.outstanding_principal_amount!=null?sfNoVatAmount(initial.outstanding_principal_amount,initial):(initial?.amount!=null?sfNoVatAmount(initial.amount,initial):""));
   },[open,initial]);
 
-  const reset = () => { setType("out"); setCategory("other"); setSub(null); setDescription(""); setAmount(""); setDate(new Date().toISOString().split("T")[0]); setMethod(""); setTeamMemberId(""); setOtherMemberName(""); setSalaryMonth(""); setClientMode("select"); };
+  const reset = () => { setType("out"); setCategory("other"); setSub(null); setVat(sfVatStart()); setDescription(""); setAmount(""); setDate(new Date().toISOString().split("T")[0]); setMethod(""); setTeamMemberId(""); setOtherMemberName(""); setSalaryMonth(""); setClientMode("select"); };
   const isInstallmentMode = isOutstanding&&outstandingKind==="installment";
   const submit = async () => {
     if(!description.trim()||sfAdMissing(type,category,sub)) return;
@@ -43112,18 +43150,19 @@ function AddExpenseModal({open,onClose,onAdd,onSave,initial,clientNames=[],team=
     if(isOutstanding&&outstandingKind==="team_member"&&!outstandingMemberId) return;
     if(isInstallmentMode&&(!outstandingPrincipal||Number(outstandingPrincipal)<=0)) return;
     setSaving(true);
-    const payload = {type,category,...sfSubPayload(type,category,description,sub),description:description.trim(),amount:isInstallmentMode?0:Number(amount),currency,date,method:method||null,team_member_id:isSalary&&teamMemberId!=="__other__"?(teamMemberId||null):null,salary_month:isSalary?(salaryMonth||null):null};
+    const full=sfVatCalc(amount,vat,category).total;
+    const payload = {type,category,...sfVatPayload(isInstallmentMode?outstandingPrincipal:amount,vat,category),...sfSubPayload(type,category,description,sub),description:description.trim(),amount:isInstallmentMode?0:full,currency,date,method:method||null,team_member_id:isSalary&&teamMemberId!=="__other__"?(teamMemberId||null):null,salary_month:isSalary?(salaryMonth||null):null};
     if(isOutstanding) {
       payload.outstanding_kind = outstandingKind;
       payload.outstanding_status = initial?.outstanding_status||"outstanding";
       if(outstandingKind==="team_member") {
         payload.team_member_id = outstandingMemberId;
-        payload.outstanding_total_payable = Number(amount);
-        payload.outstanding_principal_amount = Number(amount);
+        payload.outstanding_total_payable = full;
+        payload.outstanding_principal_amount = full;
       } else {
         payload.outstanding_months = Number(outstandingMonths);
         payload.outstanding_monthly_interest_rate = Number(outstandingRate);
-        payload.outstanding_principal_amount = Number(outstandingPrincipal);
+        payload.outstanding_principal_amount = sfVatCalc(outstandingPrincipal,vat,category).total;
         payload.outstanding_total_payable = outstandingPlan.totalPayable;
         payload.amount = outstandingPlan.totalPayable;
       }
@@ -43178,7 +43217,7 @@ function AddExpenseModal({open,onClose,onAdd,onSave,initial,clientNames=[],team=
           </Field>
         )}
         {isClientPayment ? (
-          <Field label="Client" required hint={clientMode==="select"?"From payment history":"Not in the list? Type it manually"}>
+          <Field label="Client" required hint={clientMode==="select"?"All your clients":"Not in the list? Type it manually"}>
             {clientMode==="select" ? (
               <select value={clientNames.includes(description)?description:""} onChange={e=>{
                 if(e.target.value==="__other__") { setClientMode("manual"); setDescription(""); }
@@ -43217,6 +43256,7 @@ function AddExpenseModal({open,onClose,onAdd,onSave,initial,clientNames=[],team=
             </Field>
           </div>
         )}
+        <VatField amount={isInstallmentMode?outstandingPrincipal:amount} currency={currency} category={category} value={vat} onChange={setVat}/>
         <Field label="Date">
           <input type="date" value={date} onChange={e=>setDate(e.target.value)} style={inputSt}/>
         </Field>
@@ -43280,6 +43320,7 @@ function AddExpenseModal({open,onClose,onAdd,onSave,initial,clientNames=[],team=
 // pattern is used here rather than risk the same unexplained failure.)
 function AddTransactionPage({onBack,onAdd,clientNames=[],team=[]}) {
   const [sub,setSub] = useState(null);
+  const [vat,setVat] = useState(()=>sfVatStart());
   const {isMobile} = useResponsive();
   const [type,setType] = useState("out");
   const [category,setCategory] = useState("other");
@@ -43301,24 +43342,25 @@ function AddTransactionPage({onBack,onAdd,clientNames=[],team=[]}) {
   const isClientPayment = category==="client_payment";
   const isSalary = category==="salaries";
   const isOutstanding = method==="Outstanding";
-  const outstandingPlan = isOutstanding&&outstandingKind==="installment" ? computeInstallmentPlan(amount, outstandingRate, outstandingMonths) : null;
+  const outstandingPlan = isOutstanding&&outstandingKind==="installment" ? computeInstallmentPlan(sfVatCalc(amount,vat,category).total, outstandingRate, outstandingMonths) : null;
 
   const submit = async () => {
     if(!amount||Number(amount)<=0||!description.trim()||sfAdMissing(type,category,sub)) return;
     if(isOutstanding&&outstandingKind==="team_member"&&!outstandingMemberId) return;
     setSaving(true);
-    const payload = {type,category,...sfSubPayload(type,category,description,sub),description:description.trim(),amount:Number(amount),currency,date,method:method||null,team_member_id:isSalary&&teamMemberId!=="__other__"?(teamMemberId||null):null,salary_month:isSalary?(salaryMonth||null):null};
+    const full=sfVatCalc(amount,vat,category).total;
+    const payload = {type,category,...sfVatPayload(amount,vat,category),...sfSubPayload(type,category,description,sub),description:description.trim(),amount:full,currency,date,method:method||null,team_member_id:isSalary&&teamMemberId!=="__other__"?(teamMemberId||null):null,salary_month:isSalary?(salaryMonth||null):null};
     if(isOutstanding) {
       payload.outstanding_kind = outstandingKind;
       payload.outstanding_status = "outstanding";
       if(outstandingKind==="team_member") {
         payload.team_member_id = outstandingMemberId;
-        payload.outstanding_total_payable = Number(amount);
-        payload.outstanding_principal_amount = Number(amount);
+        payload.outstanding_total_payable = full;
+        payload.outstanding_principal_amount = full;
       } else {
         payload.outstanding_months = Number(outstandingMonths);
         payload.outstanding_monthly_interest_rate = Number(outstandingRate);
-        payload.outstanding_principal_amount = Number(amount);
+        payload.outstanding_principal_amount = full;
         payload.outstanding_total_payable = outstandingPlan.totalPayable;
         payload.amount = outstandingPlan.totalPayable; // the real eventual cost including interest, not just the principal typed above
       }
@@ -43371,7 +43413,7 @@ function AddTransactionPage({onBack,onAdd,clientNames=[],team=[]}) {
           </Field>
         )}
         {isClientPayment ? (
-          <Field label="Client" required hint={clientMode==="select"?"From payment history":"Not in the list? Type it manually"}>
+          <Field label="Client" required hint={clientMode==="select"?"All your clients":"Not in the list? Type it manually"}>
             {clientMode==="select" ? (
               <select value={clientNames.includes(description)?description:""} onChange={e=>{
                 if(e.target.value==="__other__") { setClientMode("manual"); setDescription(""); }
@@ -43403,6 +43445,7 @@ function AddTransactionPage({onBack,onAdd,clientNames=[],team=[]}) {
             </select>
           </Field>
         </div>
+        <VatField amount={amount} currency={currency} category={category} value={vat} onChange={setVat}/>
         <Field label="Date">
           <input type="date" value={date} onChange={e=>setDate(e.target.value)} style={inputSt}/>
         </Field>
@@ -43578,6 +43621,7 @@ function TransactionDetailPage({txn,currentUser,canManage,isAdmin,onBack,onEdit,
         <div style={{marginTop:10}}>
           {row("Category", txn.label+(txn.subCat?` · ${txn.subCat}`:""))}
           {txn.sub && row("Description", txn.sub)}
+          {Number(txn.raw?.vat_amount)>0 && row(`VAT ${Number(txn.raw.vat_rate)||SF_VAT}%`, `${txn.currency} ${Number(txn.raw.vat_amount).toLocaleString("en-US",{maximumFractionDigits:2})} (${txn.currency} ${(Number(txn.raw.amount)-Number(txn.raw.vat_amount)).toLocaleString("en-US",{maximumFractionDigits:2})} before VAT)`)}
           {row("Date", fmtTxnDateTime(txn))}
           {row("Source", txn.source)}
           {txn.channelSource && row("Recorded Via", txn.channelSource==="whatsapp"?"WhatsApp Pro":"App")}
@@ -44797,7 +44841,7 @@ function TerminationDeductionPanel({run, member, rules, onApply}) {
 }
 
 function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expenses,clients=[],financeClientNotes=[],team=[],currentUser,onAddExpense,onDeleteExpense,onEditExpense,onAddExpenseComment,onRefresh,onRenameClient,onSaveClientNote,onUpdateClient,activityLogs=[],payrollRuns=[],onDecidePayrollRun,onApplyTerminationDeduction,onDecideOverageDeduction,attendanceRules}) {
-  sfSubsOn = expenses.some(e=>"sub_category" in e);
+  sfSubsOn = expenses.some(e=>"sub_category" in e); sfVatOn = expenses.some(e=>"vat_amount" in e);
   sfAdClients = clients.filter(c=>c.name&&c.name.trim().toLowerCase()!=="admepro").slice().sort((a,b)=>a.name.localeCompare(b.name));
   const [bigClosed, setBigClosed] = useState("");
   const {isMobile} = useResponsive();
@@ -44856,6 +44900,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
   const openPartnersTab = () => { pushFinanceHistory({view:"partners"}); setView("partners"); };
   const openPayrollTab = () => { pushFinanceHistory({view:"payroll"}); setView("payroll"); };
   const openAiTab = () => { pushFinanceHistory({view:"ai"}); setView("ai"); };
+  const openVatTab = () => { pushFinanceHistory({view:"vat"}); setView("vat"); };
   const openForecastTab = () => { pushFinanceHistory({view:"forecast"}); setView("forecast"); };
   const openOverviewTab = () => { pushFinanceHistory({view:"overview"}); setView("overview"); };
   const openOutstandingTab = () => { pushFinanceHistory({view:"outstanding"}); setView("outstanding"); };
@@ -44993,6 +45038,8 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
   });
   const paymentClients = Object.values(clientTotals).sort((a,b)=>b.total-a.total);
   const clientNames = paymentClients.map(c=>c.name);
+  // For the "Client" list of a payment: everyone who paid before, plus every client of the Clients page (a new one has no payment yet).
+  const payNames = [...clientNames, ...sfAdClients.map(c=>c.name.trim()).filter(n=>!clientNames.some(x=>x.trim().toLowerCase()===n.toLowerCase()))].filter((n,i,a)=>a.findIndex(x=>x.toLowerCase()===n.toLowerCase())===i);
 
   // Partners — the two fixed partner-withdrawal categories, aggregated like clients
   const PARTNERS = [
@@ -45160,7 +45207,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
       <AddTransactionPage
         onBack={()=>{ setShowAdd(false); window.history.back(); }}
         onAdd={async(payload)=>{ await onAddExpense(payload); setShowAdd(false); }}
-        clientNames={clientNames}
+        clientNames={payNames}
         team={team}
       />
     );
@@ -45178,7 +45225,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
         onEdit={onEditExpense}
         onDelete={onDeleteExpense}
         onAddComment={onAddExpenseComment}
-        clientNames={clientNames}
+        clientNames={payNames}
         team={team}
         activityLogs={activityLogs}
       />
@@ -45249,7 +45296,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
 
       {/* View tabs */}
       <div style={{display:"flex",flexDirection:"row",flexWrap:"wrap",gap:6,width:"100%",minHeight:36,paddingBottom:2,borderBottom:"1px solid var(--border, #e5e7eb)"}}>
-        {[["overview","Overview",openOverviewTab],["clients","Clients",openClientsTab],["partners","Partners",openPartnersTab],["payroll","Payroll",openPayrollTab],["outstanding","Outstanding",openOutstandingTab],["forecast","Forecast",openForecastTab],["ai","AI",openAiTab]].map(([k,l,fn])=>(
+        {[["overview","Overview",openOverviewTab],["clients","Clients",openClientsTab],["partners","Partners",openPartnersTab],["payroll","Payroll",openPayrollTab],["outstanding","Outstanding",openOutstandingTab],["vat","VAT",openVatTab],["forecast","Forecast",openForecastTab],["ai","AI",openAiTab]].map(([k,l,fn])=>(
           <button key={k} type="button" onClick={fn} style={{display:"inline-block",flexShrink:0,whiteSpace:"nowrap",padding:"9px 18px",fontSize:13,fontWeight:600,background:"transparent",borderWidth:"0 0 2px 0",borderStyle:"solid",borderColor:view===k?"var(--accent, #d90b2c)":"transparent",color:view===k?"var(--accent, #d90b2c)":"var(--text2, #6b7280)",cursor:"pointer"}}>{l}</button>
         ))}
       </div>
@@ -45340,6 +45387,8 @@ No markdown, no explanation.`;
             </div>
           )}
         </div>
+      ) : view==="vat" ? (
+        <VatView rows={sfVatRows(expenses,payments,invoices)} onOpen={openTransaction}/>
       ) : view==="forecast" ? (
         <FinanceForecast monthlyByCategory={monthlyByCategory} ledger={ledger} partnerInKeys={PARTNERS.map(p=>p.inKey)} team={team} subscriptions={subscriptions} expenses={expenses} outstandingPayments={outstandingPayments} outstandingPaidByExpense={outstandingPaidByExpense} isMobile={isMobile}/>
       ) : view==="payroll" ? (
