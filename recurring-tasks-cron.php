@@ -57,7 +57,10 @@ foreach ($rows as $r) {
         $created++; $dbg("{$r['title']}: routine created for {$r['assigned_to']}");
         continue;
     }
-    $ins->execute([$r['title'], $r['description'], $r['project_id'], $r['client_id'], $r['client_name'], $r['assigned_to'], $today, $r['due_time'],
+    // Its usual time is taken today: the person's next free time (hard rule: no task on another task's time).
+    require_once __DIR__ . '/slot-rule-lib.php';
+    $at = sf_slot_place($pdo, ['stage' => $r['stage'] ?: 'design', 'assigned_to' => $r['assigned_to'], 'due_date' => $today, 'due_time' => $r['due_time'], 'estimated_minutes' => (int)$r['estimated_minutes'] > 0 ? (int)$r['estimated_minutes'] : 60]);
+    $ins->execute([$r['title'], $r['description'], $r['project_id'], $r['client_id'], $r['client_name'], $r['assigned_to'], $at['due_date'], $at['due_time'],
         (int)$r['estimated_minutes'] > 0 ? (int)$r['estimated_minutes'] : 60, $r['priority'] ?: 'medium', $r['stage'] ?: 'design', $r['post_type'] ?: 'design']);
     $mark->execute([$today, $r['id']]);
     $created++; $dbg("{$r['title']}: created for {$r['assigned_to']}");

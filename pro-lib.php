@@ -1921,6 +1921,10 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
             $changes[] = 'assignee';
         }
         if (!$set) return ['error' => 'Nothing to change — say what to update (date, time, assignee, title, priority, duration, client, description).'];
+        // Hard rule: never on the time of another task of the same person.
+        require_once __DIR__ . '/slot-rule-lib.php';
+        $after = $task; foreach ($set as $i => $sx) $after[trim(strtok($sx, '='))] = $vals[$i];
+        if ($clash = sf_slot_clash($pdo, $after, $task)) return ['error' => sf_slot_message($pdo, $clash, (string)$task['id']) . ' Nothing was changed. Offer that free time, or ask which task to move.'];
         $vals[] = $task['id'];
         $pdo->prepare("UPDATE posts SET " . implode(', ', $set) . " WHERE id = ?")->execute($vals);
         $st = $pdo->prepare("SELECT title, assigned_to, client_name, due_date, due_time, priority, estimated_minutes, stage FROM posts WHERE id = ?"); $st->execute([$task['id']]);
@@ -1984,6 +1988,9 @@ function runProTool(PDO $pdo, string $name, array $input, string $senderRole = '
         $creatorEmail = null;
         if ($senderId) { $em = $pdo->prepare("SELECT email FROM team_members WHERE id = :id LIMIT 1"); $em->execute([':id' => $senderId]); $creatorEmail = $em->fetchColumn() ?: null; }
         $id = sprintf('%04x%04x-%04x-%04x-%04x-%04x%04x%04x', random_int(0, 0xffff), random_int(0, 0xffff), random_int(0, 0xffff), random_int(0, 0x0fff) | 0x4000, random_int(0, 0x3fff) | 0x8000, random_int(0, 0xffff), random_int(0, 0xffff), random_int(0, 0xffff));
+        // Hard rule: never on the time of another task of the same person.
+        require_once __DIR__ . '/slot-rule-lib.php';
+        if ($clash = sf_slot_clash($pdo, ['id' => $id, 'stage' => $stage, 'assigned_to' => $assignee['email'] ?? '', 'due_date' => $due, 'due_time' => $time, 'estimated_minutes' => $mins], null)) return ['error' => sf_slot_message($pdo, $clash, $id) . ' The task was not created. Offer that free time, or ask for another person.'];
         $ins = $pdo->prepare("INSERT INTO posts (id, title, description, client_id, client_name, assigned_to, due_date, due_time, estimated_minutes, priority, stage, platform, post_type, created_by_email)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 'general', ?)");
         $ins->execute([$id, $title, (string)($input['description'] ?? ''), $clientId, $clientName, $assignee['email'] ?? null, $due, $time, $mins, $prio, $stage, $creatorEmail]);

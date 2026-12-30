@@ -30,6 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 // the legacy shared key. $AUTH says which; stage 1 grants both the same access.
 require_once __DIR__ . '/auth-lib.php';
 require_once __DIR__ . '/inline-photo-lib.php';
+require_once __DIR__ . '/slot-rule-lib.php';   // hard rule: no task on the time of another task
 $AUTH = authResolve();
 // Not signed in: only the look of the app (colours/logo/name) may be read, with anything secret removed.
 $ANON = !$AUTH && $_SERVER['REQUEST_METHOD'] === 'GET' && in_array($_GET['table'] ?? '', ['app_settings', 'branding_assets'], true);
@@ -280,6 +281,9 @@ try {
             if (!$record) continue;
             $record = sfPhotoField($table, $record);
             if (empty($record['id'])) $record['id'] = generateUuid();
+            // A new task never lands on a taken time: it goes to that person's next free time (the app says so).
+            $slotOn = $table === 'posts' && !empty($record['due_date']);
+            if ($slotOn) { sf_slot_lock($pdo, true); try { $placed = sf_slot_place($pdo, $record); $record['due_date'] = $placed['due_date']; if (isset($placed['due_time'])) $record['due_time'] = $placed['due_time']; } catch (Throwable $e) { error_log('[slot] ' . $e->getMessage()); } }
             $cols = array_keys($record);
             $colSql = implode(',', array_map('ident', $cols));
             $placeholders = implode(',', array_map(fn($c) => ':' . $c, $cols));
@@ -290,6 +294,7 @@ try {
                 $bind[':' . $k] = normalizeDbValue($v);
             }
             $stmt->execute($bind);
+            if ($slotOn) sf_slot_lock($pdo, false);
             $created[] = $record['id'];
             // A careers guest pass becomes tied to the application it just created.
             if ($GUEST && $table === 'job_applications' && $GUEST['role'] === 'careers') {
@@ -366,6 +371,16 @@ try {
             } catch (Throwable $e) {}
         }
         $body = sfPhotoField($table, $body);
+        // Hard rule: a task can't be saved on the time of another task of the same person, whatever the screen it comes from.
+        $slotOn = $table === 'posts' && array_intersect(SF_SLOT_KEYS, array_keys($body));
+        if ($slotOn) {
+            sf_slot_lock($pdo, true);
+            try {
+                $q = $pdo->prepare("SELECT " . SF_SLOT_COLS . " FROM posts WHERE id = ?"); $q->execute([$id]); $o = $q->fetch(PDO::FETCH_ASSOC);
+                $clash = $o ? sf_slot_clash($pdo, array_merge($o, array_intersect_key($body, array_flip(SF_SLOT_KEYS))), $o) : null;
+                if ($clash) { $msg = sf_slot_message($pdo, $clash, (string)$id); sf_slot_lock($pdo, false); http_response_code(409); echo json_encode(['error' => $msg, 'code' => 'slot_taken', 'task' => $o['title']], JSON_UNESCAPED_UNICODE); exit; }
+            } catch (Throwable $e) { error_log('[slot] ' . $e->getMessage()); }
+        }
         $sets = [];
         $bind = [':id' => $id];
         foreach ($body as $k => $v) {
@@ -375,6 +390,7 @@ try {
         $sql = "UPDATE " . ident($table) . " SET " . implode(',', $sets) . " WHERE id = :id";
         $stmt = $pdo->prepare($sql);
         $stmt->execute($bind);
+        if ($slotOn) sf_slot_lock($pdo, false);
         if ($moved) { try { $pdo->prepare("INSERT INTO work_feedback (created_at, kind, post_id, post_title, client_name, stage, by_email, by_role) VALUES (?, 'move', ?, ?, ?, ?, ?, ?)")
             ->execute([gmdate('Y-m-d H:i:s'), $id, $moved['title'], $moved['client_name'], (string)$moved['stage'], (string)$TEAM['email'], (string)$TEAM['role']]); } catch (Throwable $e) {} }
         // A new password signs that person out of every device (the admin who reset it stays signed in).

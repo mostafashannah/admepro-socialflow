@@ -196,6 +196,15 @@ $postStmt = $pdo->prepare("SELECT id, stage, pre_approval_stage FROM posts WHERE
 $postStmt->execute([':cid' => $cardId]);
 $post = $postStmt->fetch(PDO::FETCH_ASSOC);
 if (!$post) { echo json_encode(["ok" => true]); exit; }
+// Hard rule: a card moved in Trello never puts a task on the time of another task; it gets the person's next free time.
+require_once __DIR__ . '/slot-rule-lib.php';
+function trelloRow(PDO $pdo, $id) { $q = $pdo->prepare("SELECT " . SF_SLOT_COLS . " FROM posts WHERE id = ?"); $q->execute([$id]); return $q->fetch(PDO::FETCH_ASSOC) ?: null; }
+function trelloFreeSlot(PDO $pdo, ?array $was): void {
+    try { $now = $was ? trelloRow($pdo, $was['id']) : null; if (!$now) return; $to = sf_slot_place($pdo, $now, $was);
+        if ($to['due_date'] !== $now['due_date'] || $to['due_time'] !== $now['due_time']) $pdo->prepare("UPDATE posts SET due_date = ?, due_time = ? WHERE id = ?")->execute([$to['due_date'], $to['due_time'], $now['id']]);
+    } catch (Throwable $e) { error_log('[slot] trello: ' . $e->getMessage()); }
+}
+$slotWas = trelloRow($pdo, $post['id']);
 
 // "Comments only" mode ignores everything from Trello EXCEPT one specific
 // bounce-back: a card sent back out of the Client Approval list (e.g.
@@ -213,6 +222,7 @@ if ($direction === 'to_trello_comments_only') {
     }
     $pdo->prepare("UPDATE posts SET stage = :stage, pre_approval_stage = NULL WHERE id = :id")
         ->execute([':stage' => $post['pre_approval_stage'], ':id' => $post['id']]);
+    trelloFreeSlot($pdo, $slotWas);
     echo json_encode(["ok" => true, "action" => "bounced_back", "stage" => $post['pre_approval_stage']]);
     exit;
 }
@@ -243,4 +253,5 @@ if (array_key_exists('due', $old)) {
 if (!$set) { echo json_encode(["ok" => true]); exit; }
 
 $pdo->prepare("UPDATE posts SET " . implode(', ', $set) . " WHERE id = :id")->execute($params);
+trelloFreeSlot($pdo, $slotWas);
 echo json_encode(["ok" => true, "action" => "updated", "updated" => $post['id'], "fields" => array_keys($params)]);
