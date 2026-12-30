@@ -25302,6 +25302,28 @@ function PwResetBox({member, onClose, entity="TeamMember"}) {
   );
 }
 
+// Admin, on a person's profile: clear their missed routines so they stop counting (routine-clear.php). Nothing is deleted, and it can be put back.
+function MissedRoutinesCard({member}) {
+  const [d,setD]=useState(null), [busy,setBusy]=useState(false), [msg,setMsg]=useState("");
+  const call=async(body)=>{ const r=await fetch(window.location.origin+"/routine-clear.php"+(body?"":"?email="+encodeURIComponent(member.email)), body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:member.email,...body})}:undefined), j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||"HTTP "+r.status); return j; };
+  useEffect(()=>{ let on=true; setD(null); setMsg(""); call().then(x=>on&&setD(x)).catch(()=>{}); return ()=>{ on=false; }; },[member.email]);
+  if(!d || (!d.missed && !d.cleared)) return null;
+  const pts=5*d.missed, go=async(action)=>{
+    if(!window.confirm(action==="clear" ? `Clear ${d.missed} missed routine${d.missed===1?"":"s"} of ${member.name} (${fmtDate(d.first)} to ${fmtDate(d.last)})?\n\nThey stop counting as missed, and ${member.name.split(" ")[0]} gets the points back (5 each, up to ${pts}). New routines count as usual. You can put them back later.` : `Put back ${d.cleared} cleared routine${d.cleared===1?"":"s"} of ${member.name} as missed? The points are taken off again.`)) return;
+    setBusy(true); setMsg("");
+    try { const r=await call({action}); const today=sfLocalDay();
+      pointsBridge.patchPosts?.(p=>!p.is_routine||String(p.assigned_to||"").toLowerCase()!==String(member.email).toLowerCase()?p : action==="undo" ? (p.routine_status==="cleared"?{...p,routine_status:"missed"}:p) : (p.routine_status==="missed"||(p.routine_status==="open"&&p.due_date&&String(p.due_date).slice(0,10)<today)?{...p,routine_status:"cleared"}:p));
+      setMsg(action==="clear"?`${r.n} missed routine${r.n===1?"":"s"} cleared.`:`${r.n} put back as missed.`); setD(await call());
+    } catch(e) { setMsg(e.message); } finally { setBusy(false); } };
+  return <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:20,display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+    <div style={{flex:"1 1 220px",minWidth:0}}><h3 style={{fontWeight:700,fontSize:14}}>Missed routines</h3>
+      <p style={{fontSize:12.5,color:"var(--text2)",marginTop:3,lineHeight:1.5}}>{d.missed?`${d.missed} missed, ${fmtDate(d.first)} to ${fmtDate(d.last)}. Each one takes 5 points off.`:"None missed now."}{d.cleared?` ${d.cleared} cleared before.`:""}</p>
+      {msg&&<p role="status" style={{fontSize:12.5,fontWeight:600,marginTop:3}}>{msg}</p>}</div>
+    {d.cleared>0&&<Btn size="sm" variant="secondary" disabled={busy} onClick={()=>go("undo")}>Put back</Btn>}
+    {d.missed>0&&<Btn size="sm" disabled={busy} onClick={()=>go("clear")}>{busy?<Spinner size={13}/>:"Clear missed routines"}</Btn>}
+  </div>;
+}
+
 function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, attendanceRecords, onUpdateAttendance, onBackfillApprovedVacation, onRefundStaleAbsencePenalty, expenses, invoices, payments, subscriptionPayments, canEdit, canEditSalary, onBack, onEdit, onDelete, onSelectMember, currentUser, onImpersonate, onUpdateTeamMember, onAddExpense, appSettings, brandingAssets, perfLogs=[], maiReportSessions=[], leaveCreditEvents=[], payrollRuns=[], onDecidePayrollRun, onAttendanceRecord}) {
   const [editingAttendanceId,setEditingAttendanceId] = useState(null);
   const [attendanceEditDraft,setAttendanceEditDraft] = useState({});
@@ -26252,6 +26274,8 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
           </div>
         );
       })()}
+
+      {currentUser?.role==="admin"&&<MissedRoutinesCard member={member}/>}
 
       {canEditSalary&&(()=>{
         const now = new Date();
@@ -47546,7 +47570,7 @@ function RoutineProgress({post, light=false}) {
   if(!post?.is_routine) return null;
   const {done,total} = routineCounts(post);
   const st = post.routine_status;
-  const label = st==="done" ? (post.routine_flag==="issue"?"⚠️ closed with a problem":"✓ closed") : st==="missed" ? "✗ missed" : `☑ ${done}/${total}`;
+  const label = st==="done" ? (post.routine_flag==="issue"?"⚠️ closed with a problem":"✓ closed") : st==="missed" ? "✗ missed" : st==="cleared" ? "cleared" : `☑ ${done}/${total}`;
   return <span style={{fontSize:10,fontWeight:800,color:light?"#fff":"var(--text2)",whiteSpace:"nowrap"}}>🔁 {label}</span>;
 }
 
@@ -47677,7 +47701,7 @@ function RoutineTaskModal({post, team=[], currentUser, onClose, onSave}) {
   const done = items.filter(i=>i.done).length;
   const allDone = items.length>0 && done===items.length;
   const closed = post.routine_status==="done";
-  const missed = post.routine_status==="missed";
+  const cleared = post.routine_status==="cleared", missed = cleared || post.routine_status==="missed";   // cleared by an admin: closed like a missed one, but it doesn't count
   const [note,setNote] = useState("");
   const [busy,setBusy] = useState(false);
   // Admins / account directors can edit the routine (this day's task, and optionally every future repeat).
@@ -47755,7 +47779,8 @@ function RoutineTaskModal({post, team=[], currentUser, onClose, onSave}) {
             </label>
           ))}
         </div>
-        {missed&&<div style={{padding:"10px 12px",borderRadius:8,background:"#ef444418",color:"#dc2626",fontSize:13,fontWeight:700}}>✗ This routine was not closed in time and has expired as missed.</div>}
+        {cleared&&<div style={{padding:"10px 12px",borderRadius:8,background:"var(--surface2)",fontSize:13,fontWeight:600}}>This routine was missed and then cleared by an admin. It doesn't count.</div>}
+        {missed&&!cleared&&<div style={{padding:"10px 12px",borderRadius:8,background:"#ef444418",color:"#dc2626",fontSize:13,fontWeight:700}}>✗ This routine was not closed in time and has expired as missed.</div>}
         {closed&&(
           <div style={{padding:"10px 12px",borderRadius:8,background:post.routine_flag==="issue"?"#f59e0b18":"#16a34a18",fontSize:13}}>
             <p style={{fontWeight:800,color:post.routine_flag==="issue"?"#b45309":"#15803d"}}>{post.routine_flag==="issue"?"⚠️ Closed — problem reported":"✓ Closed — all good"}</p>
@@ -61862,6 +61887,7 @@ Write in the main language of the files. Return ONLY valid JSON, no markdown:
     logActivity("App Settings Updated","settings","Agency settings changed","success","",currentUser?.email||"admin");
     setToast("Settings saved successfully");
   };
+  pointsBridge.patchPosts = fn => setData(d=>({...d, posts:(d.posts||[]).map(fn)}));   // routines cleared on a profile: the points follow at once
   // A server page saved one flag itself (Website → Media): keep it in our copy too, or the next settings save would write the old value back.
   pointsBridge.mergeFlags = flags => setAppSettings(s=>{ const raw=s?.feature_flags, ff=typeof raw==="string"?parseJ(raw,{}):(raw||{}); return {...s,feature_flags:{...ff,...flags}}; });
 
