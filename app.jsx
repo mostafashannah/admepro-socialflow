@@ -59751,7 +59751,9 @@ function App() {
   useEffect(()=>{ const h=e=>setToast(e.detail); window.addEventListener("sf-ai-popup",h); return ()=>window.removeEventListener("sf-ai-popup",h); },[]);
   // User profile & wallpaper
   const [userProfile, setUserProfile] = useState(null);
-  const [wallpaper, setWallpaper] = useState("light");
+  const [wallpaper, setWallpaper] = useState(()=>{ try{ const w=JSON.parse(localStorage.getItem("sf_theme")||"null"); if(w&&w.email===currentUser?.email&&w.key) return w.key; }catch(e){} return "light"; });
+  const keepTheme = key => { try{ localStorage.setItem("sf_theme",JSON.stringify({email:currentUser?.email,key})); }catch(e){} };   // the last theme on this device: no white flash while the profile loads
+  const themePick = useRef({n:0,last:Promise.resolve()});
   // "Auto" theme — follows the OS/browser's prefers-color-scheme live,
   // including switching mid-session if the user's system theme changes.
   const [systemPrefersDark, setSystemPrefersDark] = useState(()=>{
@@ -61484,7 +61486,7 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
         if(res?.entities?.length) {
           const p = res.entities[0];
           setUserProfile(p);
-          if(p.wallpaper) setWallpaper(p.wallpaper);
+          if(p.wallpaper && !(themePick.current.email===currentUser.email)) { setWallpaper(p.wallpaper); keepTheme(p.wallpaper); }
         }
       } catch(e) { console.log("Profile not found, using defaults"); }
     }
@@ -61580,6 +61582,14 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
     setWallpaper(key);
     // Also update the dark state for compatibility
     setDark(key!=="light"&&key!=="soft"&&key!=="nile");
+    // A tap saves the theme at once. Before, it was lost on refresh without "Save Preference", and the old theme (Auto) came back.
+    const email=currentUser?.email, t=themePick.current; if(!email || impersonatorUser) return;
+    const n=++t.n; t.email=email; keepTheme(key);
+    t.last=t.last.then(async()=>{ if(n!==t.n) return;   // tapped another theme meanwhile: only the last one is saved
+      let ok=false; try{ let id=userProfile?.id; if(!id){ const x=await qe("UserProfile",{user_email:email}); id=x?.entities?.[0]?.id; }
+        if(id) ok=!!(await ue("UserProfile",id,{wallpaper:key})); else { const c=(await ce("UserProfile",[{user_email:email,wallpaper:key}]))?.entities?.[0]; ok=!!(c&&!c._saveError); if(ok&&c.id) setUserProfile(p=>({...p,...c})); }
+      }catch(e){}
+      setToast(ok?"Theme saved":"The theme could not be saved. Please try again."); });
   };
 
   const saveQuote = async (payload, isEdit=false) => {
