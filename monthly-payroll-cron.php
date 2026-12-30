@@ -50,8 +50,9 @@ $dayRate = 30; // salary / 30 as the per-day deduction rate
 // 5th) is always before this cron sees them, so the plain
 // `status != 'inactive'` filter alone would silently skip their final,
 // real partial-month payroll entirely.
+require_once __DIR__ . '/allowance-lib.php'; $al = al_ready($pdo);
 $members = $pdo->prepare(
-    "SELECT id, name, role, salary, probation_salary, probation_months, vacation_days_used, vacation_days_total, termination_date, employment_type, attendance_policy_exempt, COALESCE(start_date, DATE(created_at)) AS start_date FROM team_members
+    "SELECT id, name, role, salary, " . ($al ? 'allowances' : 'NULL AS allowances') . ", probation_salary, probation_months, vacation_days_used, vacation_days_total, termination_date, employment_type, attendance_policy_exempt, COALESCE(start_date, DATE(created_at)) AS start_date FROM team_members
      WHERE salary IS NOT NULL AND salary > 0
        AND (status != 'inactive' OR (termination_date IS NOT NULL AND termination_date >= :monthStartForTerm))"
 );
@@ -217,7 +218,10 @@ foreach ($members as $m) {
     if (!$isFreelance) { require_once __DIR__ . '/attendance-rules-lib.php'; $deduction = round($deduction + ar_salary_deductions_for_month($pdo, $m['id'], $lastMonth), 2); }
     $net = max(0, $baseSalary - $deduction);
 
+    // Allowances are added after the deductions: they are never reduced.
+    [$alSum, $alList] = al_month($m['allowances'], $lastMonth, $startDay, $endDay, $daysInMonth); $net = round($net + $alSum, 2);
     $insert->execute([$m['id'], $m['name'], $lastMonth, $baseSalary, $overage, $deduction, $net]);
+    if ($alSum > 0) $pdo->prepare("UPDATE payroll_runs SET allowances = ?, allowance_amount = ? WHERE team_member_id = ? AND salary_month = ?")->execute([json_encode($alList, JSON_UNESCAPED_UNICODE), $alSum, $m['id'], $lastMonth]);
     $created++;
 }
 

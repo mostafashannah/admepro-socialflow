@@ -79,9 +79,10 @@ function proratedMonthlySalary($currentSalary, $events, $year, $month, $startDay
     return round($total, 2);
 }
 
+require_once __DIR__ . '/allowance-lib.php'; $al = al_ready($pdo);
 $rows = $pdo->query(
     "SELECT pr.id, pr.termination_deduction, pr.overage_status, pr.team_member_id, pr.member_name, pr.salary_month,
-            tm.role, tm.salary, tm.probation_salary, tm.probation_months, tm.termination_date, tm.employment_type, tm.attendance_policy_exempt,
+            tm.role, tm.salary, " . ($al ? 'tm.allowances' : 'NULL AS allowances') . ", tm.probation_salary, tm.probation_months, tm.termination_date, tm.employment_type, tm.attendance_policy_exempt,
             tm.vacation_days_used, tm.vacation_days_total,
             COALESCE(tm.start_date, DATE(tm.created_at)) AS start_date
      FROM payroll_runs pr JOIN team_members tm ON tm.id = pr.team_member_id
@@ -150,7 +151,9 @@ foreach ($rows as $r) {
     if (!$isFreelance) { require_once __DIR__ . '/attendance-rules-lib.php'; $deduction = round($deduction + ar_salary_deductions_for_month($pdo, $r['team_member_id'], $r['salary_month']), 2); }
     $newNet = max(0, $newBase - $deduction - floatval($r['termination_deduction'] ?? 0));
 
+    [$alSum, $alList] = al_month($r['allowances'], $r['salary_month'], $startDay, $endDay, $daysInMonth); $newNet = round($newNet + $alSum, 2);
     $update->execute([$newBase, $overage, $deduction, $newNet, $r['id']]);
+    if ($al) $pdo->prepare("UPDATE payroll_runs SET allowances = ?, allowance_amount = ? WHERE id = ?")->execute([$alList ? json_encode($alList, JSON_UNESCAPED_UNICODE) : null, $alSum, $r['id']]);
     echo "{$r['member_name']} — {$r['salary_month']}: base -> EGP {$newBase}, overage -> {$overage}d, deduction -> EGP {$deduction}, net -> EGP {$newNet}\n";
     $changed++;
 }

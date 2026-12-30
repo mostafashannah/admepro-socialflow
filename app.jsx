@@ -24514,6 +24514,27 @@ async function computeFirst3MonthsAbsence(member, lastDayISO, rules) {
   return {days:days.size, lateDays, lateHours, rate, amount: Math.round((days.size + lateHours/8)*rate*100)/100};
 }
 
+// Monthly allowances (transportation, mobile, …), paid with the salary: same rules as allowance-lib.php on the server.
+const sfAllowList = v => { let a=v; if(typeof a==="string"){ try{ a=JSON.parse(a); }catch(e){ a=[]; } } return Array.isArray(a)?a:[]; };
+const sfAllowances = (member, month, part=1) => sfAllowList(member?.allowances).filter(a=>Number(a.amount)>0&&(!a.from||month>=a.from)&&(!a.to||month<=a.to)).map(a=>({name:a.name||"Allowance",amount:Math.round(Number(a.amount)*part*100)/100}));
+const sfAllowSum = list => Math.round(list.reduce((a,x)=>a+(Number(x.amount)||0),0)*100)/100;
+const sfAllowText = list => sfAllowList(list).map(a=>`${a.name} EGP ${Math.round(a.amount).toLocaleString()}`).join(" · ");
+function AllowancesField({value,onChange,noSalary}) {
+  const list=value||[], set=(i,p)=>onChange(list.map((a,j)=>j===i?{...a,...p}:a)), KINDS=["Transportation","Mobile"], small={...inputSt,padding:"8px 10px"};
+  return <Field label="Allowances (each month)" hint={noSalary?"Paid with the monthly payroll, so this person needs a salary first":"Added to the salary every month. Never reduced by absence or lateness"}>
+    <div style={{display:"flex",flexDirection:"column",gap:10}}>
+      {list.map((a,i)=>{ const own=!KINDS.includes(a.name); return <div key={i} style={{border:"1px solid var(--border)",borderRadius:12,padding:10,display:"grid",gridTemplateColumns:"minmax(0,1fr) minmax(0,1fr)",gap:8}}>
+        <select value={own?"other":a.name} onChange={e=>set(i,{name:e.target.value==="other"?"":e.target.value})} aria-label="Allowance type" style={small}>{KINDS.map(k=><option key={k} value={k}>{k}</option>)}<option value="other">Other…</option></select>
+        <input type="number" min="0" value={a.amount} onChange={e=>set(i,{amount:e.target.value})} placeholder="EGP a month" aria-label="Amount each month" style={small}/>
+        {own&&<input value={a.name} onChange={e=>set(i,{name:e.target.value})} placeholder="Name, for example Meals" aria-label="Allowance name" maxLength={60} style={{...small,gridColumn:"1/-1"}}/>}
+        <label style={{fontSize:12,color:"var(--text2)"}}>From the salary of<input type="month" value={a.from||""} onChange={e=>set(i,{from:e.target.value})} style={small}/></label>
+        <label style={{fontSize:12,color:"var(--text2)"}}>Until (optional)<input type="month" value={a.to||""} min={a.from||undefined} onChange={e=>set(i,{to:e.target.value})} style={small}/></label>
+        <button type="button" onClick={()=>onChange(list.filter((_,j)=>j!==i))} style={{gridColumn:"1/-1",justifySelf:"start",fontSize:12,fontWeight:600,color:"#E11900",minHeight:32}}>Remove</button></div>; })}
+      <button type="button" onClick={()=>onChange([...list,{name:KINDS.find(k=>!list.some(a=>a.name===k))||"",amount:"",from:sfLocalDay().slice(0,7),to:""}])} style={{alignSelf:"flex-start",padding:"9px 14px",borderRadius:8,background:"var(--surface2)",border:"1px solid var(--border)",fontSize:13,fontWeight:600}}>+ Add allowance</button>
+      {list.length>0&&<p style={{fontSize:12,color:"var(--text2)"}}>Each salary is paid at the start of the next month: {new Date(sfLocalDay().slice(0,7)+"-01T00:00:00").toLocaleDateString("en-US",{month:"long"})}'s salary comes with the payroll of the 5th.</p>}
+    </div></Field>;
+}
+const sfAllowErr = list => { const x=list||[]; for(const a of x){ if(!String(a.name||"").trim()) return "Write a name for the allowance."; if(!(Number(a.amount)>0)) return `Write the monthly amount for ${a.name}.`; if(a.to&&a.from&&a.to<a.from) return `${a.name}: "Until" is before the first month.`; } return ""; };
 function terminationPayrollEstimate(member, lastDayISO, raiseEvents, absence, extEvents) {
   const salary = Number(member?.salary)||0;
   if(!lastDayISO || !salary) return null;
@@ -24567,8 +24588,9 @@ function terminationPayrollEstimate(member, lastDayISO, raiseEvents, absence, ex
   const dayRate = ((Number(member.probation_salary)||0) > 0 ? Number(member.probation_salary) : salary) / 30;
   const absenceDeduction = Math.round(absenceDays*dayRate*100)/100;
   const grossAmount = amount;
-  amount = Math.max(0, Math.round((amount-absenceDeduction)*100)/100);
-  return { amount, grossAmount, absenceDays, absenceDeduction, payoutWindowLabel: `5th–10th of ${payoutMonthLabel}` };
+  const allowances = sfAllowSum(sfAllowances(member, `${year}-${String(month+1).padStart(2,"0")}`, (lastDay-startDay+1)/daysInMonth));
+  amount = Math.round((Math.max(0, amount-absenceDeduction)+allowances)*100)/100;
+  return { amount, allowances, grossAmount, absenceDays, absenceDeduction, payoutWindowLabel: `5th–10th of ${payoutMonthLabel}` };
 }
 
 // A salary raise partway through a month means the member actually earned
@@ -26111,6 +26133,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
             <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:20}}>
               <p style={{fontSize:11,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.05em"}}>Monthly Salary</p>
               <p style={{fontSize:22,fontWeight:800,marginTop:4}}>{member.salary?`EGP ${Number(member.salary).toLocaleString()}`:"—"}</p>
+              {(()=>{ const a=sfAllowances(member,sfLocalDay().slice(0,7)); return a.length>0&&<p style={{fontSize:12,color:"var(--text2)",marginTop:4}}>+ {sfAllowText(a)}</p>; })()}
             </div>
             <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:20}}>
               <p style={{fontSize:11,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.05em"}}>Total Paid ({mySalaryRecords.length} record{mySalaryRecords.length!==1?"s":""})</p>
@@ -26124,6 +26147,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
                 <div key={r.id} style={{padding:"12px 18px",borderBottom:i<myPendingPayroll.length-1?"1px solid var(--border)":"none",display:"flex",alignItems:"center",gap:12}}>
                   <div style={{flex:1}}>
                     <p style={{fontWeight:600,fontSize:13}}>{new Date(r.salary_month+"-01").toLocaleDateString("en-US",{month:"long",year:"numeric"})} · Base EGP {Math.round(r.base_salary).toLocaleString()}</p>
+                    {Number(r.allowance_amount)>0&&<p style={{fontSize:11,color:"#05944F"}}>+ {sfAllowText(r.allowances)}</p>}
                     {Number(r.vacation_overage_days)>0&&<p style={{fontSize:11,color:"#ef4444"}}>−{r.vacation_overage_days}d over vacation credit (−EGP {Math.round(r.deduction_amount).toLocaleString()})</p>}
                   </div>
                   <span style={{fontWeight:800,fontSize:15,flexShrink:0}}>EGP {Math.round(r.net_amount).toLocaleString()}</span>
@@ -26321,6 +26345,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
             ? `Part-time (${parseMaybeJson(member.work_days,WORK_DAYS_DEFAULT).map(d=>WEEKDAY_LABELS.find(w=>w.d===d)?.label).join(", ")})`
             : member.employment_type==="freelance" ? "Freelance (no attendance tracking / no vacation policy)" : "Full-time")}
           {canEditSalary&&row("Salary", member.salary?`EGP ${Number(member.salary).toLocaleString()}`:null)}
+          {canEditSalary&&sfAllowList(member.allowances).map((a,i)=><React.Fragment key={"al"+i}>{row(`${a.name} allowance`, `EGP ${Number(a.amount).toLocaleString()} a month${a.from?` · from ${new Date(a.from+"-01T00:00:00").toLocaleDateString("en-US",{month:"short",year:"numeric"})}`:""}${a.to?` to ${new Date(a.to+"-01T00:00:00").toLocaleDateString("en-US",{month:"short",year:"numeric"})}`:""}`)}</React.Fragment>)}
           {canEditSalary&&row("Probation Salary", member.probation_salary?`EGP ${Number(member.probation_salary).toLocaleString()}`:null)}
           {canEditSalary&&row("Probation Period", member.probation_months?`${member.probation_months} month(s)`:null)}
           {canEditSalary&&(()=>{ const st=member.start_date||(member.created_at?String(member.created_at).slice(0,10):null); if(!st||!(Number(member.probation_months)>0)) return null; const d=new Date(st+"T00:00:00"); d.setMonth(d.getMonth()+Number(member.probation_months)); return row("Probation Ends", d.toISOString().slice(0,10)); })()}
@@ -26670,7 +26695,7 @@ function EditMemberModal({member, team, canEditSalary, onSave, onClose}) {
     name:member.name, email:member.email, role:member.role, department:member.department||"", title:member.title||"",
     status:member.status||"active", manager_id:member.manager_id||"", team_leader_id:member.team_leader_id||"", whatsapp_number:member.whatsapp_number||"",
     start_date:member.start_date||"",
-    salary:member.salary??"", probation_salary:member.probation_salary??"", probation_months:member.probation_months??"",
+    salary:member.salary??"", probation_salary:member.probation_salary??"", probation_months:member.probation_months??"", allowances:sfAllowList(member.allowances),
     vacation_days_total:member.vacation_days_total??21, wfh_days_total:member.wfh_days_total??2,
     personal_leave_hours_total:member.personal_leave_hours_total??4,
     vacation_days_used:member.vacation_days_used??0, wfh_days_used:member.wfh_days_used??0,
@@ -26716,10 +26741,15 @@ function EditMemberModal({member, team, canEditSalary, onSave, onClose}) {
   // and the new contract's start date + pay. Saving then also logs a "Rehired / New Contract" event in their history.
   const wasInactive = (member.status||"active")==="inactive";
   const [rehire, setRehire] = useState(null); // null = not asking; else {mode, start_date, salary, probation_salary, probation_months}
+  // Allowances: sent only when they were changed here, and only by someone who may edit salaries.
+  const packAllowances = u => { if(!canEditSalary||!("allowances" in member)||JSON.stringify(f.allowances)===JSON.stringify(opened.current.allowances)) { delete u.allowances; return true; }
+    const err=sfAllowErr(f.allowances); if(err) { alert(err); return false; }
+    u.allowances = f.allowances.length ? JSON.stringify(f.allowances.map(a=>({name:String(a.name).trim(),amount:Number(a.amount),from:a.from||"",to:a.to||""}))) : null; return true; };
   const confirmRehire = async () => {
     const r = rehire;
     if(!r.start_date) { alert("Pick the new contract's start date."); return; }
     const updates = {...f, status:"active", start_date:r.start_date, termination_date:null, termination_reason:null, pending_start:0};
+    if(!packAllowances(updates)) return;
     if(canEditSalary) {
       updates.salary = r.salary===""?null:Number(r.salary);
       updates.probation_salary = r.probation_salary===""?null:Number(r.probation_salary);
@@ -26748,6 +26778,7 @@ function EditMemberModal({member, team, canEditSalary, onSave, onClose}) {
       return;
     }
     const updates = {...f};
+    if(!packAllowances(updates)) return;
     // Leave numbers nobody changed here are not sent: late charges, extra time and appeals may have moved them since this form was opened.
     ["vacation_days_total","wfh_days_total","personal_leave_hours_total","vacation_days_used","wfh_days_used","personal_leave_hours_used","extra_hours_banked"].forEach(k=>{ if(String(f[k])===String(opened.current[k])) delete updates[k]; });
     if(!canEditSalary) { delete updates.salary; delete updates.probation_salary; delete updates.probation_months; } // don't send a stale/blanked salary if the field wasn't editable
@@ -26869,6 +26900,7 @@ function EditMemberModal({member, team, canEditSalary, onSave, onClose}) {
           {canEditSalary&&(
             <Field label="Probation Period (months)"><input type="number" min="0" value={f.probation_months} onChange={e=>s("probation_months",e.target.value)} placeholder="e.g. 3" style={inputSt}/></Field>
           )}
+          {canEditSalary&&"allowances" in member&&<AllowancesField value={f.allowances} onChange={v=>s("allowances",v)} noSalary={!(Number(f.salary)>0)}/>}
           <div style={{display:"flex",gap:10}}>
             <Field label="Vacation Days/Year (total)"><input type="number" value={f.vacation_days_total} onChange={e=>s("vacation_days_total",e.target.value)} style={inputSt}/></Field>
             <Field label="Vacation Days Used"><input type="number" value={f.vacation_days_used} onChange={e=>s("vacation_days_used",e.target.value)} style={inputSt}/></Field>
@@ -41266,12 +41298,12 @@ function MySalaryCareer({member}){
               const ep=(st.events||[]).filter(e=>e.event_type==="end_probation"&&e.effective_date).map(e=>String(e.effective_date).slice(0,10)).sort()[0];
               if(ep && new Date(ep+"T00:00:00")<end) end=new Date(ep+"T00:00:00");
               if(new Date()<end) return [[`Probation salary · until ${end.toLocaleDateString("en-US",{day:"numeric",month:"short",year:"numeric"})}`,money(ps)]]; }
-            return []; })(), ["Monthly salary"+((Number(member.probation_salary)||0)>0?" (after probation)":""),member.salary?money(member.salary):"—"],[`Paid in ${yr}`,money(paidYear)],["Paid all time",money(totalPaid)],["Still owed to you",money(owed)]].map(([l,v],i)=>(
+            return []; })(), ["Monthly salary"+((Number(member.probation_salary)||0)>0?" (after probation)":""),member.salary?money(member.salary):"—"],...(()=>{ const a=sfAllowances(member,sfLocalDay().slice(0,7)); return a.map(x=>[`${x.name} allowance`,money(x.amount)]); })(),[`Paid in ${yr}`,money(paidYear)],["Paid all time",money(totalPaid)],["Still owed to you",money(owed)]].map(([l,v],i)=>(
           <div key={l} style={{padding:"16px 20px",borderLeft:i?"1px solid var(--border)":"none"}}><p style={{fontSize:13,color:"var(--text3)",fontWeight:500}}>{l}</p><p style={{fontSize:26,fontWeight:700,letterSpacing:"-0.02em",marginTop:6,color:l==="Still owed to you"&&owed>0?"#E11900":"var(--text)"}}>{v}</p></div>))}
       </div>
       {pending.length>0&&<div style={card}>{head("Being prepared")}{pending.map((r,i)=>(
         <div key={r.id} style={{padding:"12px 18px",borderTop:i?"1px solid var(--border)":"none",display:"flex",alignItems:"center",gap:12}}>
-          <div style={{flex:1}}><p style={{fontWeight:600,fontSize:14}}>{mon(r.salary_month)}</p><p style={{fontSize:12,color:"var(--text3)"}}>Base {money(r.base_salary)}{Number(r.deduction_amount)>0?` · deduction ${money(r.deduction_amount)}`:""}</p></div>
+          <div style={{flex:1}}><p style={{fontWeight:600,fontSize:14}}>{mon(r.salary_month)}</p><p style={{fontSize:12,color:"var(--text3)"}}>Base {money(r.base_salary)}{Number(r.allowance_amount)>0?` · + ${sfAllowText(r.allowances)}`:""}{Number(r.deduction_amount)>0?` · deduction ${money(r.deduction_amount)}`:""}</p></div>
           <Badge label="Waiting approval" color="#f59e0b" xs/><b style={{fontSize:14}}>{money(r.net_amount)}</b></div>))}</div>}
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(340px,1fr))",gap:20,alignItems:"start"}}>
         <div style={card}>{head("Salary payments")}
@@ -44557,7 +44589,7 @@ function FinanceForecast({monthlyByCategory, ledger=[], partnerInKeys=[], team=[
 
   const payrollMembers = (team||[]).filter(m=>!CLIENT_ROLES.includes(m.role)&&m.role!=="client"&&Number(m.salary)>0&&(
     (m.status==="active"&&!m.pending_start) || (m.pending_start && m.start_date && String(m.start_date).slice(0,10)<=selEnd)));
-  const salariesTotal = payrollMembers.reduce((a,m)=>a+Number(m.salary),0);
+  const salariesTotal = payrollMembers.reduce((a,m)=>a+Number(m.salary)+sfAllowSum(sfAllowances(m,String(selEnd).slice(0,7))),0);
   const subsMonthly = (subscriptions||[]).filter(sb=>sb.status==="active").reduce((a,sb)=>{
     const amt = Number(sb.amount)||0, p = String(sb.billing_period||"monthly").toLowerCase();
     if(!sfIsEgp(sb.currency)) return a;
@@ -44719,7 +44751,7 @@ function TerminationDeductionPanel({run, member, rules, onApply}) {
       const outcome = applied ? (Math.round(ded)===Math.round(sug) ? `Applied in full (${f(ded)})` : `Applied at an adjusted amount of ${f(ded)} (calculated: ${f(sug)})`) : `Not applied (calculated: ${f(sug)} — waived)`;
       const row=(a,b,bold)=>`<tr><td style="padding:10px 14px;border-bottom:1px solid #f1f1f3;font-size:13px;color:#6b7280">${a}</td><td style="padding:10px 14px;border-bottom:1px solid #f1f1f3;font-size:14px;text-align:right;font-weight:${bold?800:600};color:#111827">${b}</td></tr>`;
       const month = new Date(run.salary_month+"-01").toLocaleDateString("en-US",{month:"long",year:"numeric"});
-      const html = `<!DOCTYPE html><html><body style="margin:0;background:#f4f4f7;font-family:Arial,sans-serif"><div style="max-width:560px;margin:0 auto;padding:24px"><div style="background:#fff;border-radius:12px;padding:24px"><h2 style="margin:0 0 6px;color:#111827">Final salary report — ${month}</h2><p style="color:#6b7280;font-size:14px;margin:0 0 16px">Hi ${(member.name||"").split(" ")[0]}, here is the full breakdown of your final pay.</p><table style="width:100%;border-collapse:collapse">${row("Prorated salary (through last working day)",f(run.base_salary))}${Number(run.deduction_amount)>0?row("Vacation overage deduction",`−${f(run.deduction_amount)}`):""}${row("Absent / leave days in first 3 months",`${calc.days} day(s)`)}${calc.lateHours>0?row("Late-policy hours (first 3 months)",`${calc.lateHours}h`):""}${row("Daily rate",f(calc.rate))}${row("First 3 months deduction",outcome)}${applied?row("Deducted from your pay",`−${f(ded)}`):""}${row("Final net amount",f(run.net_amount),true)}${row("Payable on","5th–10th of next month")}</table><p style="color:#6b7280;font-size:12px;margin:16px 0 0">This is the final calculation after attendance review.</p></div></div></body></html>`;
+      const html = `<!DOCTYPE html><html><body style="margin:0;background:#f4f4f7;font-family:Arial,sans-serif"><div style="max-width:560px;margin:0 auto;padding:24px"><div style="background:#fff;border-radius:12px;padding:24px"><h2 style="margin:0 0 6px;color:#111827">Final salary report — ${month}</h2><p style="color:#6b7280;font-size:14px;margin:0 0 16px">Hi ${(member.name||"").split(" ")[0]}, here is the full breakdown of your final pay.</p><table style="width:100%;border-collapse:collapse">${row("Prorated salary (through last working day)",f(run.base_salary))}${sfAllowList(run.allowances).map(a=>row(`${a.name} allowance`,`+${f(a.amount)}`)).join("")}${Number(run.deduction_amount)>0?row("Vacation overage deduction",`−${f(run.deduction_amount)}`):""}${row("Absent / leave days in first 3 months",`${calc.days} day(s)`)}${calc.lateHours>0?row("Late-policy hours (first 3 months)",`${calc.lateHours}h`):""}${row("Daily rate",f(calc.rate))}${row("First 3 months deduction",outcome)}${applied?row("Deducted from your pay",`−${f(ded)}`):""}${row("Final net amount",f(run.net_amount),true)}${row("Payable on","5th–10th of next month")}</table><p style="color:#6b7280;font-size:12px;margin:16px 0 0">This is the final calculation after attendance review.</p></div></div></body></html>`;
       return {html, subject:`Your final salary report — ${month}`};
     }
   };
@@ -45361,7 +45393,7 @@ No markdown, no explanation.`;
                 <Avatar name={r.member_name} size={34}/>
                 <div style={{flex:1,minWidth:180}}>
                   <p style={{fontSize:13,fontWeight:700}}>{r.member_name}</p>
-                  <p style={{fontSize:11,color:"var(--text3)"}}>{new Date(r.salary_month+"-01").toLocaleDateString("en-US",{month:"long",year:"numeric"})} · Base EGP {Math.round(r.base_salary).toLocaleString()}{Number(r.vacation_overage_days)>0&&<span style={{color:"#ef4444"}}> · −{r.vacation_overage_days}d over vacation credit (−EGP {Math.round(r.deduction_amount).toLocaleString()})</span>}</p>
+                  <p style={{fontSize:11,color:"var(--text3)"}}>{new Date(r.salary_month+"-01").toLocaleDateString("en-US",{month:"long",year:"numeric"})} · Base EGP {Math.round(r.base_salary).toLocaleString()}{Number(r.allowance_amount)>0&&<span style={{color:"#05944F"}}> · + {sfAllowText(r.allowances)}</span>}{Number(r.vacation_overage_days)>0&&<span style={{color:"#ef4444"}}> · −{r.vacation_overage_days}d over vacation credit (−EGP {Math.round(r.deduction_amount).toLocaleString()})</span>}</p>
                 </div>
                 <p style={{fontSize:15,fontWeight:800,flexShrink:0}}>EGP {Math.round(r.net_amount).toLocaleString()}</p>
                 <div style={{display:"flex",gap:8,flexShrink:0}}>
@@ -62439,8 +62471,9 @@ Write in the main language of the files. Return ONLY valid JSON, no markdown:
       const desc = run.vacation_overage_days>0
         ? `Salary — ${run.member_name} — ${monthLabel} (−${run.vacation_overage_days}d over vacation credit)`
         : `Salary — ${run.member_name} — ${monthLabel}`;
+      const descAll = Number(run.allowance_amount)>0 ? `${desc} + allowances EGP ${Math.round(run.allowance_amount).toLocaleString()}` : desc;
       const expPayload = {
-        type:"out", category:"salaries", description:desc, amount:Number(run.net_amount),
+        type:"out", category:"salaries", description:descAll, amount:Number(run.net_amount),
         currency:"EGP", date:new Date().toISOString().slice(0,10), method:"Outstanding",
         team_member_id: run.team_member_id, salary_month: run.salary_month,
         outstanding_kind:"team_member", outstanding_status:"outstanding",
