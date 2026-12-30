@@ -750,6 +750,11 @@ function runFinanceTool(PDO $pdo, string $name, array $input, ?string $senderNam
             }
         }
         if (!$sets) return ['error' => 'No fields to update were provided.'];
+        // A new amount or currency: the saved exchange rate no longer describes it, and the VAT inside follows the new amount.
+        if (isset($bind[':amount']) || isset($bind[':currency'])) {
+            if (!empty($row['fx_rate'])) $sets[] = 'fx_currency = NULL, fx_rate = NULL, fx_amount = NULL';
+            if (isset($bind[':amount']) && (float)($row['vat_amount'] ?? 0) > 0 && (float)($row['vat_rate'] ?? 0) > 0) { $sets[] = 'vat_amount = :vat'; $bind[':vat'] = round((float)$bind[':amount'] * (float)$row['vat_rate'] / (100 + (float)$row['vat_rate']), 2); }
+        }
         $pdo->prepare("UPDATE expenses SET " . implode(', ', $sets) . " WHERE id = :id")->execute($bind);
 
         $stmt = $pdo->prepare("SELECT type, category, description, amount, currency, date, method FROM expenses WHERE id = :id");
