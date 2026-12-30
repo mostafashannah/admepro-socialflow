@@ -4504,7 +4504,7 @@ const WALLPAPERS = [
     label:"Day & Night",
     desc:"Your dashboard over the Nile: the sun moves with Cairo time. Other pages stay white.",
     preview:["#e8806a","#1c2a4a","#ffd48a"],
-    img:"url(nile/dusk.webp) 60% 50%/cover",
+    img:"url(nile/dusk-1600.webp) 60% 50%/cover",
     teamOnly:true,
     bg: null,
     vars:()=>getWallpaperVars("light"),   // the dashboard itself is styled by NB_NILE_CSS
@@ -4821,11 +4821,24 @@ html{background:#0b1220!important} body,#root{background:transparent!important}
 .nile-sky{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
 .nile-sky>div,.nile-sky>div>*{position:absolute;inset:0}
 .nile-ph{background:0 0/100% 100% no-repeat}
-.nile-cut{z-index:3;-webkit-mask:url(nile/sky.webp) 0 0/100% 100% no-repeat;mask:url(nile/sky.webp) 0 0/100% 100% no-repeat}
+.nile-cut{z-index:3;-webkit-mask:url(nile/sky-2.webp) 0 0/100% 100% no-repeat;mask:url(nile/sky-2.webp) 0 0/100% 100% no-repeat}
 .nile-cut i,.nile-sky .nile-beam{position:absolute;inset:auto;left:0;top:0;border-radius:50%}
 .nile-sun{width:56px;height:56px;margin:-28px}.nile-halo{width:900px;height:900px;margin:-450px}
 .nile-moon{width:40px;height:40px;margin:-20px;background:radial-gradient(circle at 38% 36%,#fff,#dfe5f5 70%,#c3cce4);box-shadow:0 0 50px 12px rgba(205,218,255,.35)}
 .nile-sky .nile-beam{z-index:4;width:150px;margin-left:-75px;background:radial-gradient(closest-side,rgba(255,226,170,.8),rgba(255,200,120,.28) 45%,transparent)}
+.nile-sky .nile-boats{z-index:5}
+.nile-boat{position:absolute;left:0;width:100%;height:0;animation:nileGo linear infinite}
+@keyframes nileGo{0%{transform:translateX(var(--a));opacity:0}7%{opacity:1}91%{opacity:1}100%{transform:translateX(var(--b));opacity:0}}
+.nile-boat>span{position:absolute;left:0;bottom:0;display:block;transform:scaleX(var(--f))}
+.nile-boat>span>*{position:absolute;left:0;bottom:0}
+.nile-boat img{display:block;width:100%;max-width:none;filter:var(--boat)}
+.nile-hull{width:100%;transform-origin:50% 96%;animation:nileRock 5.5s ease-in-out infinite alternate}
+@keyframes nileRock{from{transform:rotate(-1.3deg) translateY(.6%)}to{transform:rotate(1.1deg) translateY(-.6%)}}
+.nile-boat .nile-mirror{width:100%;bottom:auto;top:0;opacity:.34;-webkit-mask:linear-gradient(#000,transparent 62%);mask:linear-gradient(#000,transparent 62%)}
+.nile-mirror img{transform:translateY(-11.5%) scaleY(-.8);transform-origin:50% 50%;filter:var(--boat) blur(1.2px)}
+.nile-boat .nile-wake{left:55%;bottom:-3px;width:190%;height:5px;border-radius:50%;background:linear-gradient(90deg,rgba(255,255,255,.55),transparent);opacity:var(--wake)}
+.nile-boat .nile-lamp{position:absolute;left:44%;bottom:8%;width:5px;height:5px;border-radius:50%;background:#ffe0a0;box-shadow:0 0 12px 5px rgba(255,190,95,.75),0 16px 14px 2px rgba(255,180,80,.28);opacity:var(--lamp)}
+@media(prefers-reduced-motion:reduce){.nile-boat,.nile-hull{animation-play-state:paused}}
 .nile-sky .nile-veil{inset:0;background:linear-gradient(180deg,rgba(8,12,24,.4),rgba(8,12,24,.12) 45%,rgba(8,12,24,.4))}
 .nile-panel{display:flex;flex-direction:column;gap:130px;flex-shrink:0;margin-bottom:20px;color:#fff}
 .nile-clock{text-shadow:0 1px 16px rgba(0,0,0,.5);font-size:15px}
@@ -13694,6 +13707,10 @@ function sfPrayerTimes(date){
 }
 // "Day & Night" theme: the Nile behind the dashboard. Seven photos of one view are mixed minute by minute, and the sun and moon travel between them.
 const NILE_P=["dawn","morning","day","gold","dusk","blue","night"];
+// Boats: how high on the picture they sail (y), size (w), from → to (parts of the picture's width), seconds for one trip, where in the trip they start. f=-1: sails to the right.
+const NILE_B=[{k:"felucca",y:71.6,w:3.3,a:106,b:26,t:170,s:.24},{k:"felucca",y:66,w:1.9,a:79,b:38,t:210,s:.12},{k:"motorboat",y:69,w:2.9,a:27,b:104,t:80,s:.62,f:-1},{k:"felucca",y:80.5,w:6,a:22,b:106,t:150,s:.1,f:-1},{k:"felucca",y:64.2,w:1.5,a:40,b:70,t:240,s:.35,f:-1}];
+// How the light colours the boats, per photo: brightness, sepia, hue, saturation, lantern, wake
+const NILE_L=[[.68,.35,-150,.9,.25,.25],[.93,.18,0,1,0,.45],[1,0,0,1,0,.5],[.78,.5,-8,1.5,0,.4],[.5,.6,-40,1.7,.35,.3],[.5,.6,-168,1.7,.9,.25],[.36,.4,-168,1.1,1,.12]];
 const nileCairo=()=>new Date(new Date().toLocaleString("en-US",{timeZone:"Africa/Cairo"}));
 const nileNow=()=>{ const d=nileCairo(); return d.getHours()*60+d.getMinutes(); };
 const sfNile={cur:0,live:true,raf:0,back:0,subs:new Set(),
@@ -13711,24 +13728,28 @@ function NileSky(){
   useEffect(()=>{
     const el=ref.current, q=c=>el.querySelector(c), stage=q(".nile-stage"), ph=[...el.querySelectorAll(".nile-ph")], sun=q(".nile-sun"), halo=q(".nile-halo"), moon=q(".nile-moon"), beam=q(".nile-beam"), cl=(v,a,b)=>Math.max(a,Math.min(b,v)), S=Math.sin, PI=Math.PI;
     const {up:UP,dn:DN}=nileSun(), K=[[0,6],[UP-70,6],[UP-25,0],[UP+5,0],[UP+75,1],[UP+200,2],[DN-175,2],[DN-60,3],[DN-13,4],[DN+10,4],[DN+47,5],[DN+105,6],[1441,6]];
-    let W=0,H=0,w=0,off=0,last=0;
-    const size=()=>{ w=window.innerWidth; const h=window.innerHeight; W=Math.max(w,h*16/9); H=W*9/16; off=w/W>.8?(w-W)/2:cl(w/2-.62*W,w-W,0); Object.assign(stage.style,{width:W+"px",height:H+"px",right:"auto",bottom:"auto",left:off+"px",top:(h-H)/2+"px"}); };
+    let W=0,H=0,w=0,off=0,last=0,look="",dead=false;
+    // Sharp photos on big screens: the light first photos show at once, the sharp ones replace them, the current hour first.
+    const sharp=[], hd=async()=>{ if(W*(window.devicePixelRatio||1)<1900) return; const m=nileNow(), at=Math.max(0,K.findIndex((k,j)=>j<K.length-1&&m>=k[0]&&m<K[j+1][0])), first=[K[at][1],K[at+1][1]];
+      for(const j of [...new Set([...first,0,1,2,3,4,5,6])]){ if(dead) return; if(sharp[j]) continue; sharp[j]=1; await new Promise(ok=>{ const im=new Image(); im.onload=async()=>{ try{ await im.decode(); }catch(_){} if(!dead) ph[j].style.backgroundImage=`url(nile/${NILE_P[j]}-2880.webp)`; ok(); }; im.onerror=()=>{ sharp[j]=0; ok(); }; im.src=`nile/${NILE_P[j]}-2880.webp`; }); } };
+    const size=()=>{ w=window.innerWidth; const h=window.innerHeight; W=Math.max(w,h*16/9); H=W*9/16; off=w/W>.8?(w-W)/2:cl(w/2-.62*W,w-W,0); stage.style.setProperty("--sw",W+"px"); Object.assign(stage.style,{width:W+"px",height:H+"px",right:"auto",bottom:"auto",left:off+"px",top:(h-H)/2+"px"}); };
     const place=(e,x,y,k=1)=>{ e.style.transform=`translate(${x*W}px,${y*H}px) scale(${k})`; };
     const sx=u=>w>=1200?(w-380+310*u-off)/W:(w/2-off)/W+(u-.5)*.72*w/W;
     const draw=m=>{ last=m;
       const i=Math.max(0,K.findIndex((k,j)=>j<K.length-1&&m>=k[0]&&m<K[j+1][0])), a=K[i], b=K[i+1], t=(m-a[0])/(b[0]-a[0]);
       ph.forEach((e,j)=>{ const top=j===b[1]&&a[1]!==b[1]; e.style.opacity=top?t:j===a[1]?1:0; e.style.zIndex=top?1:0; });
+      const mix=NILE_L[a[1]].map((q0,j)=>q0+(NILE_L[b[1]][j]-q0)*t), lk=`brightness(${mix[0].toFixed(2)}) sepia(${mix[1].toFixed(2)}) hue-rotate(${Math.round(mix[2])}deg) saturate(${mix[3].toFixed(2)})`; if(lk!==look){ look=lk; stage.style.setProperty("--boat",lk); stage.style.setProperty("--lamp",mix[4].toFixed(2)); stage.style.setProperty("--wake",mix[5].toFixed(2)); }
       const u=(m-UP)/(DN-UP), v=S(PI*u), y=u>-.2&&u<1.2?.56-.24*Math.sign(v)*Math.pow(Math.abs(v),.8):2, low=cl(1-S(PI*cl(u,0,1))*1.5,0,1), x=sx(u), g=Math.round(236-110*low), bl=Math.round(205-150*low);
       place(sun,x,y,1+.35*low); sun.style.background=`rgb(255,${Math.round(244-40*low)},${Math.round(222-110*low)})`; sun.style.boxShadow=`0 0 60px 22px rgba(255,${g},${bl},.65)`;
       place(halo,x,Math.min(y,.62)); halo.style.background=`radial-gradient(closest-side,rgba(255,${g},${bl},.6),rgba(255,${g},${bl},.2) 38%,transparent)`; halo.style.opacity=y>1?0:cl(1-Math.max(0,-u,u-1)*9,0,1);
       beam.style.height=H*.42+"px"; beam.style.transform=`translate(${x*W}px,${H*.6}px) scaleX(${1.5-low*.8})`; beam.style.opacity=u>0&&u<1?cl(Math.min(u,1-u)*14,0,1)*(.16+.6*low):0;
       const n=((m-DN+1440)%1440)/(UP+1440-DN); place(moon,sx(n),n<=1?.55-.23*S(PI*n):2); moon.style.opacity=n<=1?cl(Math.min(n,1-n)*8-.5,0,1):0; };
     const again=()=>{ size(); draw(last); };
-    sfNile.live=true; sfNile.cur=nileNow(); size(); sfNile.subs.add(draw); sfNile.draw(); window.addEventListener("resize",again);
+    sfNile.live=true; sfNile.cur=nileNow(); size(); sfNile.subs.add(draw); sfNile.draw(); const late=setTimeout(hd,1200); window.addEventListener("resize",again);
     const tick=setInterval(()=>{ if(sfNile.live&&!sfNile.raf){ sfNile.cur=nileNow(); sfNile.draw(); } },10000);
-    return ()=>{ clearInterval(tick); clearTimeout(sfNile.back); sfNile.stop(); sfNile.subs.delete(draw); window.removeEventListener("resize",again); };
+    return ()=>{ dead=true; clearTimeout(late); clearInterval(tick); clearTimeout(sfNile.back); sfNile.stop(); sfNile.subs.delete(draw); window.removeEventListener("resize",again); };
   },[]);
-  return <div className="nile-sky" ref={ref} aria-hidden="true"><div className="nile-stage">{NILE_P.map(p=><div key={p} className="nile-ph" style={{backgroundImage:`url(nile/${p}.webp)`,opacity:0}}/>)}<div className="nile-cut"><i className="nile-halo"/><i className="nile-moon"/><i className="nile-sun"/></div><i className="nile-beam"/></div><div className="nile-veil"/></div>;
+  return <div className="nile-sky" ref={ref} aria-hidden="true"><div className="nile-stage">{NILE_P.map(p=><div key={p} className="nile-ph" style={{backgroundImage:`url(nile/${p}-1600.webp)`,opacity:0}}/>)}<div className="nile-cut"><i className="nile-halo"/><i className="nile-moon"/><i className="nile-sun"/></div><i className="nile-beam"/><div className="nile-boats">{NILE_B.map((o,i)=><div key={i} className="nile-boat" style={{top:o.y+"%","--a":o.a+"%","--b":o.b+"%","--f":o.f||1,animationDuration:o.t+"s",animationDelay:-o.t*o.s+"s"}}><span style={{width:`calc(var(--sw)*${o.w/100})`}}><div className="nile-mirror"><img src={`nile/${o.k}.webp`} alt=""/></div><i className="nile-wake"/><div className="nile-hull" style={{animationDelay:-i*1.7+"s"}}><img src={`nile/${o.k}.webp`} alt=""/><i className="nile-lamp" style={o.k==="motorboat"?{bottom:"48%"}:undefined}/></div></span></div>)}</div></div><div className="nile-veil"/></div>;
 }
 // The clock and the sun slider beside the dashboard (above it on phones).
 function NilePanel(){
