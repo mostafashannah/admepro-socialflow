@@ -43113,17 +43113,17 @@ const sfVatRows = (expenses,payments,invoices) => [
   ...(expenses||[]).filter(e=>Number(e.vat_amount)>0).map(e=>({id:"exp_"+e.id,dir:(e.type||"out")==="in"?"in":"out",date:String(e.date||"").slice(0,10),name:e.description||"",amount:Number(e.amount)||0,vat:Number(e.vat_amount),currency:e.currency||"EGP",source:"Transaction"})),
   ...(payments||[]).map(p=>{ const inv=(invoices||[]).find(i=>i.id===p.invoice_id)||(invoices||[]).find(i=>i.invoice_number&&i.invoice_number===p.invoice_number), t=Number(inv?.tax_rate)||0; if(!(t>0)) return null; const a=Number(p.amount)||0; return {id:"pay_"+p.id,dir:"in",date:String(p.payment_date||"").slice(0,10),name:`${inv.client_name||""} · ${inv.invoice_number||"Invoice"}`,amount:a,vat:Math.round(a*t/(100+t)*100)/100,currency:p.currency||inv.currency||"EGP",source:"Invoice payment"}; }).filter(Boolean)].filter(x=>x.date&&x.vat>0);
 function VatView({rows,onOpen}) {
-  const egp=rows.filter(x=>sfIsEgp(x.currency)), other=rows.length-egp.length, months=[...new Set(egp.map(x=>x.date.slice(0,7)))].sort().reverse(), nowM=sfLocalDay().slice(0,7), [m,setM]=useState("all"), [dir,setDir]=useState("all");
-  const sum=(l,d)=>l.filter(x=>x.dir===d).reduce((a,x)=>a+x.vat,0), n=v=>`EGP ${Math.round(v).toLocaleString()}`, name=k=>new Date(k+"-01T00:00:00").toLocaleDateString("en-US",{month:"long",year:"numeric"});
-  const cur=m==="all"?egp:egp.filter(x=>x.date.slice(0,7)===m), list=cur.filter(x=>dir==="all"||x.dir===dir).sort((a,b)=>b.date.localeCompare(a.date)), vi=sum(cur,"in"), vo=sum(cur,"out"), net=vi-vo, card={background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)"};
+  const egp=rows.filter(x=>sfIsEgp(x.currency)), other=rows.length-egp.length, months=[...new Set(egp.map(x=>x.date.slice(0,7)))].sort().reverse(), nowM=sfLocalDay().slice(0,7), nowY=nowM.slice(0,4), years=[...new Set([nowY,...months.map(k=>k.slice(0,4))])].sort().reverse(), [m,setM]=useState(nowY), wide=m==="all"||m.length===4, inM=k=>m==="all"||k.startsWith(m), [dir,setDir]=useState("all");
+  const sum=(l,d)=>l.filter(x=>x.dir===d).reduce((a,x)=>a+x.vat,0), n=v=>`EGP ${Math.round(v).toLocaleString()}`, name=k=>k.length===4?k:new Date(k+"-01T00:00:00").toLocaleDateString("en-US",{month:"long",year:"numeric"});
+  const cur=egp.filter(x=>inM(x.date)), list=cur.filter(x=>dir==="all"||x.dir===dir).sort((a,b)=>b.date.localeCompare(a.date)), vi=sum(cur,"in"), vo=sum(cur,"out"), net=vi-vo, card={background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)"};
   const tile=(l,v,c,sub,k)=><button key={l} onClick={()=>k&&setDir(d=>d===k?"all":k)} aria-pressed={k?dir===k:undefined} style={{...card,padding:16,textAlign:"left",borderColor:k&&dir===k?"var(--accent)":"var(--border)",cursor:k?"pointer":"default"}}><p style={{fontSize:12.5,fontWeight:600,color:"var(--text2)"}}>{l}</p><p style={{fontSize:22,fontWeight:800,marginTop:4,color:c}}>{n(v)}</p><p style={{fontSize:12,color:"var(--text2)",marginTop:2}}>{sub}</p></button>;
   return <div style={{display:"flex",flexDirection:"column",gap:16}}>
-    <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><select value={m} onChange={e=>setM(e.target.value)} aria-label="VAT month" style={{...inputSt,width:"auto",minWidth:180}}><option value="all">All time</option>{[...new Set([nowM,...months])].map(k=><option key={k} value={k}>{name(k)}</option>)}</select>
+    <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><select value={m} onChange={e=>setM(e.target.value)} aria-label="VAT period" style={{...inputSt,width:"auto",minWidth:180}}>{years.map(y=><option key={y} value={y}>Year {y}</option>)}<option value="all">All time</option>{[...new Set([nowM,...months])].map(k=><option key={k} value={k}>{name(k)}</option>)}</select>
       <button disabled={!list.length} onClick={()=>downloadCsv(`vat_${m}_${dir}.csv`,list.map(x=>({date:x.date,direction:x.dir==="in"?"VAT in":"VAT out",description:x.name,before_vat:(x.amount-x.vat).toFixed(2),vat:x.vat.toFixed(2),total:x.amount.toFixed(2),source:x.source})),["date","direction","description","before_vat","vat","total","source"])} style={{padding:"10px 14px",borderRadius:8,background:"var(--surface2)",border:"1px solid var(--border)",fontSize:13,fontWeight:600,opacity:list.length?1:.5}}>Export CSV</button></div>
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12}}>{tile("VAT in",vi,"#05944F","Collected from clients","in")}{tile("VAT out",vo,"#E11900","Paid on expenses","out")}{tile(net>=0?"To pay (in − out)":"Credit (out − in)",Math.abs(net),"var(--text)",net>=0?"More collected than paid":"More paid than collected")}</div>
-    {m==="all"&&months.length>0&&<div style={{...card,overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}><thead><tr>{["Month","VAT in","VAT out","Difference"].map((h,i)=><th key={h} style={{textAlign:i?"right":"left",padding:"12px 16px",fontSize:12,color:"var(--text2)"}}>{h}</th>)}</tr></thead><tbody>{months.map(k=>{ const l=egp.filter(x=>x.date.slice(0,7)===k), a=sum(l,"in"), b=sum(l,"out"); return <tr key={k} onClick={()=>setM(k)} style={{borderTop:"1px solid var(--border)",cursor:"pointer"}}><td style={{padding:"11px 16px"}}><button style={{fontWeight:600,textAlign:"left"}}>{name(k)}</button></td><td style={{textAlign:"right",padding:"11px 16px"}}>{Math.round(a).toLocaleString()}</td><td style={{textAlign:"right",padding:"11px 16px"}}>{Math.round(b).toLocaleString()}</td><td style={{textAlign:"right",padding:"11px 16px",fontWeight:700}}>{Math.round(a-b).toLocaleString()}</td></tr>; })}</tbody></table></div>}
+    {wide&&months.some(inM)&&<div style={{...card,overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}><thead><tr>{["Month","VAT in","VAT out","Difference"].map((h,i)=><th key={h} style={{textAlign:i?"right":"left",padding:"12px 16px",fontSize:12,color:"var(--text2)"}}>{h}</th>)}</tr></thead><tbody>{months.filter(inM).map(k=>{ const l=egp.filter(x=>x.date.slice(0,7)===k), a=sum(l,"in"), b=sum(l,"out"); return <tr key={k} onClick={()=>setM(k)} style={{borderTop:"1px solid var(--border)",cursor:"pointer"}}><td style={{padding:"11px 16px"}}><button style={{fontWeight:600,textAlign:"left"}}>{name(k)}</button></td><td style={{textAlign:"right",padding:"11px 16px"}}>{Math.round(a).toLocaleString()}</td><td style={{textAlign:"right",padding:"11px 16px"}}>{Math.round(b).toLocaleString()}</td><td style={{textAlign:"right",padding:"11px 16px",fontWeight:700}}>{Math.round(a-b).toLocaleString()}</td></tr>; })}</tbody></table></div>}
     <div style={{...card,overflow:"hidden"}}><h3 style={{fontWeight:700,fontSize:14,padding:"14px 18px"}}>{dir==="in"?"VAT in":dir==="out"?"VAT out":"All VAT lines"} · {list.length}</h3>
-      {!list.length?<p style={{padding:"0 18px 18px",fontSize:13,color:"var(--text2)"}}>{sfVatOn?`No VAT ${m==="all"?"yet":"in this month"}. Turn on "Paid with VAT" when you add or edit a transaction.`:"The VAT switch appears after the database step is run on the server."}</p>:list.map(x=><button key={x.id} onClick={()=>onOpen(x.id)} style={{width:"100%",textAlign:"left",display:"flex",gap:12,alignItems:"center",padding:"11px 18px",borderTop:"1px solid var(--border)"}}><span style={{flex:1,minWidth:0}}><b style={{display:"block",fontSize:13,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{x.name}</b><span style={{fontSize:12,color:"var(--text2)"}}>{x.date} · {x.source} · total EGP {Math.round(x.amount).toLocaleString()}</span></span><b style={{fontSize:13,flexShrink:0,color:x.dir==="in"?"#05944F":"#E11900"}}>{x.dir==="in"?"In":"Out"} {n(x.vat)}</b></button>)}</div>
+      {!list.length?<p style={{padding:"0 18px 18px",fontSize:13,color:"var(--text2)"}}>{sfVatOn?`No VAT ${m==="all"?"yet":m.length===4?"in "+m:"in this month"}. Turn on "Paid with VAT" when you add or edit a transaction.`:"The VAT switch appears after the database step is run on the server."}</p>:list.map(x=><button key={x.id} onClick={()=>onOpen(x.id)} style={{width:"100%",textAlign:"left",display:"flex",gap:12,alignItems:"center",padding:"11px 18px",borderTop:"1px solid var(--border)"}}><span style={{flex:1,minWidth:0}}><b style={{display:"block",fontSize:13,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{x.name}</b><span style={{fontSize:12,color:"var(--text2)"}}>{x.date} · {x.source} · total EGP {Math.round(x.amount).toLocaleString()}</span></span><b style={{fontSize:13,flexShrink:0,color:x.dir==="in"?"#05944F":"#E11900"}}>{x.dir==="in"?"In":"Out"} {n(x.vat)}</b></button>)}</div>
     {other>0&&<p style={{fontSize:12,color:"var(--text2)"}}>{other} line{other===1?" is":"s are"} in another currency and not counted here.</p>}
   </div>;
 }
@@ -43833,7 +43833,16 @@ function TransactionDetailPage({txn,currentUser,canManage,isAdmin,onBack,onEdit,
 // Shared date-range filter logic + UI for Finance's Overview, Client detail,
 // and Partner detail pages — kept as one function/component so the three
 // pages can't drift out of sync on what "This Month"/"specific month" means.
+// A year ("y2027") works like a cash book: money counts in the year it moved. An installment plan or a debt taken in 2026 and paid in 2027 counts, payment by payment,
+// in the year of each payment, so a finished year stops changing, and opening balance + in − out is always the real balance.
+const sfYearOf = range => /^y\d{4}$/.test(range||"") ? range.slice(1) : "";
+const sfDateYear = d => String(d||"").slice(0,4);
+const sfYearPart = (l,test) => { const v=l.foreign||l.countableAmount||0, p=(l.pays||[]).filter(x=>x.date), s=p.reduce((a,x)=>a+x.amount,0); return Math.round(((test(sfDateYear(l.date))?v-s:0)+p.filter(x=>test(sfDateYear(x.date))).reduce((a,x)=>a+x.amount,0))*100)/100; };
+const sfYearLedger = (ledger,y) => ledger.flatMap(l=>{ const own=sfDateYear(l.date)===y; if(!l.pays?.length) return own?[l]:[]; const v=sfYearPart(l,x=>x===y); if(!own&&!v) return [];
+  const paid=l.pays.filter(x=>sfDateYear(x.date)===y), rest=v-paid.reduce((a,x)=>a+x.amount,0); return [{...l,countableAmount:l.foreign?0:v,foreign:l.foreign?v:0,carried:own?"":y,split:l.foreign?[]:[...paid,...(Math.abs(rest)>=.01?[{date:l.date,amount:rest}]:[])]}]; });
+const sfSplit = l => l.split||[{date:l.date,amount:l.countableAmount}];
 function dateInFinanceRange(dateStr, {range, customStart, customEnd, selectedMonth}) {
+  if(sfYearOf(range)) return sfDateYear(dateStr)===sfYearOf(range);
   if(range==="all"||!dateStr) return true;
   const d = new Date(dateStr);
   if(range==="custom") {
@@ -43920,7 +43929,7 @@ function PillDropdown({value,options,onChange,placeholder,maxWidth=150,active=fa
 function FinanceRangeFilter({range,setRange,customStart,setCustomStart,customEnd,setCustomEnd,selectedMonth,setSelectedMonth,monthOptions}) {
   return (
     <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
-      {[["all","All Time"],["month","This Month"],["week","This Week"]].map(([k,l])=>(
+      {[...[...new Set(monthOptions.map(o=>o.value.slice(0,4)))].map(y=>["y"+y,y]),["all","All Time"],["month","This Month"],["week","This Week"]].map(([k,l])=>(
         <button key={k} onClick={()=>setRange(k)} style={{padding:"6px 12px",borderRadius:99,fontSize:12,fontWeight:700,background:range===k?"var(--accent)":"var(--surface2)",color:range===k?"#fff":"var(--text2)",border:`1px solid ${range===k?"var(--accent)":"var(--border2)"}`}}>{l}</button>
       ))}
       {monthOptions.length>0&&(
@@ -43945,17 +43954,17 @@ function FinanceRangeFilter({range,setRange,customStart,setCustomStart,customEnd
   );
 }
 
-function CategoryDetail({categoryKey,ledger,onBack,onOpenTransaction,onEdit}) {
+function CategoryDetail({start,categoryKey,ledger,onBack,onOpenTransaction,onEdit}) {
   const {isMobile} = useResponsive();
-  const [range,setRange] = useState("all");
-  const [customStart,setCustomStart] = useState("");
-  const [customEnd,setCustomEnd] = useState("");
-  const [selectedMonth,setSelectedMonth] = useState("");
+  const [range,setRange] = useState(start?.range||"all");
+  const [customStart,setCustomStart] = useState(start?.customStart||"");
+  const [customEnd,setCustomEnd] = useState(start?.customEnd||"");
+  const [selectedMonth,setSelectedMonth] = useState(start?.selectedMonth||"");
   const catInfo = EXPENSE_CAT_MAP[categoryKey] || {l: categoryKey, color: "var(--accent)"};
   const monthOptions = buildFinanceMonthOptions(ledger.map(l=>l.date));
 
   const [subF,setSubF] = useState("all"), ads = sfSubsOn&&categoryKey==="ads", [pick,setPick] = useState([]), [pickFor,setPickFor] = useState(""), [pickBusy,setPickBusy] = useState(false);
-  const inCat = ledger.filter(l=>l.type==="out"&&l.category===categoryKey&&dateInFinanceRange(l.date,{range,customStart,customEnd,selectedMonth})).sort(sortTxnsRecent);
+  const catAll = ledger.filter(l=>l.type==="out"&&l.category===categoryKey), inCat = (sfYearOf(range)?sfYearLedger(catAll,sfYearOf(range)):catAll.filter(l=>dateInFinanceRange(l.date,{range,customStart,customEnd,selectedMonth}))).sort(sortTxnsRecent);
   const subs = ads?[...new Set(inCat.map(l=>l.subCat).filter(Boolean))]:sfSubsOn?(EXPENSE_SUBS[categoryKey]||[]):[], noSub = ads?"Not chosen yet":"Not sorted";
   const catTxns = subF==="all"?inCat:inCat.filter(l=>(l.subCat||"")===subF);
   // Saved as Outstanding: the part the company still owes (the totals count only what was paid).
@@ -43967,7 +43976,7 @@ function CategoryDetail({categoryKey,ledger,onBack,onOpenTransaction,onEdit}) {
   const monthKey = (d) => { const dt=new Date(d); return `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,"0")}`; };
   const monthLabel = (k) => { const [y,m]=k.split("-"); return new Date(Number(y),Number(m)-1,1).toLocaleDateString("en-US",{month:"short",year:"2-digit"}); };
   const monthTotals = {};
-  catTxns.forEach(l=>{ const k=monthKey(l.date); monthTotals[k]=(monthTotals[k]||0)+l.countableAmount; });
+  catTxns.forEach(l=>sfSplit(l).forEach(x=>{ const k=monthKey(x.date); monthTotals[k]=(monthTotals[k]||0)+x.amount; }));
   const months = Object.keys(monthTotals).sort().slice(-12);
   const maxMonth = Math.max(...months.map(k=>monthTotals[k]),1);
 
@@ -44142,17 +44151,17 @@ function AccountManagerModal({client, team, paidRows=[], onSave, onClose}) {
   );
 }
 
-function ClientPaymentDetail({clientName,ledger,paidRows,note,canManage,onBack,onOpenTransaction,onRename,onSaveNote,client,team,onUpdateClient}) {
+function ClientPaymentDetail({start,clientName,ledger,paidRows,note,canManage,onBack,onOpenTransaction,onRename,onSaveNote,client,team,onUpdateClient}) {
   const {isMobile} = useResponsive();
   const [editing,setEditing] = useState(false);
   const [nameInput,setNameInput] = useState(clientName);
   const [phone,setPhone] = useState(note?.phone||"");
   const [notes,setNotes] = useState(note?.notes||"");
   const [saving,setSaving] = useState(false);
-  const [range,setRange] = useState("all");
-  const [customStart,setCustomStart] = useState("");
-  const [customEnd,setCustomEnd] = useState("");
-  const [selectedMonth,setSelectedMonth] = useState("");
+  const [range,setRange] = useState(start?.range||"all");
+  const [customStart,setCustomStart] = useState(start?.customStart||"");
+  const [customEnd,setCustomEnd] = useState(start?.customEnd||"");
+  const [selectedMonth,setSelectedMonth] = useState(start?.selectedMonth||"");
   const [showAMModal,setShowAMModal] = useState(false);
   const monthOptions = buildFinanceMonthOptions(ledger.map(l=>l.date));
 
@@ -44290,12 +44299,12 @@ function ClientPaymentDetail({clientName,ledger,paidRows,note,canManage,onBack,o
   );
 }
 
-function PartnerDetail({partnerKey,partnerInKey,partnerName,ledger,onBack,onOpenTransaction}) {
+function PartnerDetail({start,partnerKey,partnerInKey,partnerName,ledger,onBack,onOpenTransaction}) {
   const {isMobile} = useResponsive();
-  const [range,setRange] = useState("all");
-  const [customStart,setCustomStart] = useState("");
-  const [customEnd,setCustomEnd] = useState("");
-  const [selectedMonth,setSelectedMonth] = useState("");
+  const [range,setRange] = useState(start?.range||"all");
+  const [customStart,setCustomStart] = useState(start?.customStart||"");
+  const [customEnd,setCustomEnd] = useState(start?.customEnd||"");
+  const [selectedMonth,setSelectedMonth] = useState(start?.selectedMonth||"");
   const monthOptions = buildFinanceMonthOptions(ledger.map(l=>l.date));
   const inRange = (dateStr) => dateInFinanceRange(dateStr,{range,customStart,customEnd,selectedMonth});
   const withdrawals = ledger.filter(l=>l.type==="out"&&l.category===partnerKey&&inRange(l.date));
@@ -44900,7 +44909,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
   const [bigClosed, setBigClosed] = useState("");
   const {isMobile} = useResponsive();
   const [showAdd,setShowAdd] = useState(false);
-  const [range,setRange] = useState("all");
+  const [range,setRange] = useState(()=>"y"+new Date().getFullYear());
   const [customStart,setCustomStart] = useState("");
   const [customEnd,setCustomEnd] = useState("");
   const [selectedMonth,setSelectedMonth] = useState("");
@@ -44992,6 +45001,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
   const handleRefresh = async () => { setRefreshing(true); await onRefresh?.(); setRefreshing(false); };
 
   const inRange = (dateStr) => {
+    if(sfYearOf(range)) return dateInFinanceRange(dateStr,{range});
     if(range==="all"||!dateStr) return true;
     const d = new Date(dateStr);
     if(range==="custom") {
@@ -45026,18 +45036,18 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
   invoices.forEach(inv=>{ if(inv.invoice_number) invoiceClientMap[inv.invoice_number]=inv.client_name; });
 
   // Unified ledger of every money-in / money-out event
-  const ledger = [
-    ...payments.filter(p=>inRange(p.payment_date)).map(p=>({
+  const allLedger = [
+    ...payments.map(p=>({
       id:"pay_"+p.id, type:"in", date:p.payment_date, createdAt:p.created_at, amount:num(p.amount), currency:sfPaymentCurrency(p,invoices),
       label:`Invoice ${p.invoice_number||""}`, sub:p.notes||p.method||"", source:"Invoice payment",
       category:"client_payment", clientName: invoiceClientMap[p.invoice_number]||null,
     })),
-    ...subscriptionPayments.filter(p=>inRange(p.payment_date)).map(p=>({
+    ...subscriptionPayments.map(p=>({
       id:"sp_"+p.id, type:"in", date:p.payment_date, createdAt:p.created_at, amount:num(p.amount), currency:p.currency||"EGP",
       label:p.subscription_name||"Subscription", sub:p.client_name||"", source:"Subscription payment",
       category:"client_payment", clientName: p.client_name||null,
     })),
-    ...expenses.filter(e=>inRange(e.date)).map(e=>{
+    ...expenses.map(e=>{
       const isOut = (e.type||"out")==="out";
       const catMap = isOut ? EXPENSE_CAT_MAP : INCOME_CAT_MAP;
       const unsettled = isUnsettledOutstanding(e);
@@ -45062,13 +45072,18 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
         // client name instead.
         clientName: (!isOut&&e.category==="client_payment") ? (e.description||"").replace(/^\s*(client\s*payment|bank\s*transfer|cash\s*payment|wire\s*transfer)\s*[—\-:]\s*/i,"").trim()||e.description : null,
         isUnsettledOutstanding: unsettled,
-        outstandingPaidSoFar: paidSoFar,
+        outstandingPaidSoFar: paidSoFar, pays: e.outstanding_kind?outstandingPayments.filter(p=>p.expense_id===e.id).map(p=>({date:p.date,amount:num(p.amount)})):null,
         outstandingRemaining: Math.max(0, total-paidSoFar),
       };
     }),
   ].sort(sortTxnsRecent);
   // egpAmount / countableAmount feed the EGP totals and charts; another currency counts 0 there and is listed on its own (otherIn / otherOut below).
-  ledger.forEach(l=>{ if(l.countableAmount==null) l.countableAmount = l.amount; l.foreign = sfIsEgp(l.currency)?0:l.countableAmount; l.egpAmount = l.foreign||!sfIsEgp(l.currency)?0:l.amount; if(!sfIsEgp(l.currency)) l.countableAmount = 0; });
+  allLedger.forEach(l=>{ if(l.countableAmount==null) l.countableAmount = l.amount; l.foreign = sfIsEgp(l.currency)?0:l.countableAmount; l.egpAmount = l.foreign||!sfIsEgp(l.currency)?0:l.amount; if(!sfIsEgp(l.currency)) l.countableAmount = 0; });
+  // The date buttons belong to the Overview. The other tabs and the detail pages read everything (details have their own buttons, and start on the same choice).
+  const onOverview = view==="overview"&&!selectedClient&&!selectedCategory&&!selectedPartner&&!selectedPayrollMember&&!selectedId, finYear = onOverview?sfYearOf(range):"";
+  const ledger = !onOverview ? allLedger : finYear ? sfYearLedger(allLedger,finYear) : allLedger.filter(l=>inRange(l.date));
+  const detailStart = view==="overview" ? {range,customStart,customEnd,selectedMonth} : null;
+  const opening = finYear ? allLedger.filter(l=>!l.foreign).reduce((a,l)=>a+(l.type==="in"?1:-1)*sfYearPart(l,y=>y<finYear),0) : 0;
   const otherIn = sfOtherMoney(ledger.filter(l=>l.type==="in").map(l=>[l.currency,l.foreign])), otherOut = sfOtherMoney(ledger.filter(l=>l.type==="out").map(l=>[l.currency,l.foreign]));
 
   // Matches a transaction search query against anything a person would
@@ -45153,7 +45168,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
 
   const totalIn = ledger.filter(l=>l.type==="in").reduce((a,l)=>a+l.countableAmount,0);
   const totalOut = ledger.filter(l=>l.type==="out").reduce((a,l)=>a+l.countableAmount,0);
-  const balance = totalIn-totalOut;
+  const balance = opening+totalIn-totalOut;
   // "This month" has to attribute an outstanding payment to the month it
   // was actually PAID, not the month the original Fawry/outstanding
   // transaction was dated — otherwise paying off an old installment this
@@ -45164,8 +45179,8 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
   expenses.forEach(e=>{ if(e.outstanding_kind&&sfIsEgp(e.currency)) outstandingTypeById[e.id] = e.type||"out"; });
   const monthOutstandingIn = outstandingPayments.filter(p=>inThisMonth(p.date)&&outstandingTypeById[p.expense_id]==="in").reduce((a,p)=>a+Number(p.amount||0),0);
   const monthOutstandingOut = outstandingPayments.filter(p=>inThisMonth(p.date)&&outstandingTypeById[p.expense_id]==="out").reduce((a,p)=>a+Number(p.amount||0),0);
-  const monthIn = ledger.filter(l=>l.type==="in"&&inThisMonth(l.date)&&!l.raw?.outstanding_kind).reduce((a,l)=>a+l.countableAmount,0) + monthOutstandingIn;
-  const monthOut = ledger.filter(l=>l.type==="out"&&inThisMonth(l.date)&&!l.raw?.outstanding_kind).reduce((a,l)=>a+l.countableAmount,0) + monthOutstandingOut;
+  const monthIn = allLedger.filter(l=>l.type==="in"&&inThisMonth(l.date)&&!l.raw?.outstanding_kind).reduce((a,l)=>a+l.countableAmount,0) + monthOutstandingIn;
+  const monthOut = allLedger.filter(l=>l.type==="out"&&inThisMonth(l.date)&&!l.raw?.outstanding_kind).reduce((a,l)=>a+l.countableAmount,0) + monthOutstandingOut;
   const egpCount = ledger.filter(l=>sfIsEgp(l.currency)).length;
   const avgTxn = egpCount ? (totalIn+totalOut)/egpCount : 0;
   const biggestExpense = ledger.filter(l=>l.type==="out").sort((a,b)=>b.countableAmount-a.countableAmount)[0];
@@ -45174,10 +45189,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
   // toward a category's total — same paid-so-far logic as the ledger above,
   // computed directly since this reduces over `expenses` rather than `ledger`.
   const byCategory = EXPENSE_CATEGORIES.map(c=>({
-    ...c, total: expenses.filter(e=>(e.type||"out")==="out"&&e.category===c.k&&sfIsEgp(e.currency)&&inRange(e.date)).reduce((a,e)=>{
-      if(isUnsettledOutstanding(e)) return a + Math.min(outstandingPaidByExpense[e.id]||0, Number(e.outstanding_total_payable ?? e.amount));
-      return a + num(e.amount);
-    },0),
+    ...c, total: ledger.filter(l=>l.type==="out"&&l.category===c.k).reduce((a,l)=>a+l.countableAmount,0),
   })).filter(c=>c.total>0).sort((a,b)=>b.total-a.total);
   const maxCat = Math.max(...byCategory.map(c=>c.total),1);
 
@@ -45209,15 +45221,15 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
   // Money trend across months, one line per expense category plus one for
   // total income — last 12 calendar months that actually have data.
   const monthlyByCategory = {}; // { "2026-07": { salaries: 1200, ads: 300, ..., income: 5000 } }
-  ledger.forEach(l=>{
-    if(!l.date) return;
-    const d = new Date(l.date);
+  ledger.forEach(l=>sfSplit(l).forEach(x=>{
+    if(!x.date) return;
+    const d = new Date(x.date);
     if(isNaN(d.getTime())) return;
     const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
     if(!monthlyByCategory[key]) monthlyByCategory[key] = {};
     const bucket = l.type==="in" ? "income" : l.category;
-    monthlyByCategory[key][bucket] = (monthlyByCategory[key][bucket]||0) + l.countableAmount;
-  });
+    monthlyByCategory[key][bucket] = (monthlyByCategory[key][bucket]||0) + x.amount;
+  }));
   const monthlyKeys = Object.keys(monthlyByCategory).sort().slice(-12);
   const monthlyDates = monthlyKeys.map(k=>`${k}-01`);
   const activeExpenseCats = EXPENSE_CATEGORIES.filter(c=>monthlyKeys.some(k=>monthlyByCategory[k][c.k]>0));
@@ -45247,6 +45259,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
     {label:"Transactions",value:ledger.length,color:"#8b5cf6"},
     {label:"Total Outstanding",value:`EGP ${Math.round(totalOutstanding).toLocaleString()}`,color:"#f59e0b"},
   ];
+  if(Math.round(opening)) { kpis.splice(3,1); kpis.unshift({label:`Opening balance ${finYear}`,value:`EGP ${Math.round(opening).toLocaleString()}`,color:"#3b82f6"}); }
   const insights = [
     {label:"This Month In",value:`EGP ${Math.round(monthIn).toLocaleString()}`,color:"#10b981"},
     {label:"This Month Out",value:`EGP ${Math.round(monthOut).toLocaleString()}`,color:"#ef4444"},
@@ -45288,7 +45301,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
 
   if(selectedClient) {
     return (
-      <ClientPaymentDetail
+      <ClientPaymentDetail start={detailStart}
         clientName={selectedClient}
         ledger={ledger} paidRows={clientPaymentRows(selectedClient,{invoices,payments,subscriptionPayments,expenses})}
         note={financeClientNotes.find(n=>n.client_name===selectedClient)}
@@ -45306,7 +45319,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
 
   if(selectedCategory) {
     return (
-      <CategoryDetail
+      <CategoryDetail start={detailStart}
         categoryKey={selectedCategory}
         ledger={ledger}
         onEdit={canManage?onEditExpense:null}
@@ -45319,7 +45332,7 @@ function FinancePage({invoices,payments,subscriptions,subscriptionPayments,expen
   if(selectedPartner) {
     const partnerInfo = partnerTotals.find(p=>p.key===selectedPartner) || PARTNERS.find(p=>p.outKey===selectedPartner) || {name:EXPENSE_CAT_MAP[selectedPartner]?.l.replace("Partner Withdrawal — ","")||selectedPartner};
     return (
-      <PartnerDetail
+      <PartnerDetail start={detailStart}
         partnerKey={selectedPartner}
         partnerInKey={partnerInfo.inKey}
         partnerName={partnerInfo.name}
@@ -45638,7 +45651,7 @@ No markdown, no explanation.`;
       {(()=>{
         // This month's biggest expense only (it used to be the all-time biggest, so the same line showed forever).
         // Closable — stays hidden until a different expense becomes this month's biggest.
-        const big = ledger.filter(l=>l.type==="out"&&inThisMonth(l.date)).sort((a,b)=>b.countableAmount-a.countableAmount)[0];
+        const big = allLedger.filter(l=>l.type==="out"&&inThisMonth(l.date)).sort((a,b)=>b.countableAmount-a.countableAmount)[0];
         if(!big) return null;
         let dismissed=""; try{ dismissed=localStorage.getItem("sf_fin_big_dismissed")||""; }catch(e){}
         if(dismissed===big.id || bigClosed===big.id) return null;
@@ -45777,6 +45790,7 @@ No markdown, no explanation.`;
                   <div style={{textAlign:"right",flexShrink:0}}>
                     <p style={{fontSize:13,fontWeight:800,color:l.isUnsettledOutstanding?"#f59e0b":l.type==="in"?"#10b981":"#ef4444"}}>{l.type==="in"?"+":"−"}{l.currency} {Math.round(l.amount).toLocaleString()}</p>
                     <p style={{fontSize:10,color:"var(--text3)"}}>{fmtTxnDateTime(l)}</p>
+                    {l.carried&&<p style={{fontSize:11,fontWeight:600,color:"var(--text2)"}}>{l.currency} {Math.round(l.foreign||l.countableAmount).toLocaleString()} paid in {l.carried}</p>}
                   </div>
                   <Ico d={Icons.chevR} size={14} stroke="var(--text3)"/>
                 </div>
