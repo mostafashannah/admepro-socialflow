@@ -2080,7 +2080,7 @@ const SB_SCHEMA = {
   // and username both exist but were missing from this list, so they always
   // got stripped before the request went out (see
   // migration-client-username.sql for the added username column).
-  clients: ["name","email","phone","industry","status","platforms","portal_password","account_manager_id","account_manager_commissions","username","contact_title","notes","logo_url","allowed_task_types","platform_credentials","portal_features","website","social_links","whatsapp_group_link","has_sectors","sectors","storage_limit_mb","last_seen"],
+  clients: ["name","email","phone","industry","status","platforms","portal_password","account_manager_id","account_manager_commissions","username","contact_title","notes","logo_url","allowed_task_types","platform_credentials","portal_features","website","social_links","whatsapp_group_link","has_sectors","sectors","storage_limit_mb","last_seen","started_on","archived_on","portal_off"],
   client_approval_links: ["post_id","client_id","token","expires_at","status","created_by"],
   client_tasks: ["client_id","client_name","title","description","task_type","priority","stage","assigned_to","created_by","deliverable_note"],
   team_member_events: ["team_member_id","team_member_name","event_type","title","previous_value","new_value","amount","effective_date","notes","recorded_by"],
@@ -14866,7 +14866,52 @@ No markdown, no explanation.`;
 // ════════════════════════════════════════════════════════════════
 // CLIENTS PAGE
 // ════════════════════════════════════════════════════════════════
-function ClientsPage({clients,projects,posts,onAdd,onSelect,currentUser,onToggleHide,team=[],integrations=[]}) {
+// Archiving a client: asks only about what this client really has (scheduled posts, open tasks, Zernio). The work is done by client-archive.php.
+// "Started 5 Mar 2026 · Archived 31 Dec 2026" on an archived client. started_on / archived_on come from migration-client-dates.sql; before it, only the day they were added is known.
+const sfClientDay = d => d ? new Date(String(d).slice(0,10)+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"}) : "";
+const sfClientDates = c => `Started ${sfClientDay(c.started_on||c.created_at||c.created_date)||"—"} · Archived ${sfClientDay(c.archived_on)||"date not saved"}`;
+function ClientDatesModal({client,onClose,onSave}) {
+  const [a,setA]=useState(String(client.started_on||client.created_at||"").slice(0,10)), [b,setB]=useState(String(client.archived_on||"").slice(0,10)), bad=a&&b&&a>b;
+  return <Modal open onClose={onClose} title={client.name} width={420} footer={<div style={{display:"flex",gap:10,justifyContent:"flex-end",width:"100%"}}><Btn variant="secondary" onClick={onClose}>Cancel</Btn><Btn onClick={()=>{ if(!bad) onSave({started_on:a||null,archived_on:b||null}); }} disabled={bad}>Save</Btn></div>}>
+    <div style={{display:"flex",gap:12,flexWrap:"wrap"}}><Field label="Started"><input type="date" value={a} max={sfLocalDay()} onChange={e=>setA(e.target.value)} style={inputSt}/></Field><Field label="Archived"><input type="date" value={b} max={sfLocalDay()} onChange={e=>setB(e.target.value)} style={inputSt}/></Field></div>
+    {bad&&<p role="alert" style={{fontSize:13,fontWeight:600,color:"#E11900",marginTop:10}}>The start date is after the archive date.</p>}</Modal>;
+}
+function ArchiveClientModal({client,onClose,onDone}) {
+  const [d,setD]=useState(null), [err,setErr]=useState(""), [busy,setBusy]=useState(false), [posts,setPosts]=useState(""), [tasks,setTasks]=useState(""), [zer,setZer]=useState(""), [keepOn,setKeepOn]=useState([]), [portal,setPortal]=useState(""), [d1,setD1]=useState(""), [d2,setD2]=useState("");
+  const url=window.location.origin+"/client-archive.php";
+  useEffect(()=>{ let on=true; fetch(url+"?client_id="+encodeURIComponent(client.id)).then(async r=>{ const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||"Could not load this client"); return j; }).then(j=>{ if(on){ setD(j); setD1(j.started_on||""); setD2(j.today||""); } }).catch(e=>on&&setErr(e.message)); return ()=>{on=false;}; },[client.id]);
+  const n=(c,one,many)=>`${c} ${c===1?one:many||one+"s"}`, z=(d?.integrations||[]).filter(i=>i.zernio), stay=posts==="publish"?z.filter(i=>i.needed&&i.active):[], canRemove=z.filter(i=>!stay.includes(i));
+  const nm=i=>i.account_name||i.name||i.app, askPosts=d?.scheduled>0, askTasks=d&&(d.open_tasks>0||d.repeating>0), askZ=z.length>0&&(!askPosts||posts), ready=d&&(!d.logins||portal)&&(!askPosts||posts)&&(!askTasks||tasks)&&(!z.length||zer||(posts&&!canRemove.length));
+  const need=i=>posts==="publish"&&i.needed>0, going=i=>zer==="remove"&&canRemove.includes(i), act=(d?.integrations||[]).filter(i=>i.active), isOn=i=>need(i)||(!going(i)&&keepOn.includes(i.id));
+  const go=async()=>{ if(!ready||busy) return; setBusy(true); setErr(""); try{ const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({client_id:client.id,posts:posts||"hold",tasks:tasks||"keep",zernio:zer==="remove"&&canRemove.length?"remove":"keep",keep_on:act.filter(isOn).map(i=>i.id),portal:portal||"keep",started_on:d1,archived_on:d2})}), j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||"Could not archive this client"); onDone(j); }catch(e){ setErr(e.message); setBusy(false); } };
+  const opt=(name,val,set,k,title,sub)=><label key={k} style={{display:"flex",gap:10,alignItems:"flex-start",padding:"12px 14px",borderRadius:12,cursor:"pointer",border:`1.5px solid ${val===k?"var(--text)":"var(--border2)"}`}}><input type="radio" name={name} checked={val===k} onChange={()=>set(k)} style={{marginTop:3,flexShrink:0}}/><span><b style={{fontSize:13.5}}>{title}</b><span style={{display:"block",fontSize:12.5,color:"var(--text2)",marginTop:2}}>{sub}</span></span></label>;
+  const box=(title,kids)=><div role="radiogroup" aria-label={title} style={{display:"flex",flexDirection:"column",gap:8}}><p style={{fontSize:14,fontWeight:700}}>{title}</p>{kids}</div>;
+  return <Modal open onClose={busy?()=>{}:onClose} title={`Archive ${client.name}?`} width={520} footer={<div style={{display:"flex",gap:10,justifyContent:"flex-end",width:"100%"}}><Btn variant="secondary" onClick={onClose} disabled={busy}>Cancel</Btn><Btn onClick={go} disabled={!ready||busy}>{busy?<Spinner size={14}/>:"Archive client"}</Btn></div>}>
+    <div style={{display:"flex",flexDirection:"column",gap:20}}>
+      {!d&&!err&&<p style={{display:"flex",gap:8,alignItems:"center",fontSize:13}}><Spinner size={14}/> Checking what this client has…</p>}
+      {askPosts&&box(`${n(d.scheduled,"scheduled post")}${d.last_date?`, the last on ${sfClientDay(d.last_date)}`:""}`,<>
+        {opt("ar-posts",posts,setPosts,"publish","Keep publishing them",d.auto_off?"Automatic publishing is off for this client, so someone has to press Publish on each one.":"They go out on their dates. The connections they need stay on.")}
+        {opt("ar-posts",posts,setPosts,"hold","Stop them","They go On Hold and will not be published.")}</>)}
+      {askTasks&&box(d.open_tasks?n(d.open_tasks,"open task"):n(d.repeating,"repeating task"),<>
+        {opt("ar-tasks",tasks,setTasks,"close",d.open_tasks?"Close them all":"Stop them",`${d.open_tasks?"Marked Approved, with no points for anyone. ":""}${d.repeating?`${n(d.repeating,"repeating task")} will stop too. `:""}Running timers stop.`)}
+        {opt("ar-tasks",tasks,setTasks,"keep",d.open_tasks?"Keep them open":"Keep them","They stay with the team as they are now.")}</>)}
+      {askZ&&box(`Connected through Zernio: ${z.map(nm).join(", ")}`,<>
+        {canRemove.length>0&&opt("ar-z",zer,setZer,"remove",stay.length?`Remove ${canRemove.map(nm).join(", ")}`:"Remove from Zernio",[canRemove.some(i=>!i.shared)?"Disconnected in Zernio. To use it again you have to connect it again.":"",canRemove.some(i=>i.shared)?`${canRemove.filter(i=>i.shared).map(nm).join(", ")}: another client uses it too, so it is only removed from this client.`:""].filter(Boolean).join(" "))}
+        {canRemove.length>0&&opt("ar-z",zer,setZer,"keep","Keep it in Zernio","It stays connected in Zernio. Below you choose if it stays on here.")}
+        {stay.length>0&&<p style={{fontSize:12.5,color:"var(--text2)"}}>{stay.map(nm).join(", ")} stays connected, because the scheduled posts need it.</p>}</>)}
+      {d?.logins>0&&box(`Client portal: ${n(d.logins,"login")}`,<>
+        {opt("ar-p",portal,setPortal,"off","Make the access inactive","Nobody of this client can sign in, and anyone signed in is signed out. Passwords are kept.")}
+        {opt("ar-p",portal,setPortal,"keep","Keep it active","They can still open the portal.")}</>)}
+      {act.length>0&&<div style={{display:"flex",flexDirection:"column",gap:8}}><p style={{fontSize:14,fontWeight:700}}>Connections</p>
+        {act.map(i=>{ const on=isOn(i), lock=need(i)||going(i); return <div key={i.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,padding:"10px 14px",borderRadius:12,border:"1px solid var(--border2)"}}><span style={{minWidth:0}}><b style={{fontSize:13.5}}>{INTEGRATION_APPS.find(a=>a.key===i.app)?.label||i.app}</b><span style={{display:"block",fontSize:12.5,color:"var(--text2)",overflowWrap:"anywhere"}}>{going(i)?"Will be removed":need(i)?`Stays on: ${n(i.needed,"scheduled post")} ${i.needed===1?"needs":"need"} it`:on?"Stays on: messages, comments and statistics continue":"Will be turned off"}</span></span>
+          <button type="button" role="switch" aria-checked={on} aria-label={`Keep ${i.app} on`} disabled={lock} onClick={()=>setKeepOn(l=>l.includes(i.id)?l.filter(x=>x!==i.id):[...l,i.id])} style={{width:46,height:28,borderRadius:99,border:"none",background:on?"#05944F":"var(--border2)",position:"relative",flexShrink:0,opacity:lock?.5:1}}><i style={{position:"absolute",top:3,left:on?21:3,width:22,height:22,borderRadius:"50%",background:"#fdfdfd",transition:"left .15s"}}/></button></div>; })}</div>}
+      {d&&<p style={{fontSize:12.5,color:"var(--text2)"}}>Restoring the client later does not turn anything back on.</p>}
+      {d?.dates&&<div style={{display:"flex",gap:12,flexWrap:"wrap"}}><Field label="Started" hint="Shown on the client. Change it if it is wrong"><input type="date" value={d1} max={d.today} onChange={e=>setD1(e.target.value)} style={inputSt}/></Field><Field label="Archived"><input type="date" value={d2} max={d.today} onChange={e=>setD2(e.target.value)} style={inputSt}/></Field></div>}
+      {err&&<p role="alert" style={{fontSize:13,fontWeight:600,color:"#E11900"}}>{err}</p>}
+    </div></Modal>;
+}
+function ClientsPage({clients,projects,posts,onAdd,onSelect,currentUser,onToggleHide,onSaveDates,team=[],integrations=[]}) {
+  const [datesOf,setDatesOf] = useState(null);
   const [search,setSearch] = useState("");
   const [showAdd,setShowAdd] = useState(false);
   const [showHidden,setShowHidden] = useState(false);
@@ -14914,6 +14959,7 @@ function ClientsPage({clients,projects,posts,onAdd,onSelect,currentUser,onToggle
         <div style={{position:"absolute",left:12,top:"50%",transform:"translateY(-50%)",color:"var(--text3)"}}><Ico d={Icons.search} size={15}/></div>
         <input value={search} onChange={e=>setSearch(e.target.value)} aria-label="Search clients" placeholder="Search clients…" style={{...inputSt,paddingLeft:36}}/>
       </div>
+      {datesOf&&<ClientDatesModal client={datesOf} onClose={()=>setDatesOf(null)} onSave={x=>{ onSaveDates(datesOf.id,x); setDatesOf(null); }}/>}
       <div className="client-grid" style={{display:"grid",gap:12}}>
         {filtered.map(client=>{
           const isHidden = client.status==="hidden";
@@ -14925,13 +14971,13 @@ function ClientsPage({clients,projects,posts,onAdd,onSelect,currentUser,onToggle
               borderRadius:"var(--rs)",padding:24,cursor:"pointer",
               boxShadow:"0 4px 16px rgba(0,0,0,0.08)",
               transition:"all 0.15s",display:"flex",flexDirection:"column",gap:12,
-              opacity:isHidden?0.5:1,position:"relative",
+              opacity:isHidden?0.75:1,position:"relative",
             }}
             onClick={()=>!isHidden&&onSelect(client)}
             onMouseEnter={e=>{if(!isHidden){e.currentTarget.style.borderColor="var(--accent)";e.currentTarget.style.boxShadow="0 6px 22px rgba(0,0,0,0.12)";}}}
             onMouseLeave={e=>{e.currentTarget.style.borderColor="var(--border2)";e.currentTarget.style.boxShadow="0 4px 16px rgba(0,0,0,0.08)";}}
             >
-              {isHidden&&<div style={{position:"absolute",top:8,right:8,fontSize:9,fontWeight:700,color:"#6b7280",background:"var(--surface2)",borderRadius:6,padding:"2px 7px",letterSpacing:"0.05em"}}>HIDDEN</div>}
+              {isHidden&&<div style={{position:"absolute",top:8,right:8,fontSize:9,fontWeight:700,color:"#6b7280",background:"var(--surface2)",borderRadius:6,padding:"2px 7px",letterSpacing:"0.05em"}}>ARCHIVED</div>}
               <div style={{display:"flex",alignItems:"center",gap:10}}>
                 <div style={{flex:1,minWidth:0}}>
                   <div style={{display:"flex",alignItems:"center",gap:7}}>
@@ -14947,6 +14993,7 @@ function ClientsPage({clients,projects,posts,onAdd,onSelect,currentUser,onToggle
                   </button>
                 )}
               </div>
+              {isHidden&&(()=>{ const can=isAdmin&&onSaveDates&&"archived_on" in client, st={alignSelf:"flex-start",fontSize:12,fontWeight:600,color:"var(--text)",background:"var(--surface2)",borderRadius:8,padding:"6px 10px",textAlign:"left"}; return can?<button onClick={e=>{e.stopPropagation();setDatesOf(client);}} title="Change the dates" style={st}>{sfClientDates(client)}</button>:<span style={st}>{sfClientDates(client)}</span>; })()}
               <div style={{display:"flex",flexDirection:"column",gap:8}}>
                 <div style={{display:"flex",gap:4,flexWrap:"wrap"}}>
                   {(()=>{
@@ -59993,6 +60040,7 @@ function App() {
   useEffect(()=>{ const h=e=>setToast(e.detail); window.addEventListener("sf-ai-popup",h); return ()=>window.removeEventListener("sf-ai-popup",h); },[]);
   // User profile & wallpaper
   const [userProfile, setUserProfile] = useState(null);
+  const [archiving, setArchiving] = useState(null);   // the client the archive pop-up is about
   const [wallpaper, setWallpaper] = useState(()=>{ try{ const w=JSON.parse(localStorage.getItem("sf_theme")||"null"); if(w&&w.email===currentUser?.email&&w.key) return w.key; }catch(e){} return "light"; });
   const keepTheme = key => { try{ localStorage.setItem("sf_theme",JSON.stringify({email:currentUser?.email,key})); }catch(e){} };   // the last theme on this device: no white flash while the profile loads
   const themePick = useRef({n:0,last:Promise.resolve()});
@@ -60897,19 +60945,21 @@ Return ONLY valid JSON (no markdown): {"tone":"...","content_preferences":"...",
   const toggleHideClient = async (id, currentStatus) => {
     const cl = data.clients.find(c=>c.id===id);
     const newStatus = currentStatus==="hidden" ? "active" : "hidden";
-    if(newStatus==="hidden"){
-      // Archiving: nothing of theirs may go out — every scheduled post goes On Hold and every integration is disabled.
-      const _sched=(data.posts||[]).filter(p=>p.client_id===id && p.stage==="scheduled");
-      const _ints=(data.integrations||[]).filter(i=>i.client_id===id && i.status==="active");
-      if(!confirm(`Archive ${cl?.name||"this client"}?\n\n• ${_sched.length} scheduled post(s) will be put On Hold (they will NOT be published)\n• ${_ints.length} integration(s) will be disabled\n\nRestoring the client later does not turn these back on — re-enable them yourself.`)) return;
-      for(const p of _sched){ await ue("Post", p.id, {stage:"on_hold"}).catch(()=>{}); }
-      if(_sched.length) setData(d=>({...d, posts:d.posts.map(p=>_sched.some(x=>x.id===p.id)?{...p,stage:"on_hold"}:p)}));
-      for(const i of _ints){ try{ await updateIntegration({...i, status:"inactive"}); }catch(_){} }
-    }
-    setData(d=>({...d, clients:d.clients.map(c=>c.id===id?{...c,status:newStatus}:c)}));
-    await ue("Client", id, {status:newStatus}).catch(()=>{});
-    logActivity(newStatus==="hidden"?"Client Hidden":"Client Restored","clients",cl?.name||id,"success","",currentUser?.email||"admin");
-    setToast(newStatus==="hidden" ? "Client hidden" : "Client restored");
+    if(newStatus==="hidden"){ setArchiving(cl||{id,name:"this client"}); return; }   // the pop-up asks, then client-archive.php does it
+    const back = {status:newStatus, ...("archived_on" in (cl||{})?{archived_on:null}:{}), ...(Number(cl?.portal_off)&&confirm(`Turn the portal access of ${cl.name} back on too?`)?{portal_off:0}:{})};
+    setData(d=>({...d, clients:d.clients.map(c=>c.id===id?{...c,...back}:c)}));
+    await ue("Client", id, back).catch(()=>{});
+    logActivity("Client Restored","clients",cl?.name||id,"success","",currentUser?.email||"admin");
+    setToast("Client restored");
+  };
+  const archiveDone = (c, x) => {
+    const held=new Set(x.held), closed=new Set(x.closed), off=new Set(x.off), gone=new Set(x.removed);
+    setData(d=>({...d, clients:d.clients.map(k=>k.id===c.id?{...k,...(x.dates||{}),status:"hidden"}:k),
+      posts:d.posts.map(p=>closed.has(p.id)?{...p,stage:"approved",leader_review_status:null}:held.has(p.id)?{...p,stage:"on_hold"}:p),
+      integrations:(d.integrations||[]).filter(i=>!gone.has(i.id)).map(i=>off.has(i.id)?{...i,status:"inactive"}:i)}));
+    setArchiving(null);
+    if(x.failed?.length) alert(`${c.name} is archived, but this could not be removed from Zernio:\n\n${x.failed.map(f=>`• ${f.name}: ${f.error}`).join("\n")}\n\nIt is switched off here. Remove it on zernio.com.`);
+    else setToast(`${c.name} archived`);
   };
 
   const addTeamMember = async (memberData) => {
@@ -64776,6 +64826,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
       </div>
     )}
     {nileOn&&<NileSky/>}
+    {archiving&&<ArchiveClientModal key={archiving.id} client={archiving} onClose={()=>setArchiving(null)} onDone={x=>archiveDone(archiving,x)}/>}
     <div className="app-shell" style={{display:"flex",position:"relative",overflow:"hidden",...(impersonatorUser?{marginTop:48,height:"calc(var(--app-height, 100dvh) - 48px)"}:{})}}>
 
       {/* Sidebar — hidden on mobile (uses drawer instead) */}
@@ -65033,7 +65084,7 @@ Return ONLY valid JSON (no markdown): {"reply":"your reply text (markdown format
           if(!selectedClient) return (
             <ClientsPage clients={data.clients} projects={data.projects} posts={data.posts} team={data.team} integrations={data.integrations||[]}
               onAdd={addClient} onSelect={c=>{setSelectedClientId(c.id);setClientInitialTab(null);}}
-              currentUser={currentUser} onToggleHide={toggleHideClient}/>
+              currentUser={currentUser} onToggleHide={toggleHideClient} onSaveDates={async(id,x)=>{ const ok=await ue("Client",id,x).catch(()=>null); if(!ok){ setToast("Could not save the dates"); return; } setData(d=>({...d,clients:d.clients.map(c=>c.id===id?{...c,...x}:c)})); setToast("Dates saved"); }}/>
           );
           return (
             <ClientDetailPage key={selectedClient.id} client={selectedClient} projects={data.projects} posts={data.posts} assets={data.assets} onUpdateAsset={updateAsset} onDeleteAsset={deleteAsset} onAddAsset={addAsset} currentUser={currentUser} onImpersonateClient={impersonateClient} onStageChange={handleStageChange}

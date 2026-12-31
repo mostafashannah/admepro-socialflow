@@ -118,6 +118,13 @@ function authCredentials() {
     return [$session ?: null, $key ?: null];
 }
 
+/** The portal access of this client was made inactive when it was archived (client-archive.php). */
+function authPortalOff(PDO $pdo, $clientId): bool {
+    if ((string)$clientId === '') return false;
+    try { $q = $pdo->prepare("SELECT portal_off FROM clients WHERE id = ? LIMIT 1"); $q->execute([(string)$clientId]); return (int)$q->fetchColumn() === 1; }
+    catch (Throwable $e) { return false; }   // the column is not there yet (migration-client-dates.sql)
+}
+
 /** Looks a session token up. Returns the session row (array) or null. */
 function authFindSession($token) {
     if (!is_string($token) || !preg_match('/^[a-f0-9]{64}$/', $token)) return null;
@@ -142,6 +149,7 @@ function authFindSession($token) {
             $cur = $u->fetch(PDO::FETCH_ASSOC);
             if ($cur && $cur['status'] === 'blocked') return null;
         }
+        if ($s['user_type'] === 'client' && authPortalOff($pdo, $s['client_id'])) return null;
         // Slide the expiry / last-seen at most once every 10 minutes.
         if (($s['user_type'] ?? '') !== 'guest' && strtotime($s['last_seen_at'] . ' UTC') < time() - 600) {
             $pdo->prepare("UPDATE auth_sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?")

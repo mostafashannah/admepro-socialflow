@@ -249,6 +249,7 @@ try {
         $ok = authPasswordOk($cu, $password);
         if ($ok === null) { authLogAttempt($pdo, $email, false); authOut(401, ['error' => 'No password is set for this account. Use "Forgot password?" to get one.']); }
         if ($ok === false) { authLogAttempt($pdo, $email, false); authOut(401, ['error' => 'Invalid credentials. Check your email and password.']); }
+        if (authPortalOff($pdo, $cu['client_id'] ?? '')) authOut(403, ['error' => 'This portal access is not active. Contact your account manager.']);
         if (empty($cu['password_hash']) || !password_verify($password, (string)$cu['password_hash'])) authStoreHash($pdo, 'client_users', $cu['id'], $password);
         $org = null;
         if (!empty($cu['client_id'])) {
@@ -271,6 +272,7 @@ try {
     $c->execute([$email]);
     $cl = $c->fetch(PDO::FETCH_ASSOC);
     if ($cl && (string)($cl['portal_password'] ?? '') !== '' && hash_equals((string)$cl['portal_password'], $password)) {
+        if (authPortalOff($pdo, $cl['id'])) authOut(403, ['error' => 'This portal access is not active. Contact your account manager.']);
         authLogAttempt($pdo, $email, true);
         $token = authCreateSession($pdo, 'client', $cl, 'client_admin', $cl['id']);
         unset($cl['notes'], $cl['portal_password'], $cl['password_hash'], $cl['platform_credentials']);
