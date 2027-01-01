@@ -3255,7 +3255,7 @@ function sfPayrollMonth(PDO $pdo, string $ym) {
     $rows = $pdo->query("SELECT id, name, salary, start_date, probation_salary, probation_months FROM team_members WHERE status <> 'inactive' AND role <> 'client'")->fetchAll(PDO::FETCH_ASSOC);
     $ev = [];
     try {
-        foreach ($pdo->query("SELECT team_member_id, event_type, effective_date, new_value, previous_value, amount FROM team_member_events WHERE event_type IN ('salary_raise','deduction')")->fetchAll(PDO::FETCH_ASSOC) as $e) $ev[$e['team_member_id']][] = $e;
+        foreach ($pdo->query("SELECT team_member_id, event_type, title, effective_date, new_value, previous_value, amount FROM team_member_events WHERE event_type IN ('salary_raise','deduction','commission')")->fetchAll(PDO::FETCH_ASSOC) as $e) $ev[$e['team_member_id']][] = $e;
     } catch (Throwable $e) {}
     $out = []; $total = 0;
     foreach ($rows as $r) {
@@ -3284,7 +3284,10 @@ function sfPayrollMonth(PDO $pdo, string $ym) {
         try {
             $q = $pdo->prepare("SELECT description, amount FROM expenses WHERE team_member_id = ? AND DATE_FORMAT(date, '%Y-%m') = ? AND (description LIKE 'Bonus —%' OR description LIKE 'Commission —%')");
             $q->execute([$r['id'], $ym]);
-            foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $x) { if (strpos($x['description'], 'Bonus') === 0) $bonus += $num($x['amount']); else $comm += $num($x['amount']); }
+            $own = [];
+            foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $x) { if (strpos($x['description'], 'Bonus') === 0) $bonus += $num($x['amount']); else { $comm += $num($x['amount']); $own[$x['description']] = 1; } }
+            // From 2027 a commission has no line of its own: it is paid inside the payroll.
+            if ($ym >= '2027-01') foreach ($ev[$r['id']] ?? [] as $e) if ($e['event_type'] === 'commission' && substr((string)$e['effective_date'], 0, 7) === $ym && strpos((string)($e['title'] ?? ''), 'Commission —') === 0 && !isset($own[$e['title']]) && !preg_match('/ · [A-Z]{3}$/u', $e['title'])) $comm += $num($e['amount']);
         } catch (Throwable $e) {}
         $pay = max(0, round($base - $ded + $bonus + $comm)); $total += $pay;
         $notes = [];

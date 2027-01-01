@@ -26066,8 +26066,9 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
   // Deductions (docked days/amount) — subtracted from the prorated total on
   // Overview, not stored as an expense since it's money NOT paid rather than
   // an actual outflow.
-  const [deductions, setDeductions] = useState([]);
+  const [deductions, setDeductions] = useState([]); const [commEvents, setCommEvents] = useState([]);
   useEffect(()=>{
+    qe("TeamMemberEvent", {team_member_id: member.id, event_type:"commission"}, "-effective_date", 100).then(res=>setCommEvents(res.entities||[])).catch(()=>{});
     qe("TeamMemberEvent", {team_member_id: member.id, event_type:"deduction"}, "-effective_date", 100)
       .then(res=>setDeductions(res.entities||[])).catch(()=>{});
   },[member.id]);
@@ -26241,6 +26242,7 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
                   <div style={{flex:1}}>
                     <p style={{fontWeight:600,fontSize:13}}>{new Date(r.salary_month+"-01").toLocaleDateString("en-US",{month:"long",year:"numeric"})} · Base EGP {Math.round(r.base_salary).toLocaleString()}</p>
                     {Number(r.allowance_amount)>0&&<p style={{fontSize:11,color:"#05944F"}}>+ {sfAllowText(r.allowances)}</p>}
+                    {Number(r.commission_amount)>0&&<p style={{fontSize:11,color:"#05944F"}}>+ {sfCommText(r)}</p>}
                     {Number(r.vacation_overage_days)>0&&<p style={{fontSize:11,color:"#ef4444"}}>−{r.vacation_overage_days}d over vacation credit (−EGP {Math.round(r.deduction_amount).toLocaleString()})</p>}
                   </div>
                   <span style={{fontWeight:800,fontSize:15,flexShrink:0}}>EGP {Math.round(r.net_amount).toLocaleString()}</span>
@@ -26529,7 +26531,8 @@ function TeamMemberDetailPage({member, team, posts, clients, leaveRequests, atte
         const thisMonthBonuses = thisMonthRecords.filter(e=>(e.description||"").startsWith("Bonus —"));
         const thisMonthCommissions = thisMonthRecords.filter(e=>(e.description||"").startsWith("Commission —"));
         const bonusTotal = thisMonthBonuses.reduce((s,e)=>s+Number(e.amount||0),0);
-        const commissionTotal = thisMonthCommissions.reduce((s,e)=>s+Number(e.amount||0),0);
+        const commissionTotal = thisMonthCommissions.reduce((s,e)=>s+Number(e.amount||0),0)
+          + commEvents.filter(e=>e.recorded_by==="System (Commission Cron)"&&thisMonthKey>="2027-01"&&String(e.effective_date||"").slice(0,7)===thisMonthKey&&!/ · [A-Z]{3}$/.test(e.title||"")&&!thisMonthCommissions.some(x=>x.description===e.title)).reduce((s,e)=>s+Number(e.amount||0),0);   // paid inside the payroll: no line of their own
         const thisMonthDeductions = deductions.filter(d=>(d.effective_date||"").slice(0,7)===thisMonthKey);
         const deductionTotal = thisMonthDeductions.reduce((s,d)=>s+Number(d.amount||0),0);
         // Prorated, not just "current salary" or "whatever was already paid" —
@@ -41396,7 +41399,7 @@ function MySalaryCareer({member}){
       </div>
       {pending.length>0&&<div style={card}>{head("Being prepared")}{pending.map((r,i)=>(
         <div key={r.id} style={{padding:"12px 18px",borderTop:i?"1px solid var(--border)":"none",display:"flex",alignItems:"center",gap:12}}>
-          <div style={{flex:1}}><p style={{fontWeight:600,fontSize:14}}>{mon(r.salary_month)}</p><p style={{fontSize:12,color:"var(--text3)"}}>Base {money(r.base_salary)}{Number(r.allowance_amount)>0?` · + ${sfAllowText(r.allowances)}`:""}{Number(r.deduction_amount)>0?` · deduction ${money(r.deduction_amount)}`:""}</p></div>
+          <div style={{flex:1}}><p style={{fontWeight:600,fontSize:14}}>{mon(r.salary_month)}</p><p style={{fontSize:12,color:"var(--text3)"}}>Base {money(r.base_salary)}{Number(r.allowance_amount)>0?` · + ${sfAllowText(r.allowances)}`:""}{Number(r.commission_amount)>0?` · + commission ${money(r.commission_amount)}`:""}{Number(r.deduction_amount)>0?` · deduction ${money(r.deduction_amount)}`:""}</p></div>
           <Badge label="Waiting approval" color="#f59e0b" xs/><b style={{fontSize:14}}>{money(r.net_amount)}</b></div>))}</div>}
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(340px,1fr))",gap:20,alignItems:"start"}}>
         <div style={card}>{head("Salary payments")}
@@ -44018,6 +44021,20 @@ function FinanceRangeFilter({range,setRange,customStart,setCustomStart,customEnd
   );
 }
 
+// Commissions are paid inside the payroll. Waiting = recorded on the 1st by the commission job, without a salary line of its own, and not inside a payroll yet. Same rule as cp_month() in commission-payroll-lib.php.
+const sfCommList = v => { const a=typeof v==="string"?parseJ(v,[]):v; return Array.isArray(a)?a:[]; };
+const sfCommText = r => `commission EGP ${Math.round(Number(r.commission_amount)).toLocaleString()}`+(sfCommList(r.commissions).length?` (${sfCommList(r.commissions).map(c=>String(c.title||"").replace(/^Commission — /,"")).join(", ")})`:"");
+const sfCommWaiting = (events,expenses,runs) => (events||[]).filter(e=>e.event_type==="commission"&&e.recorded_by==="System (Commission Cron)"&&String(e.effective_date||"").slice(0,10)>="2027-01-01"&&Number(e.amount)>0&&!/ · [A-Z]{3}$/.test(e.title||"")
+  &&!(expenses||[]).some(x=>x.team_member_id===e.team_member_id&&x.description===e.title)&&!(runs||[]).some(r=>r.team_member_id===e.team_member_id&&["pending","approved"].includes(r.status)&&sfCommList(r.commissions).some(c=>c.title===e.title)));
+function CommissionsWaiting({expenses,runs,team}) {
+  const [ev,setEv]=useState([]); useEffect(()=>{ let on=true; qe("TeamMemberEvent",{event_type:"commission"},"-effective_date",300).then(r=>on&&setEv(r.entities||[])).catch(()=>{}); return ()=>{on=false;}; },[runs]);
+  const list=sfCommWaiting(ev,expenses,runs); if(!list.length) return null;
+  const by={}; list.forEach(e=>{ (by[e.team_member_id]=by[e.team_member_id]||[]).push(e); }); const egp=l=>`EGP ${Math.round(l.reduce((a,e)=>a+Number(e.amount),0)).toLocaleString()}`, d=new Date(list[0].effective_date+"T12:00:00"); d.setDate(0);
+  return <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",overflow:"hidden",marginBottom:16}}>
+    <div style={{padding:"14px 18px",display:"flex",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}><div style={{flex:1,minWidth:200}}><h3 style={{fontWeight:700,fontSize:14}}>Commissions waiting for payroll</h3><p style={{fontSize:12,color:"var(--text2)",marginTop:2}}>Added to the {d.toLocaleDateString("en-US",{month:"long",year:"numeric"})} payroll when it is made. Not paid yet, and not counted as spent.</p></div><b style={{fontSize:20}}>{egp(list)}</b></div>
+    {Object.entries(by).map(([id,l])=><div key={id} style={{padding:"12px 18px",borderTop:"1px solid var(--border)",display:"flex",gap:12,alignItems:"center"}}><div style={{flex:1,minWidth:0}}><p style={{fontSize:13,fontWeight:700}}>{team.find(t=>t.id===id)?.name||l[0].team_member_name}</p>{l.map(e=><p key={e.id} style={{fontSize:12,color:"var(--text2)",marginTop:2}}>{String(e.title).replace(/^Commission — /,"")}: EGP {Math.round(Number(e.amount)).toLocaleString()}</p>)}</div><b style={{fontSize:14,flexShrink:0}}>{egp(l)}</b></div>)}
+  </div>;
+}
 function CategoryDetail({start,categoryKey,ledger,onBack,onOpenTransaction,onEdit}) {
   const {isMobile} = useResponsive();
   const [range,setRange] = useState(start?.range||"all");
@@ -45557,6 +45574,7 @@ No markdown, no explanation.`;
           );
         })() : (
         <>
+        <CommissionsWaiting expenses={expenses} runs={payrollRuns} team={team}/>
         {(payrollRuns||[]).filter(r=>r.status==="pending").length>0 && (
           <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:"var(--r)",overflow:"hidden",marginBottom:16}}>
             <div style={{padding:"14px 18px",borderBottom:"1px solid var(--border)",display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
@@ -45574,7 +45592,7 @@ No markdown, no explanation.`;
                 <Avatar name={r.member_name} size={34}/>
                 <div style={{flex:1,minWidth:180}}>
                   <p style={{fontSize:13,fontWeight:700}}>{r.member_name}</p>
-                  <p style={{fontSize:11,color:"var(--text3)"}}>{new Date(r.salary_month+"-01").toLocaleDateString("en-US",{month:"long",year:"numeric"})} · Base EGP {Math.round(r.base_salary).toLocaleString()}{Number(r.allowance_amount)>0&&<span style={{color:"#05944F"}}> · + {sfAllowText(r.allowances)}</span>}{Number(r.vacation_overage_days)>0&&<span style={{color:"#ef4444"}}> · −{r.vacation_overage_days}d over vacation credit (−EGP {Math.round(r.deduction_amount).toLocaleString()})</span>}</p>
+                  <p style={{fontSize:11,color:"var(--text3)"}}>{new Date(r.salary_month+"-01").toLocaleDateString("en-US",{month:"long",year:"numeric"})} · Base EGP {Math.round(r.base_salary).toLocaleString()}{Number(r.allowance_amount)>0&&<span style={{color:"#05944F"}}> · + {sfAllowText(r.allowances)}</span>}{Number(r.commission_amount)>0&&<span style={{color:"#05944F"}}> · + {sfCommText(r)}</span>}{Number(r.vacation_overage_days)>0&&<span style={{color:"#ef4444"}}> · −{r.vacation_overage_days}d over vacation credit (−EGP {Math.round(r.deduction_amount).toLocaleString()})</span>}</p>
                 </div>
                 <p style={{fontSize:15,fontWeight:800,flexShrink:0}}>EGP {Math.round(r.net_amount).toLocaleString()}</p>
                 <div style={{display:"flex",gap:8,flexShrink:0}}>
@@ -62656,7 +62674,7 @@ Write in the main language of the files. Return ONLY valid JSON, no markdown:
       const desc = run.vacation_overage_days>0
         ? `Salary — ${run.member_name} — ${monthLabel} (−${run.vacation_overage_days}d over vacation credit)`
         : `Salary — ${run.member_name} — ${monthLabel}`;
-      const descAll = Number(run.allowance_amount)>0 ? `${desc} + allowances EGP ${Math.round(run.allowance_amount).toLocaleString()}` : desc;
+      const descAll = desc + [["allowances",run.allowance_amount],["commission",run.commission_amount]].filter(([,n])=>Number(n)>0).map(([l,n])=>` + ${l} EGP ${Math.round(n).toLocaleString()}`).join("");
       const expPayload = {
         type:"out", category:"salaries", description:descAll, amount:Number(run.net_amount),
         currency:"EGP", date:new Date().toISOString().slice(0,10), method:"Outstanding",

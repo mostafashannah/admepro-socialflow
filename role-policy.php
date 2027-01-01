@@ -98,7 +98,8 @@ function rpTeamFilterRows(PDO $pdo, array $s, $table, array $rows) {
     if (rpIsAdmin($s)) return $rows;
     if (!rpTeamTableAllowed($pdo, $s, $table)) {
         // Own payroll rows stay visible (a person's own pay is theirs to see).
-        if ($table === 'payroll_runs') return array_values(array_filter($rows, fn($r) => (string)($r['team_member_id'] ?? '') === (string)$s['user_id']));
+        // The commissions inside it: amounts only, without the client names.
+        if ($table === 'payroll_runs') return array_map(function ($r) { unset($r['commissions']); return $r; }, array_values(array_filter($rows, fn($r) => (string)($r['team_member_id'] ?? '') === (string)$s['user_id'])));
         return [];
     }
     $me = (string)$s['user_id'];

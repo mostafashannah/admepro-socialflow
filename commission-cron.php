@@ -2,7 +2,7 @@
 if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVER['SCRIPT_FILENAME']) === __FILE__) { http_response_code(404); exit; } // server-only script: never runnable from a browser
 /**
  * commission-cron.php — daily cron that auto-creates a Commission career
- * event (+ linked Salaries & Payroll expense) for every account manager
+ * event (paid inside the monthly payroll, see commission-payroll-lib.php) for every account manager
  * with commission terms set on a client, at the end of each commission
  * cycle (monthly or quarterly).
  *
@@ -32,6 +32,7 @@ if (PHP_SAPI !== 'cli') { http_response_code(403); exit; }
 
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/commission-lib.php';   // payments, sales rule, score and rate
+require_once __DIR__ . '/commission-payroll-lib.php';
 
 $pdo = new PDO(
     'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4',
@@ -75,22 +76,22 @@ $insertEvent = $pdo->prepare(
      VALUES (UUID(), :mid, :mname, 'commission', :title, :amount, :eff, :notes, 'System (Commission Cron)')"
 );
 $insertExpense = $pdo->prepare(
-    "INSERT INTO expenses (id, type, category, description, amount, currency, date, team_member_id, source)
-     VALUES (UUID(), 'out', 'salaries', :desc, :amount, :cur, :date, :mid, 'app')"
+    "INSERT INTO expenses (id, type, category, description, amount, currency, date, team_member_id, source, method, outstanding_kind, outstanding_status, outstanding_total_payable, outstanding_principal_amount)
+     VALUES (UUID(), 'out', 'salaries', :desc, :amount, :cur, :date, :mid, 'app', 'Outstanding', 'team_member', 'outstanding', :a2, :a3)"
 );
 
-$teamStmt = $pdo->prepare("SELECT id, name, email FROM team_members WHERE id = :id");
+$teamStmt = $pdo->prepare("SELECT id, name, email, salary, status FROM team_members WHERE id = :id");
 
 $created = 0;
 if ($dry) echo "PREVIEW for {$today->format('j F Y')}. Nothing is saved.\n";
-/** Saves one commission (career event + salary expense), once. */
-$pay = function (array $manager, string $title, float $amount, string $cur, string $notes) use (&$created, $dry, $today, $eventExists, $insertEvent, $insertExpense) {
+/** Saves one commission, once. It is paid inside the monthly payroll; without a payroll (no salary, or another currency) it is saved as money owed to the person. */
+$pay = function (array $manager, string $title, float $amount, string $cur, string $notes) use ($pdo, &$created, $dry, $today, $eventExists, $insertEvent, $insertExpense) {
     $eventExists->execute([':mid' => $manager['id'], ':title' => $title]);
-    $already = (int)$eventExists->fetchColumn() > 0;
-    if ($dry) { echo "  {$manager['name']}: {$cur} " . number_format($amount, 2) . "  {$title}" . ($already ? '  (already created)' : '') . "\n      {$notes}\n"; if (!$already) $created++; return; }
+    $already = (int)$eventExists->fetchColumn() > 0; $inPayroll = cp_ready($pdo) && $cur === 'EGP' && cp_has_payroll($manager);
+    if ($dry) { echo "  {$manager['name']}: {$cur} " . number_format($amount, 2) . "  {$title}" . ($already ? '  (already created)' : ($inPayroll ? '  (with the payroll)' : '  (owed, no payroll)')) . "\n      {$notes}\n"; if (!$already) $created++; return; }
     if ($already) return; // already created — idempotent
     $insertEvent->execute([':mid' => $manager['id'], ':mname' => $manager['name'], ':title' => $title, ':amount' => $amount, ':eff' => $today->format('Y-m-d'), ':notes' => $notes]);
-    $insertExpense->execute([':desc' => $title, ':amount' => $amount, ':cur' => $cur, ':date' => $today->format('Y-m-d'), ':mid' => $manager['id']]);
+    if (!$inPayroll) $insertExpense->execute([':a2' => $amount, ':a3' => $amount, ':desc' => $title, ':amount' => $amount, ':cur' => $cur, ':date' => $today->format('Y-m-d'), ':mid' => $manager['id']]);
     $created++;
 };
 foreach ($clients as $client) {
